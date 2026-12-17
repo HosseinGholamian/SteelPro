@@ -47,6 +47,9 @@ class PanelZoneDirectionResult:
     pz_dcr: float = 0.0
     doubler_plate_needed: bool = False
     t_doubler_each_mm: float = 0.0
+    doubler_mode: str = "NONE"           # NONE | WEB_DOUBLER_PLATE | BOX_THICKER_WALL
+    box_pz_wall_thickness_mm: float = 0.0
+    continuity_mode: str = "NONE"        # NONE | CONTINUITY_PLATE | INTERNAL_DIAPHRAGM
 
     continuity_plate_needed: bool = False
     t_continuity_req_mm: float = 0.0
@@ -104,6 +107,11 @@ class JointPanelZoneResult:
             "above_col_section": self.above_col_section,
             "t_doubler_each_X_mm": self.max_t_doubler_x_mm,
             "t_doubler_each_Y_mm": self.max_t_doubler_y_mm,
+            "doubler_mode_X": self.dir_x.doubler_mode if self.dir_x else "NONE",
+            "doubler_mode_Y": self.dir_y.doubler_mode if self.dir_y else "NONE",
+            "box_pz_wall_X_mm": self.dir_x.box_pz_wall_thickness_mm if self.dir_x else 0.0,
+            "box_pz_wall_Y_mm": self.dir_y.box_pz_wall_thickness_mm if self.dir_y else 0.0,
+            "continuity_mode": (self.dir_x.continuity_mode if (self.dir_x and self.dir_x.continuity_plate_needed) else (self.dir_y.continuity_mode if (self.dir_y and self.dir_y.continuity_plate_needed) else "NONE")),
             "t_continuity_X_mm": self.dir_x.t_continuity_selected_mm if self.dir_x else 0.0,
             "t_continuity_Y_mm": self.dir_y.t_continuity_selected_mm if self.dir_y else 0.0,
             "t_continuity_max_mm": self.max_t_continuity_mm,
@@ -237,7 +245,7 @@ def _evaluate_panel_zone_direction(
 
     for bname in beam_names:
         bm = snap.beams.get(bname)
-        if bm is None or bm.section is None or not bm.section.is_valid_geometry:
+        if bm is None or bm.section is None or not bm.section.is_valid_geometry or bm.section.tf <= 1e-4 or bm.section.tw <= 1e-4 or bm.section.z33 <= 0:
             continue
         cr = conn_results.get(bname) if conn_results else None
         if cr is not None:
@@ -409,9 +417,27 @@ def _evaluate_panel_zone_direction(
     res.mr_ortho_kNm = round(mr_ortho, 2)
     res.rn_panel_zone_kN = round(rn_pz, 2)
     res.pz_dcr = round(vup / rn_pz, 3) if rn_pz > 1e-6 else 999.0
+    is_box_col = (col_bot.section.shape_family == "BOX")
     res.doubler_plate_needed = doubler_needed
-    res.t_doubler_each_mm = round(t_doubler_each_m * 1000.0, 1)
+    if doubler_needed and is_box_col:
+        res.doubler_mode = "BOX_THICKER_WALL"
+        tw_box_mm = round(ax["tw_col"] * 1000.0, 1)
+        req_wall_m = ax["tw_col"] + t_each_req
+        new_wall_mm = round(snap_plate_thickness_m(req_wall_m, min_t_m=ax["tw_col"], available_mm=params.available_plate_thicknesses_mm) * 1000.0, 1)
+        res.box_pz_wall_thickness_mm = new_wall_mm
+        res.t_doubler_each_mm = round(max(0.0, new_wall_mm - tw_box_mm), 1)
+        res.warnings.append(
+            f"در ستون BOX چسباندن ورق مضاعف بیرونی مجاز نیست؛ ضخامت جداره باکس در ناحیه چشمه اتصال از {tw_box_mm:.0f}mm به {new_wall_mm:.0f}mm افزایش یابد."
+        )
+    elif doubler_needed:
+        res.doubler_mode = "WEB_DOUBLER_PLATE"
+        res.t_doubler_each_mm = round(t_doubler_each_m * 1000.0, 1)
+    else:
+        res.doubler_mode = "NONE"
+        res.t_doubler_each_mm = 0.0
+
     res.continuity_plate_needed = cp_needed
+    res.continuity_mode = ("INTERNAL_DIAPHRAGM" if is_box_col else "CONTINUITY_PLATE") if cp_needed else "NONE"
     res.t_continuity_req_mm = round(t_cp_req_m * 1000.0, 2)
     res.t_continuity_selected_mm = round(t_cp_sel_m * 1000.0, 1)
     res.min_local_rn_kN = round(min_local_rn, 2)

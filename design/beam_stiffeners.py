@@ -341,7 +341,7 @@ def analyze_beam_stiffeners_all(
     for bname, bm in snap.beams.items():
         if fset is not None and bname not in fset:
             continue
-        if bm.section is None or not bm.section.is_valid_geometry:
+        if bm.section is None or not bm.section.is_valid_geometry or bm.section.tf <= 1e-4 or bm.section.tw <= 1e-4:
             continue
         if bm.section.shape_family not in ("I", "CHANNEL", "DOUBLE_I"):
             continue

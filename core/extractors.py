@@ -697,11 +697,12 @@ class ModelExtractor:
             if not self.client.is_model_locked():
                 self.diag.warn(
                     "Extractor.Forces", "AnalysisStatus",
-                    "مدل در ETABS قفل نیست (ممکن است تحلیل نشده باشد). نیروهای داخلی ممکن است خالی باشند.",
+                    "مدل در ETABS قفل نیست (تحلیل نشده)؛ برای جلوگیری از خطای COM/Undo خواندن نیروها رد شد.",
                     hint="قبل از استخراج نیروها یک‌بار Run Analysis را در ETABS انجام دهید.",
                 )
-            self._extract_beam_gravity_forces(snap)
-            self._extract_column_forces(snap)
+            else:
+                self._extract_beam_gravity_forces(snap)
+                self._extract_column_forces(snap)
 
             # پشتیبانی اختیاری از فایل تشدید جداگانه (در صورت انتخاب کاربر)
             t_path = tashdid_edb_path or (

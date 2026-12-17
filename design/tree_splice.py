@@ -70,39 +70,29 @@ def _calc_web_plate_z_net(hw: float, tp: float, num_rows: int, d_hole: float, s_
 def _find_best_web_bolt_layout(
     hw_avail: float, s_v: float, s_h: float, le_v: float, le_h: float, n_min: int
 ) -> Optional[Dict[str, Any]]:
+    """چیدمان استاندارد اجرایی وصله جان: اولویت با ۲ ستون افقی (سپس ۳ و ۴) و حداکثر ردیف عمودی."""
     if hw_avail < 2.0 * le_v or s_v <= 1e-6:
         return None
     max_rows = int(math.floor((hw_avail - 2.0 * le_v) / s_v)) + 1
     if max_rows < 2:
         return None
 
-    best: Optional[Dict[str, Any]] = None
-    for n_try in range(max(4, n_min), max(4, n_min) + 12):
-        if n_try % 2 != 0:
-            continue
-        valid = []
-        for cols in range(2, n_try + 1):
-            if n_try % cols != 0:
-                continue
-            rows = n_try // cols
-            if 2 <= rows <= max_rows:
-                ip = _calc_polar_moment(rows, cols, s_v, s_h)
-                valid.append((ip, cols, rows))
-        if valid:
-            ip_best, cols_b, rows_b = max(valid, key=lambda x: x[0])
-            bw_one = round_up_mm(2.0 * le_h + (cols_b - 1) * s_h, 5.0)
-            hw_act = round_up_mm(2.0 * le_v + (rows_b - 1) * s_v, 5.0)
+    for cols in (2, 3, 4):
+        rows_req = max(2, int(math.ceil(max(4, n_min) / float(cols))))
+        if rows_req <= max_rows:
+            n_b = rows_req * cols
+            bw_one = round_up_mm(2.0 * le_h + (cols - 1) * s_h, 5.0)
+            hw_act = round_up_mm(2.0 * le_v + (rows_req - 1) * s_v, 5.0)
             if hw_act <= hw_avail + 1e-4:
-                best = {
-                    "n_bolts": n_try,
-                    "cols": cols_b,
-                    "rows": rows_b,
-                    "Ip_m2": ip_best,
+                return {
+                    "n_bolts": n_b,
+                    "cols": cols,
+                    "rows": rows_req,
+                    "Ip_m2": _calc_polar_moment(rows_req, cols, s_v, s_h),
                     "bw_one_m": bw_one,
                     "hw_actual_m": hw_act,
                 }
-                break
-    return best
+    return None
 
 
 def _solve_flange_splice_once(
@@ -140,54 +130,61 @@ def _solve_flange_splice_once(
     d_b = bp["d_m"]
     d_h = bp["hole_m"]
 
-    f_flange = mf / max(0.05, d - tf)
+    # انتخاب قطر پیچ متناسب با عرض ورق داخلی (جلوگیری از سوراخ بیش‌ازحد بزرگ در ورق باریک)
     w_bot = max(0.030, round_down_mm((bf - tw) / 2.0 - 0.020, 2.0))
     w_top = bf
+    if selected_bolt is not None:
+        bp_chk = get_bolt_properties(selected_bolt, params.bolt_grade, slip_critical=True)
+        if w_bot < 2.15 * bp_chk["hole_m"]:
+            for b_try in reversed(flange_candidates):
+                bp2 = get_bolt_properties(b_try, params.bolt_grade, slip_critical=True)
+                if bp2["d_m"] <= d_bolt_max + 1e-6 and w_bot >= 2.15 * bp2["hole_m"]:
+                    selected_bolt = b_try
+                    bp = bp2
+                    d_b = bp["d_m"]
+                    d_h = bp["hole_m"]
+                    break
 
-    # شروع ضخامت ورق‌ها با قید سخت سقف کارگاه
-    t_init_top = max(0.008, tf - (0.010 if tf >= 0.025 else 0.005))
-    t_init_bot = max(0.008, tf - (0.005 if tf >= 0.025 else 0.0))
-    tp_top, _ = select_plate_thickness_capped(t_init_top, params, min_t_m=0.008)
-    tp_bot, _ = select_plate_thickness_capped(t_init_bot, params, min_t_m=0.008)
-
+    f_flange = mf / max(0.05, d - tf)
     max_t_m = float(getattr(params, "max_plate_thickness_mm", 40.0)) / 1000.0
 
-    # حلقه تطبیقی: ابتدا افزایش ضخامت تا سقف مجاز، سپس پهن‌تر کردن ورق بیرونی تا bf+40mm
-    f_top = f_bot = a_top = a_bot = an_top = an_bot = 0.0
-    plates_ok = False
-    for _ in range(20):
-        a_top = tp_top * w_top
-        a_bot = tp_bot * w_bot
-        denom = max(1e-9, a_top + 2.0 * a_bot)
-        f_top = (a_top / denom) * f_flange
-        f_bot = (a_bot / denom) * f_flange
+    # محاسبه متعادل و مستقیم ضخامت ورق بیرونی و داخلی (همیشه tp_top >= tp_bot، بدون باد کردن ورق داخلی!)
+    sig_top = min(fy_p, 0.9 * fu_p * max(0.25, (w_top - 2.0 * d_h) / max(1e-4, w_top)))
+    sig_bot = min(fy_p, 0.9 * fu_p * max(0.25, (w_bot - 1.0 * d_h) / max(1e-4, w_bot)))
+    sig_allow = max(1.0, min(sig_top, sig_bot))
+    a_tot_req = f_flange / sig_allow
 
-        an_top = max(1e-6, (w_top - 2.0 * d_h)) * tp_top
-        an_bot = max(1e-6, (w_bot - 1.0 * d_h)) * tp_bot
+    t_eq = a_tot_req / max(1e-6, w_top + 2.0 * w_bot)
+    if t_eq > min(max_t_m, max(tf, 0.015)):
+        w_top = round_up_mm(bf + 0.040, 5.0)
+        sig_top = min(fy_p, 0.9 * fu_p * max(0.25, (w_top - 2.0 * d_h) / max(1e-4, w_top)))
+        sig_allow = max(1.0, min(sig_top, sig_bot))
+        a_tot_req = f_flange / sig_allow
+        t_eq = a_tot_req / max(1e-6, w_top + 2.0 * w_bot)
 
-        top_ok = (f_top <= fy_p * a_top) and (f_top <= 0.9 * fu_p * an_top)
-        bot_ok = (f_bot <= fy_p * a_bot) and (f_bot <= 0.9 * fu_p * an_bot)
-        if top_ok and bot_ok:
-            plates_ok = True
-            break
+    tp_top, _ = select_plate_thickness_capped(t_eq, params, min_t_m=0.008)
+    a_bot_req = max(0.0, (a_tot_req - tp_top * w_top) / 2.0)
+    tp_bot, _ = select_plate_thickness_capped(max(0.008, a_bot_req / max(1e-6, w_bot)), params, min_t_m=0.008)
 
-        changed = False
-        if not top_ok and tp_top + 1e-6 < max_t_m:
-            t_next, _ = select_plate_thickness_capped(tp_top + 0.002, params, min_t_m=0.008)
-            if t_next > tp_top + 1e-6:
-                tp_top = t_next
-                changed = True
-        if not bot_ok and tp_bot + 1e-6 < max_t_m:
-            t_next, _ = select_plate_thickness_capped(tp_bot + 0.002, params, min_t_m=0.008)
-            if t_next > tp_bot + 1e-6:
-                tp_bot = t_next
-                changed = True
-        # راهکار هندسی: اگر ورق به سقف ضخامت رسید، ورق بیرونی را تا +40mm عریض‌تر کنیم تا بار بیشتری بردارد
-        if not changed and w_top < bf + 0.040 - 1e-6:
-            w_top = round_up_mm(min(bf + 0.040, w_top + 0.020), 5.0)
-            changed = True
-        if not changed:
-            break
+    if tp_bot > tp_top:
+        tp_top = tp_bot
+        a_bot_req2 = max(0.0, (a_tot_req - tp_top * w_top) / 2.0)
+        tp_bot, _ = select_plate_thickness_capped(max(0.008, a_bot_req2 / max(1e-6, w_bot)), params, min_t_m=0.008)
+
+    a_top = tp_top * w_top
+    a_bot = tp_bot * w_bot
+    denom = max(1e-9, a_top + 2.0 * a_bot)
+    f_top = (a_top / denom) * f_flange
+    f_bot = (a_bot / denom) * f_flange
+    an_top = max(1e-6, (w_top - 2.0 * d_h)) * tp_top
+    an_bot = max(1e-6, (w_bot - 1.0 * d_h)) * tp_bot
+    top_ok = (f_top <= fy_p * a_top + 1e-3) and (f_top <= 0.9 * fu_p * an_top + 1e-3)
+    bot_ok = (f_bot <= fy_p * a_bot + 1e-3) and (f_bot <= 0.9 * fu_p * an_bot + 1e-3)
+    plates_ok = top_ok and bot_ok
+    if tp_top > tf * 1.15 + 1e-4:
+        warnings.append(
+            f"ضخامت ورق وصله بال ({tp_top*1000:.0f}mm) از ضخامت بال تیر ({tf*1000:.0f}mm) بیشتر شد؛ ارتقای ورق به ST52 یا تغییر اتصال به RBS بررسی شود."
+        )
 
     # فواصل استاندارد پیچ‌ها (ایمن در برابر مقادیر خیلی کوچک)
     t_min_fl = max(0.006, min(tp_top, tp_bot, tf))
@@ -293,7 +290,8 @@ def _design_flange_splice(
     fl, chks, warns, ok = _solve_flange_splice_once(
         d, bf, tf, tw, mf, fy_b, fu_b, fy_p, fu_p, params.plate_material_name, params
     )
-    if not ok and getattr(params, "auto_upgrade_plate_to_st52", True) and fy_p < 350_000.0:
+    need_st52 = (not ok) or (fl.get("tp_top_mm", 0) > tf * 1000.0 * 1.05)
+    if need_st52 and getattr(params, "auto_upgrade_plate_to_st52", True) and fy_p < 350_000.0:
         fy_52, fu_52 = get_plate_fy_fu(params, upgraded_st52=True)
         fl2, chks2, warns2, ok2 = _solve_flange_splice_once(
             d, bf, tf, tw, mf, fy_b, fu_b, fy_52, fu_52, "ST52 (ارتقای خودکار)", params

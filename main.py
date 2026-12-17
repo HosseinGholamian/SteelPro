@@ -1,11 +1,17 @@
 # -*- coding: utf-8 -*-
 """
 main.py
-نقطه ورود اصلی نرم‌افزار SteelConnPro v1.0
+نقطه ورود اصلی نرم‌افزار دسکتاپ SteelConnPro v2.0 (PyWebView)
 """
 
-from ui.app import run_app
+import sys
+
+
+def main() -> None:
+    debug_flag = "--debug" in sys.argv
+    from ui_web.window import run_desktop_app
+    run_desktop_app(debug=debug_flag)
 
 
 if __name__ == "__main__":
-    run_app()
+    main()

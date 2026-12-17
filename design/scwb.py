@@ -143,7 +143,7 @@ def _check_scwb_direction(
 
     for bname in beam_names:
         bm = snap.beams.get(bname)
-        if bm is None or bm.section is None or not bm.section.is_valid_geometry:
+        if bm is None or bm.section is None or not bm.section.is_valid_geometry or bm.section.tf <= 1e-4 or bm.section.tw <= 1e-4 or bm.section.z33 <= 0:
             continue
         beam_depths.append(bm.section.d)
         cr = conn_results.get(bname) if conn_results else None

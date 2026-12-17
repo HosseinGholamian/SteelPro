@@ -196,6 +196,12 @@ class EtabsClient:
     # واحدها، فایل و وضعیت مدل
     # ==========================================================================
     def set_units(self, unit_code: int = UNIT_KN_M_C) -> None:
+        # جلوگیری از ثبت نقطه Undo اضافی در ETABS وقتی واحد مدل از قبل kN-m است
+        try:
+            if int(self.sap_model.GetPresentUnits()) == int(unit_code):
+                return
+        except Exception:
+            pass
         ret = self.sap_model.SetPresentUnits(int(unit_code))
         check_oapi_ret(ret, f"SetPresentUnits({unit_code})")
 

@@ -565,7 +565,7 @@ class NestingOptimizer:
 
                 # ورق مضاعف چشمه اتصال (در هر جهتی که نیاز است ۲ ورق به ارتفاع تیر + 150mm)
                 for dir_lbl, t_dp, dir_obj in (("X", jpz.max_t_doubler_x_mm, jpz.dir_x), ("Y", jpz.max_t_doubler_y_mm, jpz.dir_y)):
-                    if t_dp > 0:
+                    if t_dp > 0 and getattr(dir_obj, "doubler_mode", "") != "BOX_THICKER_WALL":
                         d_bm_mm = 400.0
                         if snap and dir_obj and dir_obj.critical_beam in snap.beams:
                             bm_s = snap.beams[dir_obj.critical_beam].section
