@@ -318,7 +318,20 @@ def _evaluate_panel_zone_direction(
         dz = max(0.05, avg_deff)
         t_compact_min = (wz + dz) / 90.0  # ضابطه فشردگی جان چشمه اتصال (10-3-3-3-9)
         t_each_req = max(t_tot_req / ax["n_doubler_sides"], t_compact_min - ax["tw_eff"] / ax["n_doubler_sides"])
-        t_doubler_each_m = snap_plate_thickness_m(max(0.006, t_each_req), min_t_m=0.006,available_mm=params.available_plate_thicknesses_mm)
+        if (
+            t_each_req * 1000.0 > params.max_plate_thickness_mm
+            and getattr(params, "auto_upgrade_plate_to_st52", True)
+            and fy_p < 350_000.0
+        ):
+            t_tot_52 = (vup - rn_pz) / max(1e-6, 0.6 * 360_000.0 * d_c)
+            t_each_req = max(t_tot_52 / ax["n_doubler_sides"], t_compact_min - ax["tw_eff"] / ax["n_doubler_sides"])
+            res.warnings.append("ورق مضاعف چشمه اتصال به ST52 ارتقا یافت تا از سقف ضخامت کارگاه تجاوز نکند.")
+        t_doubler_each_m = snap_plate_thickness_m(
+            max(0.006, t_each_req),
+            min_t_m=0.006,
+            available_mm=params.available_plate_thicknesses_mm,
+            max_t_mm=params.max_plate_thickness_mm,
+        )
 
     # ۴) کنترل‌های موضعی بال و جان ستون جهت تعیین نیاز به ورق پیوستگی (بند 10-2-9-10)
     is_roof = joint.is_roof
@@ -363,7 +376,21 @@ def _evaluate_panel_zone_direction(
         t_slender_min = b_st_half / (0.56 * math.sqrt(e_c / fy_p))
 
         t_cp_req_m = max(t_strength, t_code_min, t_slender_min)
-        t_cp_sel_m = snap_plate_thickness_m(t_cp_req_m, min_t_m=0.008,available_mm=params.available_plate_thicknesses_mm)
+        if (
+            t_cp_req_m * 1000.0 > params.max_plate_thickness_mm
+            and getattr(params, "auto_upgrade_plate_to_st52", True)
+            and fy_p < 350_000.0
+        ):
+            t_strength_52 = (max_t - min_local_rn) / max(1e-6, 360_000.0 * b_cp_eff)
+            t_slender_52 = b_st_half / (0.56 * math.sqrt(e_c / 360_000.0))
+            t_cp_req_m = max(t_strength_52, t_code_min, t_slender_52)
+            res.warnings.append("ورق پیوستگی به ST52 ارتقا یافت تا از سقف ضخامت کارگاه تجاوز نکند.")
+        t_cp_sel_m = snap_plate_thickness_m(
+            t_cp_req_m,
+            min_t_m=0.008,
+            available_mm=params.available_plate_thicknesses_mm,
+            max_t_mm=params.max_plate_thickness_mm,
+        )
 
     checks = [
         CheckItem("برش چشمه اتصال (Panel Zone)", "10-3-3-3-9", vup, rn_pz, "kN"),

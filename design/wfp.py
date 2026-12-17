@@ -38,6 +38,7 @@ def _design_web_double_angle(
     fy_beam: float,
     fu_beam: float,
     fue: float,
+    allowed_angles: Optional[List[str]] = None,
 ) -> Tuple[Dict[str, Any], List[CheckItem], List[str]]:
     """طراحی نبشی دوبل جوشی اتصال جان تیر به ستون (با جستجوی امن بدون بازگشت نامحدود)."""
     warnings: List[str] = []
@@ -49,7 +50,8 @@ def _design_web_double_angle(
 
     best_result: Optional[Dict[str, Any]] = None
 
-    for prof in ANGLE_PROFILES:
+    profiles = [p for p in ANGLE_PROFILES if (not allowed_angles or p["name"] in allowed_angles)] or ANGLE_PROFILES
+    for prof in profiles:
         t_ang = prof["t_mm"] / 1000.0
         length_l = l_start
 
@@ -162,6 +164,7 @@ def design_wfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
     lp = lp2 + 0.025                                 # طول ناحیه پخ + 25mm فاصله آزاد از بر ستون
     x_gap_bot = 0.020                                # 20mm فاصله شروع جوش ورق پایینی از بر ستون
 
+    st52_upgraded = False
     for _it in range(15):
         demands = compute_beam_seismic_demands(beam, params, sh_m=sh, ductility=duc)
 
@@ -171,8 +174,29 @@ def design_wfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
         # ضخامت ورق‌های بالا و پایین (تسلیم کششی با φ=1.0 در طراحی ظرفیتی)
         ta_req = tu / (fy_p * b1)
         tb_req = tu / (fy_p * b3)
-        ta = snap_plate_thickness_m(ta_req, min_t_m=0.008)
-        tb = snap_plate_thickness_m(tb_req, min_t_m=0.008)
+        if (
+            max(ta_req, tb_req) * 1000.0 > params.max_plate_thickness_mm
+            and getattr(params, "auto_upgrade_plate_to_st52", True)
+            and fy_p < 350_000.0
+        ):
+            fy_p, fu_p = get_plate_fy_fu(params, upgraded_st52=True)
+            ta_req = tu / (fy_p * b1)
+            tb_req = tu / (fy_p * b3)
+            if not st52_upgraded:
+                st52_upgraded = True
+                warnings.append(
+                    f"برای رعایت سقف ضخامت ورق ({params.max_plate_thickness_mm:.0f}mm)، ورق‌های بال WFP به ST52 ارتقا یافتند."
+                )
+        ta = snap_plate_thickness_m(
+            ta_req, min_t_m=0.008,
+            available_mm=params.available_plate_thicknesses_mm,
+            max_t_mm=params.max_plate_thickness_mm,
+        )
+        tb = snap_plate_thickness_m(
+            tb_req, min_t_m=0.008,
+            available_mm=params.available_plate_thicknesses_mm,
+            max_t_mm=params.max_plate_thickness_mm,
+        )
 
         # انتخاب بعد جوش گوشه بهینه برای ورق بالا و ورق پایین
         aw_min_a, aw_max_a = get_fillet_weld_limits_m(ta, tf)
@@ -238,6 +262,7 @@ def design_wfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
     web_dict, web_checks, web_warns = _design_web_double_angle(
         d_beam=d, tf_beam=tf, tw_beam=tw, vf=demands.vf,
         fy_plate=fy_p, fu_plate=fu_p, fy_beam=mat.fy, fu_beam=mat.fu, fue=fue,
+        allowed_angles=params.allowed_angles,
     )
     checks.extend(web_checks)
     warnings.extend(web_warns)

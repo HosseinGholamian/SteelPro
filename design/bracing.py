@@ -264,7 +264,7 @@ def design_ebf_link(
     t_end = snap_plate_thickness_m(
         max(0.75 * tw, 0.010),
         min_t_m=0.010,
-        available_mm=params.available_plate_thicknesses_mm,
+        available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm
     )
 
     # ۵) طراحی سخت‌کننده‌های میانی (بند 10-3-12-5)
@@ -273,7 +273,7 @@ def design_ebf_link(
     t_int = snap_plate_thickness_m(
         max(tw, 0.010),
         min_t_m=0.010,
-        available_mm=params.available_plate_thicknesses_mm,
+        available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm
     )
 
     notes: List[str] = [
@@ -638,7 +638,7 @@ def design_gusset_plate(
     b_whitmore = b_brace_conn + 2.0 * l_weld * math.tan(math.radians(30.0))
 
     # ۴) طراحی ضخامت ورق گاست (تسلیم کششی وایتمور + کمانش فشاری تورنتون + برش فلز پایه)
-    t_g = snap_plate_thickness_m(0.010, min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm)
+    t_g = snap_plate_thickness_m(0.010, min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
     phi_tn = phi_cn = rn_base_shear = 0.0
     is_ok = False
 
@@ -658,7 +658,7 @@ def design_gusset_plate(
         if tu_cap <= phi_tn and cu_cap <= phi_cn and tu_cap <= rn_base_shear:
             is_ok = True
             break
-        t_next = snap_plate_thickness_m(t_g + 0.002, min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm)
+        t_next = snap_plate_thickness_m(t_g + 0.002, min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
         if t_next <= t_g + 1e-6:
             break
         t_g = t_next

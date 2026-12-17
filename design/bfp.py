@@ -53,6 +53,7 @@ def _design_bfp_web_plate(
     h_wp = max(0.10, round_down_mm(d_beam - 2.0 * tf_beam - 0.040, 10.0))
     chosen: Optional[Dict[str, Any]] = None
 
+    st52_upgraded = False
     for b_name in get_allowed_bolts(params, ["M16", "M20", "M22", "M24", "M27"], max_d_mm=27.0):
         bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=False)
         d_b = bp["d_m"]
@@ -78,7 +79,7 @@ def _design_bfp_web_plate(
             continue
 
         # طراحی ضخامت ورق جان (رفع حلقه بی‌نهایت Rn8 در کد قدیمی!)
-        t_wp = snap_plate_thickness_m(tw_beam, min_t_m=0.008,available_mm=params.available_plate_thicknesses_mm)
+        t_wp = snap_plate_thickness_m(tw_beam, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
         plate_ok = False
         rn_yield = rn_rupt = rn_pl_brg = rn_pl_tear = rn_block = 0.0
 
@@ -99,7 +100,10 @@ def _design_bfp_web_plate(
             if vf <= rn_yield and vf <= rn_rupt and vf <= rn_block and ru <= rn_pl_brg and ru <= rn_pl_tear:
                 plate_ok = True
                 break
-            t_wp = snap_plate_thickness_m(t_wp + 0.002, min_t_m=0.008,available_mm=params.available_plate_thicknesses_mm)
+            t_next = snap_plate_thickness_m(t_wp + 0.002, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
+            if t_next <= t_wp + 1e-6:
+                break
+            t_wp = t_next
 
         if not plate_ok:
             continue
@@ -212,7 +216,25 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
             bfn = max(0.02, bfa - 2.0 * d_h)
             tp_yield = tu / (fy_p * bfa)
             tp_rupt = tu / (0.9 * fu_p * bfn)
-            t_plate = snap_plate_thickness_m(max(tp_yield, tp_rupt, tf), min_t_m=tf,available_mm=params.available_plate_thicknesses_mm)
+            if (
+                max(tp_yield, tp_rupt) * 1000.0 > params.max_plate_thickness_mm
+                and getattr(params, "auto_upgrade_plate_to_st52", True)
+                and fy_p < 350_000.0
+            ):
+                fy_p, fu_p = get_plate_fy_fu(params, upgraded_st52=True)
+                tp_yield = tu / (fy_p * bfa)
+                tp_rupt = tu / (0.9 * fu_p * bfn)
+                if not st52_upgraded:
+                    st52_upgraded = True
+                    warnings.append(
+                        f"برای رعایت سقف ضخامت ورق ({params.max_plate_thickness_mm:.0f}mm)، ورق‌های بال BFP به ST52 ارتقا یافتند."
+                    )
+            t_plate = snap_plate_thickness_m(
+                max(tp_yield, tp_rupt, tf),
+                min_t_m=tf,
+                available_mm=params.available_plate_thicknesses_mm,
+                max_t_mm=params.max_plate_thickness_mm,
+            )
 
             # کنترل لهیدگی و پارگی ورق بال
             rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, t_plate, fu_p, s_rows, le_long, phi=0.9)

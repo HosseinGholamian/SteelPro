@@ -176,7 +176,7 @@ def check_beam_shear_reinforcement(
         t_st = snap_plate_thickness_m(
             max(t_compact, t_inertia, 0.008),
             min_t_m=0.008,
-            available_mm=params.available_plate_thicknesses_mm,
+            available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm
         )
         aw_st, _, _, _ = select_fillet_weld_size(0.0, t_st, tw, fue, min_override_m=0.005)
 
@@ -218,10 +218,10 @@ def check_beam_shear_reinforcement(
     # انتخاب یک‌طرفه یا دوطرفه بر اساس ضخامت مورد نیاز
     if t_dp_total <= 0.015:
         sides = 1
-        t_dp_each = snap_plate_thickness_m(t_dp_total, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm)
+        t_dp_each = snap_plate_thickness_m(t_dp_total, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
     else:
         sides = 2
-        t_dp_each = snap_plate_thickness_m(0.5 * t_dp_total, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm)
+        t_dp_each = snap_plate_thickness_m(0.5 * t_dp_total, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
 
     vn_with_dp = phi_v * (vn_max_cv1 + 0.6 * fy_p * h_w * (sides * t_dp_each))
     res.doubler_sides = sides
@@ -306,7 +306,7 @@ def check_bearing_stiffener(
     t_st = snap_plate_thickness_m(
         max(t_compact, t_bearing, 0.010),
         min_t_m=0.010,
-        available_mm=params.available_plate_thicknesses_mm,
+        available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm
     )
     # جوش سخت‌کننده به جان (۴ خط جوش عمودی)
     fr_weld = pu_concentrated_kN / (4.0 * h_w)

@@ -121,8 +121,7 @@ def _design_rbs_web_shear_tab(
 
             # طراحی ضخامت ورق تکی جان
             t_wp = snap_plate_thickness_m(
-                tw_beam, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm
-            )
+                tw_beam, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
             plate_ok = False
             rn_yield = rn_rupt = rn_pl_brg = rn_pl_tear = rn_block = 0.0
 
@@ -149,8 +148,7 @@ def _design_rbs_web_shear_tab(
                     plate_ok = True
                     break
                 t_next = snap_plate_thickness_m(
-                    t_wp + 0.002, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm
-                )
+                    t_wp + 0.002, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
                 if t_next <= t_wp + 1e-6:
                     break
                 t_wp = t_next
@@ -206,8 +204,7 @@ def _design_rbs_web_shear_tab(
     # مرحله ۳: تبدیل خودکار به اتصال جوشی نفوذ کامل مستقیم جان (استاندارد SMF مبحث ۱۰-۳-۷-۳)
     if chosen is None:
         t_tab = snap_plate_thickness_m(
-            max(0.010, tw_beam), min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm
-        )
+            max(0.010, tw_beam), min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
         n_erect = max(2, min(4, int(h_wp / 0.12)))
         e_bolt = allowed_bolts[0] if allowed_bolts else "M20"
         vn_cjp_web = 0.6 * fy_beam * (d_beam - 2.0 * tf_beam) * tw_beam

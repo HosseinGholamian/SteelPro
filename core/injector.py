@@ -57,6 +57,9 @@ class SectionSpec:
         if self.shape == "DOUBLE_CHANNEL":
             a_one = 2 * bf * tf + max(0.0, d - 2 * tf) * tw
             return round(2 * a_one / 100.0, 2)
+        if self.shape == "DOUBLE_I":
+            a_one = 2.0 * bf * tf + max(0.0, d - 2.0 * tf) * tw
+            return round((2.0 * a_one) / 100.0, 2)
         return round((2 * bf * tf + max(0.0, d - 2 * tf) * tw) / 100.0, 2)
 
     def calc_weight_kg_m(self) -> float:
@@ -223,7 +226,97 @@ class EtabsInjector:
                 )
 
         return specs
+    def _inject_double_i_general(self, sp: SectionSpec) -> int:
+        """محاسبه دقیق خواص تحلیلی ستون دوبل (2IPE / 2IPB) کنار هم با فاصله آزاد back_to_back_mm."""
+        d = sp.d_mm / 1000.0
+        bf = sp.bf_mm / 1000.0
+        tf = sp.tf_mm / 1000.0
+        tw = sp.tw_mm / 1000.0
+        gap = max(0.0, sp.back_to_back_mm / 1000.0)
+        hw = max(1e-4, d - 2.0 * tf)
 
+        a1 = 2.0 * bf * tf + hw * tw
+        i33_1 = (bf * d ** 3 - (bf - tw) * hw ** 3) / 12.0
+        i22_1 = (2.0 * tf * bf ** 3 + hw * tw ** 3) / 12.0
+        z33_1 = bf * tf * (d - tf) + 0.25 * tw * hw ** 2
+        j_1 = (2.0 * bf * tf ** 3 + hw * tw ** 3) / 3.0
+
+        xc = 0.5 * (bf + gap)
+        b_tot = 2.0 * bf + gap
+        area = 2.0 * a1
+        i33 = 2.0 * i33_1
+        i22 = 2.0 * (i22_1 + a1 * (xc ** 2))
+        s33 = i33 / (d / 2.0)
+        s22 = i22 / (b_tot / 2.0)
+        z33 = 2.0 * z33_1
+        z22 = 2.0 * a1 * xc
+        r33 = math.sqrt(i33 / area)
+        r22 = math.sqrt(i22 / area)
+        as2 = 2.0 * d * tw
+        as3 = 4.0 * bf * tf
+        j_val = 2.0 * j_1
+
+        return self.client.sap_model.PropFrame.SetGeneral(
+            sp.name, sp.material, d, b_tot, area, as2, as3, j_val, i33, i22, s33, s22, z33, z22, r33, r22
+        )
+
+    @staticmethod
+    def get_full_iranian_section_catalog(material: str = "ST37") -> Dict[str, List[SectionSpec]]:
+        """
+        کاتالوگ کامل و دسته‌بندی‌شده مقاطع رایج اسکلت فلزی ایران برای انتخاب تیک‌زدنی در Pre-Processor:
+        ستون‌های BOX، H/IPB، دوبل 2IPE، صلیبی CRS، تیرهای IPE، تیرورق PG و مهاربندهای 2UNP/قوطی.
+        """
+        catalog: Dict[str, List[SectionSpec]] = {
+            "ستون‌های جعبه‌ای (BOX)": [
+                SectionSpec(f"BOX{b}x{t}", "BOX", material, float(b), float(b), float(t), float(t))
+                for b, t in [
+                    (200, 10), (200, 12), (250, 10), (250, 12), (250, 15),
+                    (300, 12), (300, 15), (300, 20), (350, 15), (350, 20), (350, 25),
+                    (400, 15), (400, 20), (400, 25), (450, 20), (450, 25), (500, 25), (500, 30),
+                ]
+            ],
+            "ستون‌های بال‌پهن (H / IPB)": [
+                SectionSpec(name, "I", material, d, bf, tf, tw)
+                for name, (d, bf, tf, tw) in IPB_CATALOG_MM.items()
+            ],
+            "ستون‌های دوبل (2IPE)": [
+                SectionSpec(f"2{name}", "DOUBLE_I", material, d, bf, tf, tw, back_to_back_mm=0.0)
+                for name, (d, bf, tf, tw) in IPE_CATALOG_MM.items()
+                if d in (140, 160, 180, 200, 220, 240, 270, 300, 330, 360)
+            ],
+            "ستون‌های صلیبی (CRS)": [
+                SectionSpec(f"CRS_{d}x{bf}x{tf}x{tw}", "CRS_GENERAL", material, float(d), float(bf), float(tf), float(tw))
+                for d, bf, tf, tw in [
+                    (250, 150, 12, 8), (300, 180, 15, 10), (350, 200, 15, 10),
+                    (350, 200, 20, 12), (400, 220, 20, 12), (450, 250, 20, 15), (500, 250, 25, 15),
+                ]
+            ],
+            "تیرهای نوردشده (IPE)": [
+                SectionSpec(name, "I", material, d, bf, tf, tw)
+                for name, (d, bf, tf, tw) in IPE_CATALOG_MM.items()
+            ],
+            "تیرورق‌ها (PG / PLG)": [
+                SectionSpec(f"PG{d}x{bf}x{tf}x{tw}", "I", material, float(d), float(bf), float(tf), float(tw))
+                for d, bf, tf, tw in [
+                    (300, 150, 12, 8), (350, 150, 12, 8), (350, 180, 15, 8),
+                    (400, 180, 15, 10), (400, 200, 15, 10), (450, 200, 15, 10),
+                    (450, 200, 20, 10), (500, 200, 20, 10), (500, 250, 20, 12),
+                    (600, 250, 20, 12), (600, 250, 25, 12), (700, 300, 25, 15),
+                ]
+            ],
+            "مهاربندها (2UNP و قوطی)": [
+                SectionSpec(f"2UNP{h}", "DOUBLE_CHANNEL", material, float(h), float(bf), float(tf), float(tw), back_to_back_mm=15.0)
+                for h, bf, tf, tw in [
+                    (100, 50, 8.5, 6.0), (120, 55, 9.0, 7.0), (140, 60, 10.0, 7.0),
+                    (160, 65, 10.5, 7.5), (180, 70, 11.0, 8.0), (200, 75, 11.5, 8.5),
+                    (220, 80, 12.5, 9.0), (240, 85, 13.0, 9.5),
+                ]
+            ] + [
+                SectionSpec(f"TUBE{b}x{t}", "BOX", material, float(b), float(b), float(t), float(t))
+                for b, t in [(120, 8), (140, 8), (160, 10), (180, 10), (200, 12), (220, 12), (250, 15)]
+            ],
+        }
+        return catalog
     def inject_sections(
         self,
         specs: List[SectionSpec],
@@ -258,6 +351,8 @@ class EtabsInjector:
                         ret = sap.PropFrame.SetPipe(sp.name, sp.material, d, tw)
                     elif sp.shape == "CRS_GENERAL":
                         ret = self._inject_cruciform_general(sp)
+                    elif sp.shape == "DOUBLE_I":
+                        ret = self._inject_double_i_general(sp)
                     else:
                         rep.failed[sp.name] = f"نوع مقطع پشتیبانی‌نشده: {sp.shape}"
                         continue

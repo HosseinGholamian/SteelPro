@@ -47,10 +47,11 @@ class DesignParameters:
         default_factory=lambda: ["M16", "M20", "M22", "M24", "M27", "M30"]
     )
     available_plate_thicknesses_mm: List[float] = field(
-        default_factory=lambda: [6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50]
+        default_factory=lambda: [6, 8, 10, 12, 15, 20, 25, 30, 35, 40]
     )
+    max_plate_thickness_mm: float = 40.0         # سقف سخت ضخامت ورق کارگاهی (تجاوز ممنوع)
+    auto_upgrade_plate_to_st52: bool = True      # ارتقای خودکار ورق اتصال به ST52 هنگام برخورد به سقف ضخامت
     allowed_angles: List[str] = field(default_factory=list)  # خالی = همه نبشی‌های کاتالوگ مجازند
-
     # ابعاد شیت استاندارد ورق کارگاه (برای بهینه‌سازی پرت در فاز ۳B)
     sheet_length_mm: float = 6000.0
     sheet_width_mm: float = 1500.0

@@ -153,16 +153,52 @@ def snap_plate_thickness_m(
     min_t_m: float = 0.006,
     use_std_catalog: bool = True,
     available_mm: Optional[List[float]] = None,
+    max_t_mm: Optional[float] = None,
 ) -> float:
-    """انتخاب نزدیک‌ترین ضخامت ورق موجود در بازار/کارگاه بزرگ‌تر یا مساوی ضخامت مورد نیاز."""
+    """انتخاب نزدیک‌ترین ضخامت ورق موجود در بازار/کارگاه با رعایت قید سخت حداکثر ضخامت (max_t_mm)."""
     t_need_mm = max(t_req_m, min_t_m) * 1000.0
-    if use_std_catalog:
-        catalog = sorted(set(float(x) for x in available_mm if float(x) > 0)) if available_mm else STANDARD_PLATE_THICKNESS_MM
+    catalog = (
+        sorted(set(float(x) for x in available_mm if float(x) > 0))
+        if available_mm
+        else list(STANDARD_PLATE_THICKNESS_MM)
+    )
+    if max_t_mm is not None and max_t_mm > 0:
+        capped = [x for x in catalog if x <= max_t_mm + 1e-6]
+        catalog = capped if capped else [float(max_t_mm)]
+
+    if use_std_catalog and catalog:
         for t_std in catalog:
             if t_std >= t_need_mm - 1e-6:
                 return t_std / 1000.0
-    return round_up_mm(max(t_req_m, min_t_m), 5.0)
+        # اگر سقف سخت تعریف شده باشد، از آخرین ضخامت مجاز فراتر نمی‌رویم
+        if max_t_mm is not None and max_t_mm > 0:
+            return catalog[-1] / 1000.0
+    t_res_m = round_up_mm(max(t_req_m, min_t_m), 5.0)
+    if max_t_mm is not None and max_t_mm > 0:
+        return min(t_res_m, max_t_mm / 1000.0)
+    return t_res_m
 
+
+def select_plate_thickness_capped(
+    t_req_m: float,
+    params: DesignParameters,
+    min_t_m: float = 0.006,
+) -> Tuple[float, bool]:
+    """
+    انتخاب ضخامت ورق با قید سخت params.max_plate_thickness_mm.
+    برگشت: (t_selected_m, exceeded_max_flag)
+    """
+    max_mm = float(getattr(params, "max_plate_thickness_mm", 40.0))
+    t_need_mm = max(t_req_m, min_t_m) * 1000.0
+    t_sel = snap_plate_thickness_m(
+        t_req_m,
+        min_t_m=min_t_m,
+        use_std_catalog=True,
+        available_mm=params.available_plate_thicknesses_mm,
+        max_t_mm=max_mm,
+    )
+    exceeded = t_need_mm > (t_sel * 1000.0) + 1e-4
+    return t_sel, exceeded
 
 def get_allowed_bolts(
     params: DesignParameters,
@@ -185,8 +221,17 @@ def get_allowed_bolts(
 # ۳. استخراج ایمن مصالح/مقطع و محاسبه نیروهای ظرفیتی تیر
 # ==============================================================================
 def get_beam_sec_and_mat(beam: BeamData, params: DesignParameters) -> Tuple[SectionGeometry, MaterialProps]:
-    if beam.section is None or not beam.section.is_valid_geometry:
-        raise ValueError(f"مقطع '{beam.section_name}' برای تیر '{beam.name}' ابعاد هندسی معتبر ندارد.")
+    sec = beam.section
+    if (
+        sec is None
+        or not sec.is_valid_geometry
+        or sec.tf <= 1e-4
+        or sec.tw <= 1e-4
+        or sec.d <= 2.0 * sec.tf + 0.01
+    ):
+        raise ValueError(
+            f"مقطع '{beam.section_name}' برای تیر '{beam.name}' ابعاد معتبر تیر فولادی (d, bf, tf, tw > 0) ندارد."
+        )
     mat = beam.material if beam.material is not None else MaterialProps(
         name=params.plate_material_name,
         fy=params.plate_fy_mpa * 1000.0,
@@ -194,13 +239,14 @@ def get_beam_sec_and_mat(beam: BeamData, params: DesignParameters) -> Tuple[Sect
         efy=params.plate_fy_mpa * params.plate_ry * 1000.0,
         efu=params.plate_fu_mpa * params.plate_rt * 1000.0,
     )
-    return beam.section, mat
+    return sec, mat
 
 
-def get_plate_fy_fu(params: DesignParameters) -> Tuple[float, float]:
-    """برگشت (Fy_plate, Fu_plate) بر حسب kN/m²."""
+def get_plate_fy_fu(params: DesignParameters, upgraded_st52: bool = False) -> Tuple[float, float]:
+    """برگشت (Fy_plate, Fu_plate) بر حسب kN/m² با پشتیبانی از ارتقای خودکار به ST52."""
+    if upgraded_st52:
+        return max(params.plate_fy_mpa, 360.0) * 1000.0, max(params.plate_fu_mpa, 520.0) * 1000.0
     return params.plate_fy_mpa * 1000.0, params.plate_fu_mpa * 1000.0
-
 
 def get_weld_fue(params: DesignParameters) -> float:
     """برگشت مقاومت نهایی فلز جوش Fue بر حسب kN/m²."""

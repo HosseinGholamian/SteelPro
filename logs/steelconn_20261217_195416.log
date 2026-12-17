@@ -1,1 +1,114 @@
 2026-12-17 19:54:16 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261217_195416.log
+2026-12-17 19:54:18 | INFO    | SteelConnPro.GUI:76 | رابط کاربری SteelConnPro آماده به کار است.
+2026-12-17 19:54:22 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-17 19:54:22 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\work\zagros\saze\ZAGROS-22-MAIN - 2024.11.12.EDB
+2026-12-17 19:54:22 | INFO    | SteelConnPro.AutoMapper:148 | نگاشت خودکار بارها -> Dead=['DEAD', 'WALL', 'SD', 'Part', 'DEAD-M0', 'WALL-M0', 'SD-M0', 'Part-M0', 'SOIL'] | LiveFull=['LRoof'] | LiveRed=['Lnr', 'Lr0.5', 'Lnr-M0', 'Lr0.5-M0'] | Snow=['Snow']
+2026-12-17 19:54:22 | INFO    | SteelConnPro.AutoMapper:152 | ترکیب‌بارهای شناسایی‌شده -> QuakeX=43, QuakeY=42, TashdidX=1, TashdidY=0
+2026-12-17 19:54:55 | INFO    | SteelConnPro.GUI:468 | نگاشت بارها تأیید شد -> Dead=9, Live100=1, Live50=4, QuakeX=43, QuakeY=42, Tashdid=1/0
+2026-12-17 19:54:55 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-17 19:54:55 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\work\zagros\saze\ZAGROS-22-MAIN - 2024.11.12.EDB
+2026-12-17 19:54:55 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: خواندن بارها و نگاشت خودکار (Load Auto-Mapper)
+2026-12-17 19:54:55 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'خواندن بارها و نگاشت خودکار (Load Auto-Mapper)' (0.05s)
+2026-12-17 19:54:55 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: استخراج هندسه فریم‌ها، مقاطع و مصالح
+2026-12-17 19:54:55 | INFO    | SteelConnPro.Extractor:626 | تعداد کل فریم‌های مدل: 14726
+2026-12-17 19:54:57 | WARNING | SteelConnPro.Extractor.Sections:71 | [None] ابعاد هندسی مقطع (نوع کد 0) به‌صورت خودکار استخراج نشد. | راهنما: در بخش ویرایش مقاطع برنامه می‌توانید ابعاد (d, bf, tf, tw) این مقطع را دستی وارد کنید.
+2026-12-17 19:55:09 | WARNING | SteelConnPro.EtabsClient.Material:71 | [C0] خواص فولادی از OAPI خوانده نشد؛ مقادیر پیش‌فرض ST37 (Fy=240, Fu=370 MPa) لحاظ شد. | راهنما: بررسی کنید مصالح عضو در ETABS از نوع Steel تعریف شده باشد.
+2026-12-17 19:55:49 | INFO    | SteelConnPro.Extractor:685 | اعضای استخراج‌شده -> تیر: 11742 | ستون: 2223 | مهاربند: 761 | مقطع: 106 | مصالح: 8
+2026-12-17 19:55:49 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'استخراج هندسه فریم‌ها، مقاطع و مصالح' (54.51s)
+2026-12-17 19:55:49 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: ساخت توپولوژی گره‌ها (Joints)
+2026-12-17 19:55:49 | INFO    | SteelConnPro.Extractor:693 | تعداد گره‌های ستون-تیر شناسایی‌شده: 2564
+2026-12-17 19:55:49 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'ساخت توپولوژی گره‌ها (Joints)' (0.03s)
+2026-12-17 19:57:28 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-17 19:57:29 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\work\zagros\saze\ZAGROS-22-MAIN - 2024.11.12.EDB
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EX) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EY) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EXP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EXN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EYP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EYN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(DSOIL) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FXP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FYP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FXN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FYN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(1/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(2/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(3/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(4/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(5/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(1/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(2/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(3/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(4/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(5/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EX) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EY) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EXP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EXN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EYP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(EYN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(DSOIL) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FXP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FYP) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FXN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(FYN) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(1/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(2/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(3/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(4/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KX(5/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(1/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(2/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(3/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(4/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:29 | DEBUG   | SteelConnPro.ModelCloner:111 | GetUserCoefficient(KY(5/5)) ناموفق (احتمالاً User Coeff نیست): GetUserCoefficient
+2026-12-17 19:57:37 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 19:57:37 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T1] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '5156' (B2) ممکن نشد.
+2026-12-17 19:57:37 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9805' (B2) ممکن نشد.
+2026-12-17 19:57:37 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T4] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-17 19:57:38 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T1] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:57:38 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T2] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:57:38 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T3] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:57:38 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 2789 تیر گیردار -> 111 تیپ نهایی (کاهش 96.0% تنوع اجرایی)
+2026-12-17 19:57:38 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.64s)
+2026-12-17 19:58:04 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 19:58:04 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T1] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:04 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T2] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:04 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T3] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:04 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 2797 تیر گیردار -> 114 تیپ نهایی (کاهش 95.9% تنوع اجرایی)
+2026-12-17 19:58:05 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.49s)
+2026-12-17 19:58:17 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 19:58:17 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T1] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:17 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T2] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:17 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T3] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:17 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T64] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:17 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T65] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 19:58:18 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 2790 تیر گیردار -> 112 تیپ نهایی (کاهش 96.0% تنوع اجرایی)
+2026-12-17 19:58:18 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.78s)
+2026-12-17 23:10:35 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 23:10:36 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 2822 تیر گیردار -> 117 تیپ نهایی (کاهش 95.9% تنوع اجرایی)
+2026-12-17 23:10:36 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.37s)
+2026-12-17 23:11:03 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 23:11:03 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T1] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '11609' (B2) ممکن نشد.
+2026-12-17 23:11:03 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '11881' (B2) ممکن نشد.
+2026-12-17 23:11:03 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T3] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '12257' (B2) ممکن نشد.
+2026-12-17 23:11:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T64] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '5156' (B2) ممکن نشد.
+2026-12-17 23:11:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T65] خطا در طراحی تیپ (B2): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9805' (B2) ممکن نشد.
+2026-12-17 23:11:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T67] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-17 23:11:04 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 2789 تیر گیردار -> 111 تیپ نهایی (کاهش 96.0% تنوع اجرایی)
+2026-12-17 23:11:04 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.72s)
+2026-12-17 23:11:47 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 23:11:47 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T1] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 23:11:47 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T2] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 23:11:47 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T3] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 23:11:47 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T64] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 23:11:47 | ERROR   | SteelConnPro.Typifier:69 | [TREE-T65] خطا در طراحی تیپ (B2): float division by zero
+2026-12-17 23:11:48 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 2790 تیر گیردار -> 112 تیپ نهایی (کاهش 96.0% تنوع اجرایی)
+2026-12-17 23:11:48 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.59s)
+2026-12-17 23:12:59 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-17 23:13:56 | INFO    | SteelConnPro.Nesting:688 | چیدمان شیت کامل شد -> 1822 شیت (6000x1500mm) | وزن خالص: 3,258,859 kg | وزن خرید: 4,594,157 kg | پرت کل: 29.1% | پیشنهاد تجمیع: 1
+2026-12-17 23:13:56 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (56.92s)

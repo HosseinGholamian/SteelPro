@@ -313,8 +313,14 @@ class ConnectionTypifier:
                     continue
                 if bm.pin_status != "Fixed":
                     continue
-                if bm.section is None or not bm.section.is_valid_geometry or bm.section.z33 <= 0:
-                    summary.skipped_beams.append((bname, f"مقطع نامعتبر ({bm.section_name})"))
+                if (
+                    bm.section is None
+                    or not bm.section.is_valid_geometry
+                    or bm.section.z33 <= 0
+                    or bm.section.tf <= 1e-4
+                    or bm.section.tw <= 1e-4
+                ):
+                    summary.skipped_beams.append((bname, f"مقطع غیرفولادی یا ناقص ({bm.section_name})"))
                     continue
 
                 ctype, duc = self._resolve_beam_conn_and_duc(bm)
