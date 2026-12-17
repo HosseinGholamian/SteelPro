@@ -276,9 +276,11 @@ def _pack_single_strategy(
 
         placed = False
 
-        # ۱) تلاش برای جا دادن در یکی از ردیف‌های باز (کمترین اختلاف ارتفاع با ردیف)
+        # ۱) تلاش برای جا دادن در یکی از ردیف‌های باز (پنجره فعال برای سرعت بالا روی مدل‌های سنگین)
         best_slot: Optional[Tuple[float, int, int, float, float, bool]] = None
-        for s_idx, (sh_layout, shelves) in enumerate(sheets_meta):
+        start_idx = max(0, len(sheets_meta) - 16)
+        for s_idx in range(start_idx, len(sheets_meta)):
+            sh_layout, shelves = sheets_meta[s_idx]
             for sh_i, shelf in enumerate(shelves):
                 y_s, sh_h, x_cur = shelf
                 for w, h, rot in valid_orients:
@@ -287,6 +289,12 @@ def _pack_single_strategy(
                         waste_h = sh_h - h
                         if best_slot is None or waste_h < best_slot[0]:
                             best_slot = (waste_h, s_idx, sh_i, w, h, rot)
+                            if waste_h <= 1e-6:
+                                break
+                if best_slot is not None and best_slot[0] <= 1e-6:
+                    break
+            if best_slot is not None and best_slot[0] <= 1e-6:
+                break
 
         if best_slot is not None:
             _, s_idx, sh_i, w, h, rot = best_slot
@@ -300,7 +308,7 @@ def _pack_single_strategy(
         # ۲) ساخت ردیف جدید در یکی از شیت‌های باز (انتخاب جهتی که کمترین ارتفاع Y مصرف کند)
         if not placed:
             valid_orients_sorted = sorted(valid_orients, key=lambda o: o[1])
-            for sh_layout, shelves in sheets_meta:
+            for sh_layout, shelves in sheets_meta[start_idx:]:
                 y_next = (shelves[-1][0] + shelves[-1][1] + kerf) if shelves else margin
                 for w, h, rot in valid_orients_sorted:
                     if (y_next + h) <= (sheet_w - margin + 1e-6) and (margin + w) <= (sheet_l - margin + 1e-6):
