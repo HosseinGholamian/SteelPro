@@ -1,0 +1,13 @@
+2026-12-17 19:35:03 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261217_193503.log
+2026-12-17 19:35:04 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-17 19:35:04 | INFO    | SteelConnPro.Typifier:354 | تیپ‌بندی کامل شد: 200 تیر گیردار -> 11 تیپ نهایی (کاهش 94.5% تنوع اجرایی)
+2026-12-17 19:35:04 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.03s)
+2026-12-17 19:35:04 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-17 19:35:04 | INFO    | SteelConnPro.Nesting:688 | چیدمان شیت کامل شد -> 109 شیت (6000x1500mm) | وزن خالص: 179,240 kg | وزن خرید: 248,617 kg | پرت کل: 27.9% | پیشنهاد تجمیع: 4
+2026-12-17 19:35:04 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.23s)
+2026-12-17 19:35:04 | INFO    | SteelConnPro.ExcelExporter:228 | ▶ شروع مرحله: تولید فایل اکسل جامع: SteelConnPro_FullReport.xlsx
+2026-12-17 19:35:05 | INFO    | SteelConnPro.ExcelExporter:318 | ✔ فایل اکسل جامع ذخیره شد: Report\Phase4A_Output\SteelConnPro_FullReport.xlsx
+2026-12-17 19:35:05 | INFO    | SteelConnPro.ExcelExporter:232 | ✔ پایان مرحله 'تولید فایل اکسل جامع: SteelConnPro_FullReport.xlsx' (0.55s)
+2026-12-17 19:35:05 | INFO    | SteelConnPro.WordExporter:228 | ▶ شروع مرحله: تولید دفترچه محاسبات Word: SteelConnPro_CalcBook.docx
+2026-12-17 19:35:07 | INFO    | SteelConnPro.WordExporter:228 | ✔ دفترچه محاسبات Word ذخیره شد: Report\Phase4A_Output\SteelConnPro_CalcBook.docx
+2026-12-17 19:35:07 | INFO    | SteelConnPro.WordExporter:232 | ✔ پایان مرحله 'تولید دفترچه محاسبات Word: SteelConnPro_CalcBook.docx' (2.32s)
