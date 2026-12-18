@@ -1221,6 +1221,7 @@ def export_calculation_book_docx(
     beam_bracing_results: Optional[List[Any]] = None,
     embed_schematics: bool = True,
     params: Optional[DesignParameters] = None,
+    stair_package: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1360,6 +1361,11 @@ def export_calculation_book_docx(
 
         if beam_bracing_results:
             _add_beam_bracing_chapter(b, beam_bracing_results)
+
+        # فصل ۷: طراحی تشریحی راهپله فولادی و اتصالات اجرایی (در صورت اجرا در منوی ۹)
+        if stair_package is not None:
+            from reports.staircase_word import add_staircase_chapter
+            add_staircase_chapter(b, stair_package, chapter_num=7, start_on_new_page=True)
 
         doc.save(out_path)
         log.info(f"✔ دفترچه محاسبات تشریحی Word ذخیره شد: {out_path}")

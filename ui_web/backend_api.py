@@ -53,6 +53,7 @@ from grouping.typifier import (
 )
 from reports.excel_exporter import export_full_excel_report
 from reports.word_exporter import export_calculation_book_docx
+from reports.staircase_word import export_staircase_word_docx
 from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
 
 
@@ -1519,6 +1520,23 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
+    def export_staircase_word_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.stair_package is None:
+                return _err("ابتدا در منوی ۹ دکمه «✔ تأیید ابعاد و اجرای طراحی کامل» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_Staircase_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            out = export_staircase_word_docx(
+                self.stair_package,
+                fpath,
+                project_name=self.config.project_name,
+            )
+            return _ok({"path": str(out)})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Word راهپله: {exc}")
+            return _err(exc)
+
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
             if not any([self.typ_summary, self.pz_results, self.scwb_results, self.beam_bracing_results]):
@@ -1537,6 +1555,7 @@ class SteelConnBridgeAPI:
                 beam_bracing_results=self.beam_bracing_results or None,
                 embed_schematics=bool(embed_schematics),
                 params=self.config.design,
+                stair_package=self.stair_package,
             )
             return _ok({"path": str(out)})
         except Exception as exc:

@@ -1014,10 +1014,19 @@ const StairUI = (() => {
     }
   }
 
+  async function exportWord() {
+    if (!st.pkg) {
+      await confirmAndRunFullDesign();
+      if (!st.pkg) return;
+    }
+    const d = await _api('export_staircase_word_dialog', [], 'در حال تولید دفترچه محاسبات Word راهپله (OMML + نمودارها)...');
+    if (d && !d.cancelled) _toast(`دفترچه محاسبات راهپله ذخیره شد: ${d.path}`);
+  }
+
   return {
     onPageOpen, openPlanModal, closePlanModal, setPickTool, zoomPlanModal, resetPlanModal,
     loadPlan, loadDefaultLayers, extractSelectedBox, rotateStair, flipStair,
     onParamChanged, resetAutoDims, previewArchitecture, editLayer, addCustomLayer, removeLayer,
-    syncFloorLandingFlag, confirmAndRunFullDesign, selectConnView,
+    syncFloorLandingFlag, confirmAndRunFullDesign, exportWord, selectConnView,
   };
 })();
