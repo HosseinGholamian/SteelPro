@@ -187,6 +187,7 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
     best_flange: Optional[Dict[str, Any]] = None
     best_demands = None
     best_checks: List[CheckItem] = []
+    st52_upgraded = False
 
     for b_name in get_allowed_bolts(params, BFP_ALLOWED_BOLTS, max_d_mm=27.0):
         bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=False)

@@ -1069,8 +1069,8 @@ class SteelConnBridgeAPI:
 
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
-            if self.typ_summary is None:
-                return _err("ابتدا طراحی و تیپ‌بندی اتصالات (منوی ۳) را اجرا کنید.")
+            if not any([self.typ_summary, self.pz_results, self.scwb_results]):
+                return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
             if not fpath:
                 return _ok({"cancelled": True})
@@ -1083,6 +1083,7 @@ class SteelConnBridgeAPI:
                 scwb_results=self.scwb_results or None,
                 bom_report=self.bom_report,
                 embed_schematics=bool(embed_schematics),
+                params=self.config.design,
             )
             return _ok({"path": str(out)})
         except Exception as exc:
