@@ -495,7 +495,20 @@
             <button class="btn btn-primary" onclick="App.runBOM()">▶ تولید BOM و چیدمان شیت</button>
             <button class="btn btn-success" onclick="App.exportExcel()">خروجی Excel جامع</button>
             <button class="btn btn-warn" onclick="App.exportWord()">دفترچه Word</button>
+            <button class="btn btn-danger" onclick="App.exportDXFPackage()">خروجی پکیج اتوکد (DXF)</button>
           </div>
+        </div>
+
+        <div class="card toolbar" style="justify-content:space-between;">
+          <div class="toolbar">
+            <strong style="font-size:12px;color:var(--accent);">شیت‌های خروجی اتوکد (DXF):</strong>
+            <label class="chk"><input type="checkbox" id="dxfSec" checked /> مقاطع تیر و ستون + وصله</label>
+            <label class="chk"><input type="checkbox" id="dxfPlans" checked /> پلان ستون‌گذاری و تیرریزی (همه طبقات)</label>
+            <label class="chk"><input type="checkbox" id="dxfConn" checked /> دیتیل ۳بعدی/۲بعدی اتصالات + Schedule</label>
+            <label class="chk"><input type="checkbox" id="dxfPz" checked /> چشمه اتصال</label>
+            <label class="chk"><input type="checkbox" id="dxfCnc" checked /> نقشه برش CNC (1:1)</label>
+          </div>
+          <div class="field"><label>ادغام طبقات تیپ:</label><input type="checkbox" id="dxfGrpTyp" checked /></div>
         </div>
 
         <div class="kpi-row">

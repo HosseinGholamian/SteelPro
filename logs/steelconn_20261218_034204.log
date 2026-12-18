@@ -1,0 +1,354 @@
+2026-12-18 03:42:04 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_034204.log
+2026-12-18 03:42:04 | INFO    | SteelConnPro.WebAPI:120 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
+2026-12-18 03:42:14 | DEBUG   | SteelConnPro.EtabsClient:92 | تلاش اتصال با ETABSv2.Helper ناموفق بود: [WinError -2147221005] Invalid class string
+2026-12-18 03:42:14 | ERROR   | SteelConnPro.WebAPI:286 | خطای اتصال به ETABS: [connect_active ([WinError -2147221021] Operation unavailable)] امکان اتصال به ETABS وجود ندارد. مطمئن شوید ETABS باز است و هر دو با سطح دسترسی یکسان (Admin/Normal) اجرا شده‌اند.
+2026-12-18 03:43:01 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-18 03:43:01 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\work\zagros\saze\ZAGROS-22-MAIN - 2024.11.12.EDB
+2026-12-18 03:43:01 | INFO    | SteelConnPro.AutoMapper:148 | نگاشت خودکار بارها -> Dead=['DEAD', 'WALL', 'SD', 'Part', 'DEAD-M0', 'WALL-M0', 'SD-M0', 'Part-M0', 'SOIL'] | LiveFull=['LRoof'] | LiveRed=['Lnr', 'Lr0.5', 'Lnr-M0', 'Lr0.5-M0'] | Snow=['Snow']
+2026-12-18 03:43:01 | INFO    | SteelConnPro.AutoMapper:152 | ترکیب‌بارهای شناسایی‌شده -> QuakeX=43, QuakeY=42, TashdidX=1, TashdidY=0
+2026-12-18 03:43:04 | INFO    | SteelConnPro.WebAPI:382 | نگاشت بارها ثبت شد -> Dead=9, Live100=1, Live50=4, QuakeX/Y=43/42
+2026-12-18 03:43:04 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-18 03:43:04 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\work\zagros\saze\ZAGROS-22-MAIN - 2024.11.12.EDB
+2026-12-18 03:43:04 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: خواندن بارها و نگاشت خودکار (Load Auto-Mapper)
+2026-12-18 03:43:04 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'خواندن بارها و نگاشت خودکار (Load Auto-Mapper)' (0.05s)
+2026-12-18 03:43:04 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: استخراج هندسه فریم‌ها، مقاطع و مصالح
+2026-12-18 03:43:05 | INFO    | SteelConnPro.Extractor:626 | تعداد کل فریم‌های مدل: 14726
+2026-12-18 03:43:06 | WARNING | SteelConnPro.Extractor.Sections:71 | [None] ابعاد هندسی مقطع (نوع کد 0) به‌صورت خودکار استخراج نشد. | راهنما: در بخش ویرایش مقاطع برنامه می‌توانید ابعاد (d, bf, tf, tw) این مقطع را دستی وارد کنید.
+2026-12-18 03:43:18 | WARNING | SteelConnPro.EtabsClient.Material:71 | [C0] خواص فولادی از OAPI خوانده نشد؛ مقادیر پیش‌فرض ST37 (Fy=240, Fu=370 MPa) لحاظ شد. | راهنما: بررسی کنید مصالح عضو در ETABS از نوع Steel تعریف شده باشد.
+2026-12-18 03:43:48 | INFO    | SteelConnPro.WebAPI:382 | نگاشت بارها ثبت شد -> Dead=9, Live100=1, Live50=4, QuakeX/Y=43/42
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:685 | اعضای استخراج‌شده -> تیر: 11742 | ستون: 2223 | مهاربند: 761 | مقطع: 106 | مصالح: 8
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'استخراج هندسه فریم‌ها، مقاطع و مصالح' (50.57s)
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: ساخت توپولوژی گره‌ها (Joints)
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:693 | تعداد گره‌های ستون-تیر شناسایی‌شده: 2564
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'ساخت توپولوژی گره‌ها (Joints)' (0.02s)
+2026-12-18 03:43:55 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-18 03:43:55 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\work\zagros\saze\ZAGROS-22-MAIN - 2024.11.12.EDB
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: خواندن بارها و نگاشت خودکار (Load Auto-Mapper)
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'خواندن بارها و نگاشت خودکار (Load Auto-Mapper)' (0.04s)
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: استخراج هندسه فریم‌ها، مقاطع و مصالح
+2026-12-18 03:43:55 | INFO    | SteelConnPro.Extractor:626 | تعداد کل فریم‌های مدل: 14726
+2026-12-18 03:43:57 | WARNING | SteelConnPro.Extractor.Sections:71 | [None] ابعاد هندسی مقطع (نوع کد 0) به‌صورت خودکار استخراج نشد. | راهنما: در بخش ویرایش مقاطع برنامه می‌توانید ابعاد (d, bf, tf, tw) این مقطع را دستی وارد کنید.
+2026-12-18 03:44:04 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T1] خطا در طراحی تیپ (Box60X25x1.5x1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T6] خطا در طراحی تیپ (J40-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T7] خطا در طراحی تیپ (J50-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T8] خطا در طراحی تیپ (PG100-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T9] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T10] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T11] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T12] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T13] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T14] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T15] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T16] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T17] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T18] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T19] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T20] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T21] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T22] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T23] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T24] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T25] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T26] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T27] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T28] خطا در طراحی تیپ (PG100-8): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T29] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T30] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T31] خطا در طراحی تیپ (PG50-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T32] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T33] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T34] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T35] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T36] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T37] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T38] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T40] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T41] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T42] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T43] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T44] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T45] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T46] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T47] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T48] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T49] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T50] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T51] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T52] خطا در طراحی تیپ (PG70-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:44:04 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 1743 تیر گیردار -> 64 تیپ نهایی (کاهش 96.3% تنوع اجرایی)
+2026-12-18 03:44:04 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.40s)
+2026-12-18 03:44:07 | WARNING | SteelConnPro.EtabsClient.Material:71 | [C0] خواص فولادی از OAPI خوانده نشد؛ مقادیر پیش‌فرض ST37 (Fy=240, Fu=370 MPa) لحاظ شد. | راهنما: بررسی کنید مصالح عضو در ETABS از نوع Steel تعریف شده باشد.
+2026-12-18 03:44:39 | INFO    | SteelConnPro.Extractor:685 | اعضای استخراج‌شده -> تیر: 11742 | ستون: 2223 | مهاربند: 761 | مقطع: 106 | مصالح: 8
+2026-12-18 03:44:39 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'استخراج هندسه فریم‌ها، مقاطع و مصالح' (44.27s)
+2026-12-18 03:44:39 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: ساخت توپولوژی گره‌ها (Joints)
+2026-12-18 03:44:39 | INFO    | SteelConnPro.Extractor:693 | تعداد گره‌های ستون-تیر شناسایی‌شده: 2564
+2026-12-18 03:44:39 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'ساخت توپولوژی گره‌ها (Joints)' (0.02s)
+2026-12-18 03:45:09 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T1] خطا در طراحی تیپ (Box60X25x1.5x1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T6] خطا در طراحی تیپ (J40-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T7] خطا در طراحی تیپ (J50-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T8] خطا در طراحی تیپ (PG100-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T9] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T10] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T11] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T12] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T13] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T14] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T15] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T16] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T17] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T18] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T19] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T20] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T21] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T22] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T23] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T24] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T25] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T26] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T27] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T28] خطا در طراحی تیپ (PG100-8): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T29] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T30] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T31] خطا در طراحی تیپ (PG50-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T32] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T33] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T34] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T35] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T36] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T37] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T38] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T40] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T41] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T42] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T43] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T44] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T45] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T46] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T47] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T48] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T49] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T50] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T51] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T52] خطا در طراحی تیپ (PG70-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:09 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 1743 تیر گیردار -> 64 تیپ نهایی (کاهش 96.3% تنوع اجرایی)
+2026-12-18 03:45:09 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.24s)
+2026-12-18 03:45:18 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T1] خطا در طراحی تیپ (Box60X25x1.5x1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T6] خطا در طراحی تیپ (J40-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T7] خطا در طراحی تیپ (J50-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T8] خطا در طراحی تیپ (PG100-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T9] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T10] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T11] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T12] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T13] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T14] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T15] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T16] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T17] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T18] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T19] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T20] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T21] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T22] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T23] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T24] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T25] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T26] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T27] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T28] خطا در طراحی تیپ (PG100-8): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T29] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T30] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T31] خطا در طراحی تیپ (PG50-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T32] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T33] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T34] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T35] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T36] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T37] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T38] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T40] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T41] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T42] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T43] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T44] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T45] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T46] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T47] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T48] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T49] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T50] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T51] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:18 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T52] خطا در طراحی تیپ (PG70-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:19 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 1743 تیر گیردار -> 64 تیپ نهایی (کاهش 96.3% تنوع اجرایی)
+2026-12-18 03:45:19 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.24s)
+2026-12-18 03:45:24 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T1] خطا در طراحی تیپ (Box60X25x1.5x1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T6] خطا در طراحی تیپ (J40-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T7] خطا در طراحی تیپ (J50-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T8] خطا در طراحی تیپ (PG100-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T9] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T10] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T11] خطا در طراحی تیپ (PG100-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T12] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T13] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T14] خطا در طراحی تیپ (PG100-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T15] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T16] خطا در طراحی تیپ (PG100-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T17] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T18] خطا در طراحی تیپ (PG100-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T19] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T20] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T21] خطا در طراحی تیپ (PG100-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T22] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T23] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T24] خطا در طراحی تیپ (PG100-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T25] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T26] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T27] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T28] خطا در طراحی تیپ (PG100-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T29] خطا در طراحی تیپ (PG100-8): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T30] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T31] خطا در طراحی تیپ (PG35-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T32] خطا در طراحی تیپ (PG50-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T33] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T34] خطا در طراحی تیپ (PG70-1): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T35] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T36] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T37] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T38] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T39] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T40] خطا در طراحی تیپ (PG70-1-T): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T41] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T42] خطا در طراحی تیپ (PG70-2): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T44] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T45] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T46] خطا در طراحی تیپ (PG70-3): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T47] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T48] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T49] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T50] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T51] خطا در طراحی تیپ (PG70-4): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T52] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T53] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T54] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T55] خطا در طراحی تیپ (PG70-5): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T56] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T57] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T58] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T59] خطا در طراحی تیپ (PG70-6): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T60] خطا در طراحی تیپ (PG70-7): cannot access local variable 'st52_upgraded' where it is not associated with a value
+2026-12-18 03:45:24 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 1743 تیر گیردار -> 80 تیپ نهایی (کاهش 95.4% تنوع اجرایی)
+2026-12-18 03:45:24 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.25s)
+2026-12-18 03:45:30 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:31 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,686 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:31 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.52s)
+2026-12-18 03:45:31 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['BFP-T4', 'BFP-T3'] در تیپ 'BFP-T4' (77 عضو) ادغام شدند.
+2026-12-18 03:45:31 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:31 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,697 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:31 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.47s)
+2026-12-18 03:45:32 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T5', 'RBS-T3'] در تیپ 'RBS-T5' (4 عضو) ادغام شدند.
+2026-12-18 03:45:32 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:32 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,689 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:32 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.45s)
+2026-12-18 03:45:32 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T11', 'RBS-T8'] در تیپ 'RBS-T11' (2 عضو) ادغام شدند.
+2026-12-18 03:45:32 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:33 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,692 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:33 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.46s)
+2026-12-18 03:45:33 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T20', 'RBS-T19'] در تیپ 'RBS-T20' (2 عضو) ادغام شدند.
+2026-12-18 03:45:33 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:33 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,686 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:33 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.46s)
+2026-12-18 03:45:34 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T23', 'RBS-T24'] در تیپ 'RBS-T23' (35 عضو) ادغام شدند.
+2026-12-18 03:45:34 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:34 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,760 kg | وزن خرید: 42,884 kg | پرت کل: 28.3% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:34 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.46s)
+2026-12-18 03:45:34 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T28', 'RBS-T29'] در تیپ 'RBS-T28' (9 عضو) ادغام شدند.
+2026-12-18 03:45:34 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:35 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,652 kg | وزن خرید: 42,884 kg | پرت کل: 28.5% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:35 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.46s)
+2026-12-18 03:45:35 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T33', 'RBS-T30'] در تیپ 'RBS-T33' (2 عضو) ادغام شدند.
+2026-12-18 03:45:35 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,674 kg | وزن خرید: 42,884 kg | پرت کل: 28.5% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.45s)
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T36', 'RBS-T34'] در تیپ 'RBS-T36' (11 عضو) ادغام شدند.
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,699 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.45s)
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T40', 'RBS-T37'] در تیپ 'RBS-T40' (2 عضو) ادغام شدند.
+2026-12-18 03:45:36 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:37 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,697 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:37 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.49s)
+2026-12-18 03:45:37 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T42', 'RBS-T41'] در تیپ 'RBS-T42' (6 عضو) ادغام شدند.
+2026-12-18 03:45:37 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,728 kg | وزن خرید: 42,884 kg | پرت کل: 28.3% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.47s)
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T45', 'RBS-T44'] در تیپ 'RBS-T45' (30 عضو) ادغام شدند.
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,728 kg | وزن خرید: 42,884 kg | پرت کل: 28.3% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.46s)
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T50', 'RBS-T51'] در تیپ 'RBS-T50' (11 عضو) ادغام شدند.
+2026-12-18 03:45:38 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:39 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,728 kg | وزن خرید: 42,884 kg | پرت کل: 28.3% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:39 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.53s)
+2026-12-18 03:45:39 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T56', 'RBS-T53'] در تیپ 'RBS-T56' (5 عضو) ادغام شدند.
+2026-12-18 03:45:39 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:40 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,743 kg | وزن خرید: 42,884 kg | پرت کل: 28.3% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:40 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.47s)
+2026-12-18 03:45:40 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T57', 'RBS-T58'] در تیپ 'RBS-T57' (5 عضو) ادغام شدند.
+2026-12-18 03:45:40 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:40 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,717 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:40 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.45s)
+2026-12-18 03:45:41 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T62', 'RBS-T59'] در تیپ 'RBS-T62' (14 عضو) ادغام شدند.
+2026-12-18 03:45:41 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:41 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 38 شیت (6000x1500mm) | وزن خالص: 30,816 kg | وزن خرید: 43,944 kg | پرت کل: 29.9% | پیشنهاد تجمیع: 3
+2026-12-18 03:45:41 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.58s)
+2026-12-18 03:45:41 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T68', 'RBS-T64'] در تیپ 'RBS-T68' (6 عضو) ادغام شدند.
+2026-12-18 03:45:41 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:42 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,718 kg | وزن خرید: 42,884 kg | پرت کل: 28.4% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:42 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.48s)
+2026-12-18 03:45:42 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T70', 'RBS-T69'] در تیپ 'RBS-T70' (16 عضو) ادغام شدند.
+2026-12-18 03:45:42 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:42 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,852 kg | وزن خرید: 42,884 kg | پرت کل: 28.1% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:42 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.45s)
+2026-12-18 03:45:43 | INFO    | SteelConnPro.Typifier:404 | تیپ‌های ['RBS-T75', 'RBS-T73'] در تیپ 'RBS-T75' (16 عضو) ادغام شدند.
+2026-12-18 03:45:43 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:43 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,852 kg | وزن خرید: 42,884 kg | پرت کل: 28.1% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:43 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.52s)
+2026-12-18 03:45:43 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:44 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 37 شیت (6000x1500mm) | وزن خالص: 30,852 kg | وزن خرید: 42,884 kg | پرت کل: 28.1% | پیشنهاد تجمیع: 2
+2026-12-18 03:45:44 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.46s)
+2026-12-18 03:45:44 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:44 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 36 شیت (6000x1500mm) | وزن خالص: 31,258 kg | وزن خرید: 41,472 kg | پرت کل: 24.6% | پیشنهاد تجمیع: 0
+2026-12-18 03:45:44 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.50s)
+2026-12-18 03:45:44 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:45:45 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 36 شیت (6000x1500mm) | وزن خالص: 31,258 kg | وزن خرید: 41,472 kg | پرت کل: 24.6% | پیشنهاد تجمیع: 0
+2026-12-18 03:45:45 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.50s)
+2026-12-18 03:45:45 | INFO    | SteelConnPro.WasteOptimizer:585 | بهینه‌سازی پرت تیپ‌بندی کامل شد: شیت 37 -> 36 | وزن خرید 42,884 -> 41,472 kg | پرت 28.4% -> 24.6%
+2026-12-18 03:48:48 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:48:49 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 66 شیت (6000x1500mm) | وزن خالص: 84,585 kg | وزن خرید: 106,470 kg | پرت کل: 20.6% | پیشنهاد تجمیع: 1
+2026-12-18 03:48:49 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.60s)
+2026-12-18 03:48:54 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:48:55 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 51 شیت (6000x2000mm) | وزن خالص: 84,585 kg | وزن خرید: 108,236 kg | پرت کل: 21.9% | پیشنهاد تجمیع: 3
+2026-12-18 03:48:55 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.60s)
+2026-12-18 03:48:58 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:48:58 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 27 شیت (12000x2000mm) | وزن خالص: 84,585 kg | وزن خرید: 113,605 kg | پرت کل: 25.5% | پیشنهاد تجمیع: 4
+2026-12-18 03:48:58 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.44s)
+2026-12-18 03:49:03 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
+2026-12-18 03:49:03 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 66 شیت (6000x1500mm) | وزن خالص: 84,585 kg | وزن خرید: 106,470 kg | پرت کل: 20.6% | پیشنهاد تجمیع: 1
+2026-12-18 03:49:03 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.64s)
+2026-12-18 03:49:17 | INFO    | SteelConnPro.DXFExporter:228 | ▶ شروع مرحله: تولید پکیج کامل نقشه‌های اتوکد (DXF) در autocadtest
+2026-12-18 03:49:19 | INFO    | SteelConnPro.DXFExporter:96 | ✔ 01_Sections_Beams_Columns.dxf (11 شیت)
+2026-12-18 03:49:21 | INFO    | SteelConnPro.WordExporter:228 | ▶ شروع مرحله: تولید دفترچه محاسبات Word: Untitled_Steel_Project_CalcBook.docx
+2026-12-18 03:49:24 | INFO    | SteelConnPro.DXFExporter:115 | ✔ 02_Column_And_Framing_Plans_cm.dxf (34 شیت)
+2026-12-18 03:49:24 | INFO    | SteelConnPro.DXFExporter:128 | ✔ 03_Connections_And_PanelZone.dxf (4 شیت)
+2026-12-18 03:49:26 | INFO    | SteelConnPro.DXFExporter:139 | ✔ 04_CNC_CutMaps_1to1.dxf (60 شیت)
+2026-12-18 03:49:26 | INFO    | SteelConnPro.DXFExporter:232 | ✔ پایان مرحله 'تولید پکیج کامل نقشه‌های اتوکد (DXF) در autocadtest' (8.66s)
+2026-12-18 03:49:40 | INFO    | SteelConnPro.WordExporter:228 | ✔ دفترچه محاسبات Word ذخیره شد: D:\uni\fooladProject\autocadtest\Untitled_Steel_Project_CalcBook.docx
+2026-12-18 03:49:40 | INFO    | SteelConnPro.WordExporter:232 | ✔ پایان مرحله 'تولید دفترچه محاسبات Word: Untitled_Steel_Project_CalcBook.docx' (18.95s)

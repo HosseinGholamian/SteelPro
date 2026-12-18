@@ -47,6 +47,7 @@ from grouping.typifier import (
 )
 from reports.excel_exporter import export_full_excel_report
 from reports.word_exporter import export_calculation_book_docx
+from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
 
 
 def _ok(data: Any = None, message: str = "") -> Dict[str, Any]:
@@ -171,6 +172,15 @@ class SteelConnBridgeAPI:
             return None
         import webview
         res = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=default_name, file_types=file_types)
+        if isinstance(res, (list, tuple)):
+            return str(res[0]) if res else None
+        return str(res) if res else None
+
+    def _folder_dialog(self) -> Optional[str]:
+        if self._window is None:
+            return None
+        import webview
+        res = self._window.create_file_dialog(webview.FOLDER_DIALOG)
         if isinstance(res, (list, tuple)):
             return str(res[0]) if res else None
         return str(res) if res else None
@@ -1076,4 +1086,36 @@ class SteelConnBridgeAPI:
             )
             return _ok({"path": str(out)})
         except Exception as exc:
+            return _err(exc)
+
+    def export_dxf_package_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot بارگذاری کنید.")
+            folder = self._folder_dialog()
+            if not folder:
+                return _ok({"cancelled": True})
+            od = opts_dict or {}
+            opts = DXFPackageOptions(
+                include_sections=bool(od.get("include_sections", True)),
+                include_plans=bool(od.get("include_plans", True)),
+                include_connections=bool(od.get("include_connections", True)),
+                include_panel_zone=bool(od.get("include_panel_zone", True)),
+                include_cnc=bool(od.get("include_cnc", True)),
+                group_typical_stories=bool(od.get("group_typical_stories", True)),
+                max_framing_sheets=int(od.get("max_framing_sheets", 0) or 0),
+            )
+            res = export_dxf_package(
+                output_dir=folder,
+                project_name=self.config.project_name,
+                snap=self.snapshot,
+                typ_summary=self.typ_summary,
+                pz_results=self.pz_results or None,
+                bom_report=self.bom_report,
+                options=opts,
+            )
+            return _ok(res.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در تولید پکیج DXF: {exc}")
+            self.log.debug(traceback.format_exc())
             return _err(exc)

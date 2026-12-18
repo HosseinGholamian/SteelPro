@@ -810,6 +810,23 @@ const App = (() => {
     if (d && !d.cancelled) toast(`دفترچه محاسبات Word ذخیره شد: ${d.path}`);
   }
 
+  async function exportDXFPackage() {
+    const opts = {
+      include_sections: $('dxfSec') ? $('dxfSec').checked : true,
+      include_plans: $('dxfPlans') ? $('dxfPlans').checked : true,
+      include_connections: $('dxfConn') ? $('dxfConn').checked : true,
+      include_panel_zone: $('dxfPz') ? $('dxfPz').checked : true,
+      include_cnc: $('dxfCnc') ? $('dxfCnc').checked : true,
+      group_typical_stories: $('dxfGrpTyp') ? $('dxfGrpTyp').checked : true,
+      max_framing_sheets: 0,
+    };
+    const d = await callApi('export_dxf_package_dialog', [opts], 'در حال تولید پکیج کامل نقشه‌های اتوکد (DXF)...');
+    if (d && !d.cancelled) {
+      const names = (d.files || []).map((f) => `${f.name} (${f.sheets} شیت)`).join(' | ');
+      toast(`پکیج اتوکد ساخته شد (${d.total_sheets} شیت): ${names}`);
+    }
+  }
+
   window.addEventListener('pywebviewready', boot);
 
   return {
@@ -824,6 +841,6 @@ const App = (() => {
     runSCWB, renderScwbTable, selectScwbRow,
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
-    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord,
+    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage,
   };
 })();
