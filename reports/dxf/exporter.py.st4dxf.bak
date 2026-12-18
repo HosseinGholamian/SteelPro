@@ -1,0 +1,145 @@
+# -*- coding: utf-8 -*-
+"""
+reports/dxf/exporter.py
+مدیر یکپارچه تولید پکیج کامل نقشه‌های اجرایی AutoCAD (DXF) از هسته SteelConnPro:
+  1) 01_Sections_Beams_Columns.dxf        (واحد mm — مقاطع تیر، ستون، تیپ‌بندی ارتفاعی و جزئیات وصله)
+  2) 02_Column_And_Framing_Plans_cm.dxf   (واحد cm — پلان ستون‌گذاری + پلان تیرریزی همه طبقات با کد تیپ)
+  3) 03_Connections_And_PanelZone.dxf     (واحد mm — دیتیل ایزومتریک ۳بعدی + ۲بعدی + Schedule + چشمه اتصال)
+  4) 04_CNC_CutMaps_1to1.dxf              (واحد mm — نقشه برش کارگاهی ۱:۱ شیت‌های ورق آماده CNC)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from core.logger import debug_step, get_logger
+from core.models import StructuralModelSnapshot
+from design.panel_zone import JointPanelZoneResult
+from grouping.nesting_optimizer import ProjectBOMReport
+from grouping.typifier import TypificationSummary
+from reports.dxf.cad_standards import A1SheetManager, create_standard_dxf_doc
+from reports.dxf.sheet_beam_bracing import build_beam_bracing_detail_sheet
+from reports.dxf.sheet_connections import (
+    build_connection_detail_sheets,
+    build_panel_zone_detail_sheet,
+)
+from reports.dxf.sheet_cutmaps import build_cnc_cutmaps_layout
+from reports.dxf.sheet_framing import (
+    build_column_layout_plan_sheet,
+    build_framing_plan_sheets,
+)
+from reports.dxf.sheet_sections import (
+    build_beam_sections_sheets,
+    build_column_sections_and_schedule_sheets,
+)
+
+
+@dataclass
+class DXFPackageOptions:
+    include_sections: bool = True
+    include_plans: bool = True
+    include_connections: bool = True
+    include_panel_zone: bool = True
+    include_beam_bracing: bool = True
+    include_cnc: bool = True
+    group_typical_stories: bool = True
+    max_framing_sheets: int = 0          # 0 = ترسیم تمام طبقات غیرتکراری
+    max_typical_col_elevs: int = 16
+    max_cnc_sheets_per_thick: int = 10
+    consultant_name: str = "SteelConnPro Engineering"
+
+
+@dataclass
+class DXFExportResult:
+    output_dir: str
+    files: List[Dict[str, Any]] = field(default_factory=list)
+    total_sheets: int = 0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "output_dir": self.output_dir,
+            "files": self.files,
+            "total_sheets": self.total_sheets,
+        }
+
+
+def export_dxf_package(
+    output_dir: str | Path,
+    project_name: str,
+    snap: StructuralModelSnapshot,
+    typ_summary: Optional[TypificationSummary] = None,
+    pz_results: Optional[List[JointPanelZoneResult]] = None,
+    beam_bracing_results: Optional[List[Any]] = None,
+    bom_report: Optional[ProjectBOMReport] = None,
+    options: Optional[DXFPackageOptions] = None,
+) -> DXFExportResult:
+    """تولید پکیج کامل و لایه‌بندی‌شده نقشه‌های اتوکد (.dxf) داخل پوشه انتخابی کاربر."""
+    log = get_logger("DXFExporter")
+    opts = options or DXFPackageOptions()
+    out_path = Path(output_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    res = DXFExportResult(output_dir=str(out_path.resolve()))
+
+    with debug_step(f"تولید پکیج کامل نقشه‌های اتوکد (DXF) در {out_path.name}", "DXFExporter"):
+        # ۱) شیت مقاطع تیرها + مقاطع ستون‌ها + تیپ‌های ارتفاعی + جزئیات وصله (mm)
+        if opts.include_sections:
+            doc_sec = create_standard_dxf_doc(units_mm=True)
+            mgr_sec = A1SheetManager(doc_sec, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
+            n1 = build_beam_sections_sheets(mgr_sec, snap, sheet_code_prefix="S-01")
+            n2 = build_column_sections_and_schedule_sheets(
+                mgr_sec, snap, sheet_code_prefix="S-02", max_typical_elevations=opts.max_typical_col_elevs
+            )
+            if (n1 + n2) > 0:
+                fp = out_path / "01_Sections_Beams_Columns.dxf"
+                doc_sec.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n1 + n2, "desc": "مقاطع تیرها، ستون‌ها، تیپ‌بندی و وصله ستون (mm)"})
+                res.total_sheets += (n1 + n2)
+                log.info(f"✔ {fp.name} ({n1 + n2} شیت)")
+
+        # ۲) پلان ستون‌گذاری + پلان تیرریزی تمام طبقات (cm)
+        if opts.include_plans:
+            doc_pl = create_standard_dxf_doc(units_mm=False)
+            n_cp, next_x = build_column_layout_plan_sheet(
+                doc_pl, snap, project_name=project_name, consultant_name=opts.consultant_name,
+                origin_x=0.0, sheet_code="S-03",
+            )
+            n_fp, _ = build_framing_plan_sheets(
+                doc_pl, snap, typ_summary=typ_summary, project_name=project_name, consultant_name=opts.consultant_name,
+                origin_x=next_x, group_typical_stories=opts.group_typical_stories,
+                max_sheets=opts.max_framing_sheets, sheet_code_prefix="S-04",
+            )
+            if (n_cp + n_fp) > 0:
+                fp = out_path / "02_Column_And_Framing_Plans_cm.dxf"
+                doc_pl.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_cp + n_fp, "desc": f"پلان ستون‌گذاری + {n_fp} پلان تیرریزی طبقات (cm)"})
+                res.total_sheets += (n_cp + n_fp)
+                log.info(f"✔ {fp.name} ({n_cp + n_fp} شیت)")
+
+        # ۳) دیتیل اتصالات گیردار (ایزومتریک + ۲بعدی + Schedule) + چشمه اتصال (mm)
+        if (opts.include_connections and typ_summary and typ_summary.types) or (opts.include_panel_zone and pz_results) or opts.include_beam_bracing:
+            doc_cn = create_standard_dxf_doc(units_mm=True)
+            mgr_cn = A1SheetManager(doc_cn, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
+            n_conn = build_connection_detail_sheets(mgr_cn, typ_summary, snap=snap, sheet_code_prefix="S-05") if (opts.include_connections and typ_summary and typ_summary.types) else 0
+            n_pz = build_panel_zone_detail_sheet(mgr_cn, pz_results, sheet_code="S-06") if (opts.include_panel_zone and pz_results) else 0
+            n_fb = build_beam_bracing_detail_sheet(mgr_cn, snap, bracing_results=beam_bracing_results, sheet_code="S-07") if opts.include_beam_bracing else 0
+            if (n_conn + n_pz + n_fb) > 0:
+                fp = out_path / "03_Connections_And_PanelZone.dxf"
+                doc_cn.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_conn + n_pz + n_fb, "desc": "دیتیل اتصالات + چشمه اتصال + مهار جانبی تیرها Fly-Brace (mm)"})
+                res.total_sheets += (n_conn + n_pz + n_fb)
+                log.info(f"✔ {fp.name} ({n_conn + n_pz + n_fb} شیت)")
+
+        # ۴) نقشه برش کارگاهی CNC 1:1 (mm)
+        if opts.include_cnc and bom_report and bom_report.total_sheets > 0:
+            doc_cnc = create_standard_dxf_doc(units_mm=True)
+            n_cnc = build_cnc_cutmaps_layout(doc_cnc, bom_report, max_sheets_per_thickness=opts.max_cnc_sheets_per_thick)
+            if n_cnc > 0:
+                fp = out_path / "04_CNC_CutMaps_1to1.dxf"
+                doc_cnc.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_cnc, "desc": "نقشه برش کارگاهی CNC مقیاس ۱:۱ (mm)"})
+                res.total_sheets += n_cnc
+                log.info(f"✔ {fp.name} ({n_cnc} شیت)")
+
+    return res

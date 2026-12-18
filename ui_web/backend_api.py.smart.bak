@@ -1,0 +1,1575 @@
+# -*- coding: utf-8 -*-
+"""
+ui_web/backend_api.py
+لایه پل (Bridge) میان هسته پایتون SteelConnPro و پنجره دسکتاپ PyWebView:
+  - کاملاً Thread-Safe و COM-Safe برای عملیات ETABS
+  - خروجی‌های ساختاریافته JSON برای ۸ منوی مستقل رابط کاربری
+  - شامل سرویس نقشه پلان طبقات (Floor Plan)، شماتیک SCWB/PanelZone، بهینه‌ساز پرت و کاتالوگ ۷گروهی Pre-Processor
+"""
+
+from __future__ import annotations
+
+import threading
+import traceback
+from collections import deque
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional
+
+from config.catalogs import BOLT_ORDER, STANDARD_PLATE_THICKNESS_MM
+from config.project_config import ProjectConfig
+from core.etabs_client import EtabsClient
+from core.extractors import ModelExtractor, auto_map_loads
+from core.injector import EtabsInjector, SectionSpec
+from core.logger import (
+    get_diagnostics,
+    get_logger,
+    register_gui_log_callback,
+    setup_logging,
+)
+from core.model_cloner import SeismicModelCloner, SubModelConfig
+from core.models import LoadMapping, MaterialProps, SectionGeometry, StructuralModelSnapshot
+from design.beam_stiffeners import BeamWebReinforcementResult, analyze_beam_stiffeners_all
+from design.beam_bracing import BeamBracingResult, design_beam_bracing_all, design_beam_bracing_single
+from design.bracing import (
+    DetectedBracedNode,
+    GussetPlateDesignResult,
+    design_ebf_link,
+    design_gusset_plate,
+    detect_braced_bays,
+)
+from design.panel_zone import JointPanelZoneResult, design_panel_zone_all_joints
+from design.scwb import JointSCWBResult, check_scwb_all_joints
+from design.staircase import (
+    StairBoxExtraction, StairConfigInput, StairMaterialLayer, StaircaseDesignPackage,
+    compute_stair_architecture, compute_stair_loading, extract_stair_box_from_plan,
+    get_default_material_layers, run_full_staircase_design,
+)
+from grouping.nesting_optimizer import NestingOptimizer, ProjectBOMReport
+from grouping.typifier import (
+    ConnectionTypifier,
+    TypificationSummary,
+    optimize_typification_for_waste,
+)
+from reports.excel_exporter import export_full_excel_report
+from reports.word_exporter import export_calculation_book_docx
+from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
+
+
+def _ok(data: Any = None, message: str = "") -> Dict[str, Any]:
+    return {"ok": True, "data": data, "message": message}
+
+
+def _err(exc: Exception | str) -> Dict[str, Any]:
+    return {"ok": False, "error": str(exc)}
+
+
+_GLOBAL_COM_LOCK = threading.Lock()
+
+
+class _ComContext:
+    """مدیریت ایمن و تک‌ترد (Serialized) ارتباط COM با ETABS برای جلوگیری از خطاهای هم‌زمانی و Undo."""
+
+    def __enter__(self):
+        _GLOBAL_COM_LOCK.acquire()
+        self._init = False
+        try:
+            import comtypes
+            comtypes.CoInitialize()
+            self._init = True
+        except Exception:
+            pass
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            if self._init:
+                try:
+                    import comtypes
+                    comtypes.CoUninitialize()
+                except Exception:
+                    pass
+        finally:
+            _GLOBAL_COM_LOCK.release()
+
+
+class SteelConnBridgeAPI:
+    """کلاس API در دسترس JavaScript داخل پنجره دسکتاپ PyWebView."""
+
+    def __init__(self) -> None:
+        setup_logging()
+        self.log = get_logger("WebAPI")
+        self._window: Any = None
+        self._lock = threading.Lock()
+
+        # وضعیت مشترک پروژه
+        self.config: ProjectConfig = ProjectConfig()
+        self.snapshot: Optional[StructuralModelSnapshot] = None
+        self.typ_summary: Optional[TypificationSummary] = None
+        self.pz_results: List[JointPanelZoneResult] = []
+        self.scwb_results: List[JointSCWBResult] = []
+        self.stiffener_results: List[BeamWebReinforcementResult] = []
+        self.braced_nodes: List[DetectedBracedNode] = []
+        self.gusset_results: List[GussetPlateDesignResult] = []
+        self.beam_bracing_results: List[BeamBracingResult] = []
+        self.bom_report: Optional[ProjectBOMReport] = None
+        self.stair_extraction: Optional[StairBoxExtraction] = None
+        self.stair_package: Optional[StaircaseDesignPackage] = None
+
+        # داده‌های موقت صفحه اتصال (پیش از استخراج کامل)
+        self._etabs_info: Dict[str, Any] = {}
+        self._available_patterns: Dict[str, str] = {}
+        self._available_cases: List[str] = []
+        self._available_combos: List[str] = []
+
+        # بافر لاگ زنده برای نمایش در کنسول پایین پنجره
+        self._log_buffer: Deque[Dict[str, Any]] = deque(maxlen=400)
+        self._log_seq: int = 0
+        register_gui_log_callback(self._capture_log)
+        self.log.info("هسته دسکتاپ SteelConnPro v2 آماده به کار است.")
+
+    def attach_window(self, window: Any) -> None:
+        self._window = window
+
+    def _capture_log(self, level: str, msg: str) -> None:
+        with self._lock:
+            self._log_seq += 1
+            self._log_buffer.append({"seq": self._log_seq, "level": level, "text": msg})
+
+    # ==========================================================================
+    # ۱. وضعیت کلی، لاگ زنده، دیباگ و دیالوگ‌های فایل بومی ویندوز
+    # ==========================================================================
+    def get_initial_state(self) -> Dict[str, Any]:
+        return _ok({
+            "config": self._serialize_config(),
+            "bolt_order": list(BOLT_ORDER),
+            "std_plates": list(STANDARD_PLATE_THICKNESS_MM),
+            "has_snapshot": self.snapshot is not None,
+            "snapshot_summary": self._get_snapshot_summary(),
+            "etabs_info": self._etabs_info,
+        })
+
+    def poll_logs(self, after_seq: int = 0) -> Dict[str, Any]:
+        with self._lock:
+            items = [x for x in self._log_buffer if x["seq"] > int(after_seq)]
+            last_seq = self._log_seq
+        return _ok({"items": items, "last_seq": last_seq})
+
+    def clear_logs(self) -> Dict[str, Any]:
+        with self._lock:
+            self._log_buffer.clear()
+        return _ok()
+
+    def get_diagnostics_report(self) -> Dict[str, Any]:
+        diag = get_diagnostics()
+        return _ok({
+            "summary_text": diag.summary_text(),
+            "items": diag.to_list(),
+        })
+
+    def _open_file_dialog(self, title: str, file_types: tuple) -> Optional[str]:
+        if self._window is None:
+            return None
+        import webview
+        res = self._window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False, file_types=file_types)
+        if res and len(res) > 0:
+            return str(res[0])
+        return None
+
+    def _save_file_dialog(self, default_name: str, file_types: tuple) -> Optional[str]:
+        if self._window is None:
+            return None
+        import webview
+        res = self._window.create_file_dialog(webview.SAVE_DIALOG, save_filename=default_name, file_types=file_types)
+        if isinstance(res, (list, tuple)):
+            return str(res[0]) if res else None
+        return str(res) if res else None
+
+    def _folder_dialog(self) -> Optional[str]:
+        if self._window is None:
+            return None
+        import webview
+        res = self._window.create_file_dialog(webview.FOLDER_DIALOG)
+        if isinstance(res, (list, tuple)):
+            return str(res[0]) if res else None
+        return str(res) if res else None
+
+    def _serialize_config(self) -> Dict[str, Any]:
+        return {
+            "project_name": self.config.project_name,
+            "design": asdict(self.config.design),
+            "load_mapping": asdict(self.config.load_mapping),
+        }
+
+    def _get_snapshot_summary(self) -> Optional[Dict[str, Any]]:
+        s = self.snapshot
+        if s is None:
+            return None
+        valid_sec = sum(1 for sec in s.sections.values() if sec.is_valid_geometry)
+        fixed_b = sum(1 for b in s.beams.values() if b.pin_status == "Fixed")
+        stories = self._get_sorted_stories()
+        return {
+            "filename": Path(s.model_filename).name if s.model_filename else "Snapshot.json",
+            "full_path": s.model_filename,
+            "etabs_version": s.etabs_version,
+            "units": s.units,
+            "beams_total": len(s.beams),
+            "beams_fixed": fixed_b,
+            "columns_total": len(s.columns),
+            "braces_total": len(s.braces),
+            "joints_total": len(s.joints),
+            "sections_total": len(s.sections),
+            "sections_valid": valid_sec,
+            "stories": stories,
+        }
+
+    def _get_sorted_stories(self) -> List[str]:
+        if self.snapshot is None:
+            return []
+        z_by_story: Dict[str, List[float]] = {}
+        for bm in self.snapshot.beams.values():
+            if bm.story:
+                z_by_story.setdefault(bm.story, []).append(0.5 * (bm.coord_i[2] + bm.coord_j[2]))
+        for j in self.snapshot.joints.values():
+            if j.story:
+                z_by_story.setdefault(j.story, []).append(j.coord[2])
+        return sorted(
+            z_by_story.keys(),
+            key=lambda st: sum(z_by_story[st]) / max(1, len(z_by_story[st])),
+            reverse=True,
+        )
+
+    def save_session_config(self) -> Dict[str, Any]:
+        try:
+            fpath = self._save_file_dialog(f"{self.config.project_name}_config.json", ("JSON Files (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            self.config.save(fpath)
+            self.log.info(f"تنظیمات پروژه ذخیره شد: {fpath}")
+            return _ok({"path": fpath})
+        except Exception as exc:
+            return _err(exc)
+
+    def load_session_config(self) -> Dict[str, Any]:
+        try:
+            fpath = self._open_file_dialog("بارگذاری تنظیمات پروژه", ("JSON Files (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            self.config = ProjectConfig.load(fpath)
+            self.log.info(f"تنظیمات پروژه بارگذاری شد: {fpath}")
+            return _ok({"config": self._serialize_config(), "path": fpath})
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # ۲. منوی ۱: اتصال به ETABS، Snapshot آفلاین و نگاشت تعاملی بارها
+    # ==========================================================================
+    def connect_etabs_and_inspect(self) -> Dict[str, Any]:
+        try:
+            with _ComContext():
+                cl = EtabsClient()
+                fname = cl.connect_active(enforce_kn_m=True)
+                patterns = cl.get_load_patterns()
+                cases = cl.get_load_cases()
+                combos = cl.get_load_combos()
+                lm = auto_map_loads(cl, existing=LoadMapping())
+                locked = cl.is_model_locked()
+                ver = cl.version_str
+
+            self._etabs_info = {
+                "connected": True,
+                "version": ver,
+                "filename": Path(fname).name if fname else "",
+                "full_path": fname,
+                "locked": locked,
+            }
+            self._available_patterns = patterns
+            self._available_cases = cases
+            self._available_combos = combos
+            self.config.load_mapping = lm
+            return _ok({
+                "etabs_info": self._etabs_info,
+                "loads_payload": self._build_loads_payload(),
+            })
+        except Exception as exc:
+            self.log.error(f"خطای اتصال به ETABS: {exc}")
+            return _err(exc)
+
+    def _build_loads_payload(self) -> Dict[str, Any]:
+        lm = self.config.load_mapping
+        case_rows = []
+        for c in self._available_cases:
+            if c in lm.dead_cases:
+                role = "DEAD"
+            elif c in lm.live_full_cases:
+                role = "LIVE_FULL"
+            elif c in lm.live_reduced_cases:
+                role = "LIVE_RED"
+            elif c in lm.snow_cases:
+                role = "SNOW"
+            else:
+                role = "IGNORE"
+            case_rows.append({"name": c, "ptype": self._available_patterns.get(c, "Case"), "role": role})
+
+        combo_rows = []
+        for cb in self._available_combos:
+            if cb in lm.tashdid_x_combos:
+                role = "TASHDID_X"
+            elif cb in lm.tashdid_y_combos:
+                role = "TASHDID_Y"
+            elif cb in lm.quake_x_combos:
+                role = "QUAKE_X"
+            elif cb in lm.quake_y_combos:
+                role = "QUAKE_Y"
+            else:
+                role = "IGNORE"
+            combo_rows.append({"name": cb, "role": role})
+
+        return {
+            "cases": case_rows,
+            "combos": combo_rows,
+            "factors": {
+                "dead": lm.factor_dead,
+                "live_full": lm.factor_live_full,
+                "live_reduced": lm.factor_live_reduced,
+                "snow": lm.factor_snow,
+            },
+            "tashdid_mode": self.config.design.tashdid_source_mode,
+            "tashdid_edb_path": self.config.design.tashdid_edb_path,
+        }
+
+    def browse_tashdid_edb(self) -> Dict[str, Any]:
+        try:
+            fpath = self._open_file_dialog("انتخاب فایل مدل تشدید ETABS", ("ETABS Models (*.edb;*.EDB)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            self.config.design.tashdid_edb_path = fpath
+            self.config.design.tashdid_source_mode = "SEPARATE_EDB"
+            return _ok({"path": fpath})
+        except Exception as exc:
+            return _err(exc)
+
+    def save_load_mapping(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            lm = LoadMapping()
+            for item in payload.get("cases", []):
+                role = item.get("role", "IGNORE")
+                name = item.get("name", "")
+                if role == "DEAD":
+                    lm.dead_cases.append(name)
+                elif role == "LIVE_FULL":
+                    lm.live_full_cases.append(name)
+                elif role == "LIVE_RED":
+                    lm.live_reduced_cases.append(name)
+                elif role == "SNOW":
+                    lm.snow_cases.append(name)
+
+            for item in payload.get("combos", []):
+                role = item.get("role", "IGNORE")
+                name = item.get("name", "")
+                if role == "QUAKE_X":
+                    lm.quake_x_combos.append(name)
+                elif role == "QUAKE_Y":
+                    lm.quake_y_combos.append(name)
+                elif role == "TASHDID_X":
+                    lm.tashdid_x_combos.append(name)
+                elif role == "TASHDID_Y":
+                    lm.tashdid_y_combos.append(name)
+
+            facs = payload.get("factors", {})
+            lm.factor_dead = float(facs.get("dead", 1.2))
+            lm.factor_live_full = float(facs.get("live_full", 1.0))
+            lm.factor_live_reduced = float(facs.get("live_reduced", 0.5))
+            lm.factor_snow = float(facs.get("snow", 0.2))
+
+            self.config.load_mapping = lm
+            self.config.design.tashdid_source_mode = str(payload.get("tashdid_mode", "SAME_MODEL_COMBO"))
+            self.config.design.tashdid_edb_path = str(payload.get("tashdid_edb_path", "")).strip()
+            if self.snapshot is not None:
+                self.snapshot.load_mapping = lm
+
+            self.log.info(
+                f"نگاشت بارها ثبت شد -> Dead={len(lm.dead_cases)}, Live100={len(lm.live_full_cases)}, "
+                f"Live50={len(lm.live_reduced_cases)}, QuakeX/Y={len(lm.quake_x_combos)}/{len(lm.quake_y_combos)}"
+            )
+            return _ok({"loads_payload": self._build_loads_payload()})
+        except Exception as exc:
+            return _err(exc)
+
+    def extract_full_from_etabs(self, extract_forces: bool = True) -> Dict[str, Any]:
+        try:
+            tash_path = (
+                self.config.design.tashdid_edb_path
+                if self.config.design.tashdid_source_mode == "SEPARATE_EDB"
+                and self.config.design.tashdid_edb_path
+                else None
+            )
+            with _ComContext():
+                cl = EtabsClient()
+                cl.connect_active(enforce_kn_m=True)
+                ext = ModelExtractor(cl, config=self.config)
+                use_auto = not bool(self._available_cases)
+                snap = ext.extract_full_snapshot(
+                    auto_map=use_auto,
+                    extract_forces=bool(extract_forces),
+                    tashdid_edb_path=tash_path,
+                )
+
+            self._set_loaded_snapshot(snap)
+            return _ok({
+                "snapshot_summary": self._get_snapshot_summary(),
+                "loads_payload": self._build_loads_payload(),
+                "sections_review": self._build_sections_review_payload(),
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در استخراج مدل: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def load_snapshot_dialog(self, direct_path: Optional[str] = None) -> Dict[str, Any]:
+        try:
+            fpath = direct_path or self._open_file_dialog("انتخاب Snapshot آفلاین", ("JSON Snapshot (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            snap = StructuralModelSnapshot.load_json(fpath)
+            self._set_loaded_snapshot(snap)
+            self.log.info(f"Snapshot آفلاین بارگذاری شد: {Path(fpath).name}")
+            return _ok({
+                "snapshot_summary": self._get_snapshot_summary(),
+                "loads_payload": self._build_loads_payload(),
+                "sections_review": self._build_sections_review_payload(),
+                "path": fpath,
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در بارگذاری Snapshot: {exc}")
+            return _err(exc)
+
+    def save_snapshot_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("هیچ مدلی برای ذخیره بارگذاری نشده است.")
+            fpath = self._save_file_dialog("model_snapshot.json", ("JSON Files (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            self.snapshot.load_mapping = self.config.load_mapping
+            self.snapshot.save_json(fpath)
+            self.log.info(f"Snapshot ذخیره شد: {fpath}")
+            return _ok({"path": fpath})
+        except Exception as exc:
+            return _err(exc)
+
+
+    def _build_sections_review_payload(self) -> Dict[str, Any]:
+        """تولید لیست ساختاریافته مقاطع مدل همراه با تشخیص خودکار مقاطع Section Designer / نیازمند بررسی."""
+        if self.snapshot is None:
+            return {"sections": [], "sd_count": 0, "unverified_sd_count": 0}
+
+        usage: Dict[str, List[int]] = {}
+        for bm in self.snapshot.beams.values():
+            usage.setdefault(bm.section_name, [0, 0, 0])[0] += 1
+        for col in self.snapshot.columns.values():
+            usage.setdefault(col.section_name, [0, 0, 0])[1] += 1
+        for br in self.snapshot.braces.values():
+            usage.setdefault(br.section_name, [0, 0, 0])[2] += 1
+
+        rows: List[Dict[str, Any]] = []
+        sd_cnt = 0
+        unverified_sd_cnt = 0
+
+        for sname, sec in sorted(self.snapshot.sections.items(), key=lambda kv: kv[0]):
+            u = usage.get(sname, [0, 0, 0])
+            total_used = u[0] + u[1] + u[2]
+            pt = int(getattr(sec, "prop_type_code", 0) or 0)
+            fam = str(sec.shape_family or "UNKNOWN")
+            src = str(sec.source or "OAPI")
+            verified = (src == "MANUAL_VERIFIED")
+            up = sname.upper().strip()
+
+            is_sd = (
+                pt in (12, 13)
+                or src in ("SD_SHAPE_API", "NAME_PARSER")
+                or fam in ("CRS", "CRS_ASYM", "DOUBLE_I", "SD_OTHER", "SECTION_DESIGNER", "GENERAL", "UNKNOWN")
+                or up.startswith(("CRS", "2IPE", "2IPB", "2UNP"))
+            )
+            is_incomplete = (
+                (not sec.is_valid_geometry)
+                or (fam != "RECT" and (sec.tf <= 1e-4 or sec.tw <= 1e-4))
+                or (fam == "CRS" and sec.d > 0 and sec.bf >= sec.d * 0.92)
+            )
+            needs_review = (is_sd or is_incomplete) and (total_used > 0 or pt in (12, 13))
+            if needs_review:
+                sd_cnt += 1
+                if not verified:
+                    unverified_sd_cnt += 1
+
+            rows.append({
+                "name": sname,
+                "prop_type_code": pt,
+                "shape_family": fam,
+                "source": src,
+                "d_mm": round(sec.d * 1000.0, 1),
+                "bf_mm": round(sec.bf * 1000.0, 1),
+                "tf_mm": round(sec.tf * 1000.0, 1),
+                "tw_mm": round(sec.tw * 1000.0, 1),
+                "d2_mm": round(sec.d_sec2 * 1000.0, 1),
+                "bf2_mm": round(sec.bf_sec2 * 1000.0, 1),
+                "tf2_mm": round(sec.tf_sec2 * 1000.0, 1),
+                "tw2_mm": round(sec.tw_sec2 * 1000.0, 1),
+                "beams_cnt": u[0],
+                "cols_cnt": u[1],
+                "braces_cnt": u[2],
+                "total_used": total_used,
+                "is_sd": is_sd,
+                "is_incomplete": is_incomplete,
+                "needs_review": needs_review,
+                "verified": verified,
+            })
+
+        rows.sort(key=lambda r: (not (r["needs_review"] and not r["verified"]), not r["needs_review"], -r["total_used"], r["name"]))
+        return {
+            "sections": rows,
+            "sd_count": sd_cnt,
+            "unverified_sd_count": unverified_sd_cnt,
+        }
+
+    def get_sections_for_review(self) -> Dict[str, Any]:
+        if self.snapshot is None:
+            return _err("ابتدا مدل را از ETABS استخراج یا یک Snapshot بارگذاری کنید.")
+        return _ok(self._build_sections_review_payload())
+
+    def update_sections_geometry(self, updates: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """اعمال نوع و ابعاد تأییدشده توسط کاربر روی مقاطع مدل (Snapshot) و بازلینک کردن اعضا."""
+        try:
+            if self.snapshot is None:
+                return _err("هیچ مدلی بارگذاری نشده است.")
+            if not isinstance(updates, list):
+                return _err("ساختار داده مقاطع نامعتبر است.")
+
+            changed_count = 0
+            verified_count = 0
+
+            for item in updates:
+                sname = str(item.get("name", ""))
+                sec = self.snapshot.sections.get(sname)
+                if sec is None:
+                    continue
+
+                new_fam = str(item.get("shape_family", sec.shape_family)).upper().strip()
+                new_d = max(0.0, float(item.get("d_mm", sec.d * 1000.0))) / 1000.0
+                new_bf = max(0.0, float(item.get("bf_mm", sec.bf * 1000.0))) / 1000.0
+                new_tf = max(0.0, float(item.get("tf_mm", sec.tf * 1000.0))) / 1000.0
+                new_tw = max(0.0, float(item.get("tw_mm", sec.tw * 1000.0))) / 1000.0
+                if new_fam == "CRS_ASYM":
+                    new_d2 = max(0.0, float(item.get("d2_mm", sec.d_sec2 * 1000.0))) / 1000.0
+                    new_bf2 = max(0.0, float(item.get("bf2_mm", sec.bf_sec2 * 1000.0))) / 1000.0
+                    new_tf2 = max(0.0, float(item.get("tf2_mm", sec.tf_sec2 * 1000.0))) / 1000.0
+                    new_tw2 = max(0.0, float(item.get("tw2_mm", sec.tw_sec2 * 1000.0))) / 1000.0
+                else:
+                    new_d2 = new_bf2 = new_tf2 = new_tw2 = 0.0
+                is_ver = bool(item.get("verified", True))
+
+                geom_changed = (
+                    new_fam != sec.shape_family
+                    or abs(new_d - sec.d) > 1e-5
+                    or abs(new_bf - sec.bf) > 1e-5
+                    or abs(new_tf - sec.tf) > 1e-5
+                    or abs(new_tw - sec.tw) > 1e-5
+                    or abs(new_d2 - sec.d2) > 1e-5
+                    or abs(new_bf2 - sec.bf2) > 1e-5
+                    or abs(new_tf2 - sec.tf2) > 1e-5
+                    or abs(new_tw2 - sec.tw2) > 1e-5
+                )
+
+                sec.shape_family = new_fam
+                sec.d = new_d
+                sec.bf = new_bf
+                sec.tf = new_tf
+                sec.tw = new_tw
+                sec.d2 = new_d2
+                sec.bf2 = new_bf2
+                sec.tf2 = new_tf2
+                sec.tw2 = new_tw2
+                sec.bf_bot = new_bf
+                sec.tf_bot = new_tf
+
+                # اگر مساحت یا اساس مقطع پلاستیک در Snapshot صفر بوده، از ابعاد تأییدشده برآورد ایمن بزن
+                if sec.d > 0 and sec.bf > 0 and (sec.area <= 1e-9 or sec.z33 <= 1e-9):
+                    hw = max(0.0, sec.d - 2.0 * sec.tf)
+                    if new_fam == "BOX":
+                        sec.area = max(sec.area, 2.0 * sec.bf * sec.tf + 2.0 * hw * sec.tw)
+                        z_est = sec.bf * sec.tf * (sec.d - sec.tf) + 0.5 * sec.tw * (hw ** 2)
+                        sec.z33 = max(sec.z33, z_est)
+                        sec.z22 = max(sec.z22, z_est)
+                    elif new_fam in ("CRS", "CRS_ASYM"):
+                        d2_, bf2_, tf2_, tw2_ = sec.d_sec2, sec.bf_sec2, sec.tf_sec2, sec.tw_sec2
+                        hw2 = max(0.0, d2_ - 2.0 * tf2_)
+                        a1 = 2.0 * sec.bf * sec.tf + hw * sec.tw
+                        a2 = 2.0 * bf2_ * tf2_ + hw2 * tw2_
+                        sec.area = max(sec.area, a1 + a2 - sec.tw * tw2_)
+                        z33_est = (sec.bf * sec.tf * (sec.d - sec.tf) + 0.25 * sec.tw * (hw ** 2)) + (0.5 * tf2_ * (bf2_ ** 2) + 0.25 * hw2 * (tw2_ ** 2))
+                        z22_est = (bf2_ * tf2_ * (d2_ - tf2_) + 0.25 * tw2_ * (hw2 ** 2)) + (0.5 * sec.tf * (sec.bf ** 2) + 0.25 * hw * (sec.tw ** 2))
+                        sec.z33 = max(sec.z33, z33_est)
+                        sec.z22 = max(sec.z22, z22_est)
+                    elif new_fam == "DOUBLE_I":
+                        sec.area = max(sec.area, 2.0 * (2.0 * sec.bf * sec.tf + hw * sec.tw))
+                        sec.z33 = max(sec.z33, 2.0 * (sec.bf * sec.tf * (sec.d - sec.tf) + 0.25 * sec.tw * (hw ** 2)))
+                    elif new_fam == "PIPE":
+                        r_o = sec.d / 2.0
+                        r_i = max(0.0, r_o - sec.tw)
+                        sec.area = max(sec.area, 3.14159265 * (r_o ** 2 - r_i ** 2))
+                        z_p = (4.0 / 3.0) * (r_o ** 3 - r_i ** 3)
+                        sec.z33 = max(sec.z33, z_p)
+                        sec.z22 = max(sec.z22, z_p)
+                    else:
+                        sec.area = max(sec.area, 2.0 * sec.bf * sec.tf + hw * sec.tw)
+                        sec.z33 = max(sec.z33, sec.bf * sec.tf * (sec.d - sec.tf) + 0.25 * sec.tw * (hw ** 2))
+
+                if is_ver:
+                    sec.source = "MANUAL_VERIFIED"
+                    verified_count += 1
+                if geom_changed:
+                    changed_count += 1
+
+            self.snapshot.link_references()
+            if changed_count > 0:
+                self.typ_summary = None
+                self.pz_results = []
+                self.scwb_results = []
+                self.stiffener_results = []
+                self.bom_report = None
+
+            self.log.info(f"تأیید مقاطع ثبت شد -> تأییدشده: {verified_count} مقطع | ویرایش هندسی: {changed_count} مقطع")
+            return _ok({
+                "changed_count": changed_count,
+                "verified_count": verified_count,
+                "snapshot_summary": self._get_snapshot_summary(),
+                "sections_review": self._build_sections_review_payload(),
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در ثبت تغییرات مقاطع: {exc}")
+            return _err(exc)
+
+    def _set_loaded_snapshot(self, snap: StructuralModelSnapshot) -> None:
+        # ترمیم خودکار مقاطع CRS/SD که قبلاً با Bounding Box (bf==d یا tf=0) ذخیره شده‌اند
+        from core.extractors import _parse_section_from_name
+        for sname, sec in snap.sections.items():
+            if sec.shape_family == "CRS" or sname.upper().startswith("CRS"):
+                if sec.tf <= 1e-4 or sec.tw <= 1e-4 or sec.bf >= sec.d * 0.92:
+                    _parse_section_from_name(sname, sec)
+
+        self.snapshot = snap
+        self.config.load_mapping = snap.load_mapping
+        self._available_patterns = snap.available_load_patterns
+        self._available_cases = snap.available_load_cases
+        self._available_combos = snap.available_load_combos
+        self.typ_summary = None
+        self.pz_results = []
+        self.scwb_results = []
+        self.stiffener_results = []
+        self.braced_nodes = []
+        self.gusset_results = []
+        self.beam_bracing_results = []
+        self.bom_report = None
+        self.stair_extraction = None
+        self.stair_package = None
+
+    # ==========================================================================
+    # ۳. منوی ۲: Pre-Processor کاتالوگ کامل ایرانی + ترکیب‌بار + کلونر ۲۸۰۰
+    # ==========================================================================
+    def get_preprocessor_catalog(self, material: str = "ST37") -> Dict[str, Any]:
+        try:
+            cat = EtabsInjector.get_full_iranian_section_catalog(material=material)
+            out = []
+            for grp_name, specs in cat.items():
+                out.append({
+                    "group": grp_name,
+                    "items": [
+                        {
+                            "name": sp.name,
+                            "shape": sp.shape,
+                            "material": sp.material,
+                            "d_mm": sp.d_mm,
+                            "bf_mm": sp.bf_mm,
+                            "tf_mm": sp.tf_mm,
+                            "tw_mm": sp.tw_mm,
+                            "back_to_back_mm": sp.back_to_back_mm,
+                            "area_cm2": sp.calc_area_cm2(),
+                            "weight_kg_m": sp.calc_weight_kg_m(),
+                        }
+                        for sp in specs
+                    ],
+                })
+            return _ok({"catalog": out})
+        except Exception as exc:
+            return _err(exc)
+
+    def inject_selected_sections(self, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+        try:
+            if not items:
+                return _err("حداقل یک مقطع را تیک بزنید.")
+            specs = [
+                SectionSpec(
+                    name=str(it["name"]),
+                    shape=str(it["shape"]),
+                    material=str(it.get("material", "ST37")),
+                    d_mm=float(it["d_mm"]),
+                    bf_mm=float(it["bf_mm"]),
+                    tf_mm=float(it["tf_mm"]),
+                    tw_mm=float(it["tw_mm"]),
+                    back_to_back_mm=float(it.get("back_to_back_mm", 0.0)),
+                )
+                for it in items
+            ]
+            with _ComContext():
+                cl = EtabsClient()
+                cl.connect_active(enforce_kn_m=True)
+                inj = EtabsInjector(cl)
+                mats = sorted(set(s.material for s in specs))
+                rep_m = inj.inject_standard_materials(mats)
+                rep_s = inj.inject_sections(specs)
+            return _ok({"materials_summary": rep_m.summary(), "sections_summary": rep_s.summary()})
+        except Exception as exc:
+            self.log.error(f"خطای تزریق مقاطع: {exc}")
+            return _err(exc)
+
+    def preview_inbc6_combos(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            lm = self.config.load_mapping
+            dead = lm.dead_cases or ["DL", "SDL"]
+            lfull = lm.live_full_cases or ["LL1.0"]
+            lred = lm.live_reduced_cases or ["LL0.5"]
+            snow = lm.snow_cases
+            ex_cases = [x.strip() for x in str(req.get("ex_cases", "EX")).split(",") if x.strip()]
+            ey_cases = [x.strip() for x in str(req.get("ey_cases", "EY")).split(",") if x.strip()]
+
+            combos = EtabsInjector.preview_inbc6_combos(
+                dead=dead, live_full=lfull, live_red=lred, snow=snow,
+                ex_cases=ex_cases, ey_cases=ey_cases,
+                omega_x=float(req.get("omega_x", 3.0)),
+                omega_y=float(req.get("omega_y", 3.0)),
+                rho_x=float(req.get("rho_x", 1.0)),
+                rho_y=float(req.get("rho_y", 1.0)),
+                sds_ev_factor=float(req.get("ev_factor", 0.2)),
+            )
+            rows = [
+                {"name": k, "expr": " + ".join(f"{sf:+.2f}×{n}" for n, sf in items)}
+                for k, items in combos.items()
+            ]
+            return _ok({"count": len(rows), "combos": rows})
+        except Exception as exc:
+            return _err(exc)
+
+    def inject_inbc6_combos(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            lm = self.config.load_mapping
+            dead = lm.dead_cases or ["DL", "SDL"]
+            lfull = lm.live_full_cases or ["LL1.0"]
+            lred = lm.live_reduced_cases or ["LL0.5"]
+            snow = lm.snow_cases
+            ex_cases = [x.strip() for x in str(req.get("ex_cases", "EX")).split(",") if x.strip()]
+            ey_cases = [x.strip() for x in str(req.get("ey_cases", "EY")).split(",") if x.strip()]
+            combos = EtabsInjector.preview_inbc6_combos(
+                dead=dead, live_full=lfull, live_red=lred, snow=snow,
+                ex_cases=ex_cases, ey_cases=ey_cases,
+                omega_x=float(req.get("omega_x", 3.0)),
+                omega_y=float(req.get("omega_y", 3.0)),
+                rho_x=float(req.get("rho_x", 1.0)),
+                rho_y=float(req.get("rho_y", 1.0)),
+                sds_ev_factor=float(req.get("ev_factor", 0.2)),
+            )
+            with _ComContext():
+                cl = EtabsClient()
+                cl.connect_active(enforce_kn_m=True)
+                rep = EtabsInjector(cl).inject_load_combos(combos, overwrite=bool(req.get("overwrite", False)))
+            return _ok({"summary": rep.summary()})
+        except Exception as exc:
+            return _err(exc)
+
+    def preview_cloner_2800(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cfgs = self._build_cloner_configs(req)
+            with _ComContext():
+                cl = EtabsClient()
+                cl.connect_active(enforce_kn_m=True)
+                cloner = SeismicModelCloner(cl)
+                loads = cloner.inspect_seismic_loads()
+                plan = cloner.preview_clone_plan(cfgs)
+            return _ok({
+                "loads": [
+                    {
+                        "name": ld.name, "kind": ld.kind, "direction": ld.direction,
+                        "value": round(ld.current_value, 5), "k": round(ld.k_exponent, 3),
+                    }
+                    for ld in loads
+                ],
+                "plan": plan,
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    def execute_cloner_2800(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cfgs = self._build_cloner_configs(req)
+            with _ComContext():
+                cl = EtabsClient()
+                cl.connect_active(enforce_kn_m=True)
+                results = SeismicModelCloner(cl).create_submodels(cfgs)
+            return _ok({
+                "created": [
+                    {"type": r.submodel_type, "path": r.output_edb_path, "updated": len(r.updated_loads)}
+                    for r in results
+                ]
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    @staticmethod
+    def _build_cloner_configs(req: Dict[str, Any]) -> List[SubModelConfig]:
+        all_cfgs = SeismicModelCloner.build_standard_2800_configs(
+            omega_x=float(req.get("omega_x", 3.0)),
+            omega_y=float(req.get("omega_y", 3.0)),
+            rho_x=float(req.get("rho_x", 1.2)),
+            rho_y=float(req.get("rho_y", 1.2)),
+            drift_scale_x=float(req.get("drift_x", 0.75)),
+            drift_scale_y=float(req.get("drift_y", 0.75)),
+            run_analysis=bool(req.get("run_analysis", False)),
+        )
+        enabled = {
+            "drift": bool(req.get("mk_drift", True)),
+            "tashdid": bool(req.get("mk_tashdid", True)),
+            "ro": bool(req.get("mk_ro", True)),
+        }
+        return [c for c in all_cfgs if enabled.get(c.folder_name, False)]
+
+    # ==========================================================================
+    # ۴. منوی ۳: طراحی، تیپ‌بندی، قید سقف ضخامت و دکمه بهینه‌سازی پرت تیپ‌ها
+    # ==========================================================================
+    def _apply_design_params(self, p_dict: Dict[str, Any]) -> None:
+        p = self.config.design
+        p.conn_type_x = str(p_dict.get("conn_type_x", p.conn_type_x))
+        p.ductility_x = str(p_dict.get("ductility_x", p.ductility_x))
+        p.conn_type_y = str(p_dict.get("conn_type_y", p.conn_type_y))
+        p.ductility_y = str(p_dict.get("ductility_y", p.ductility_y))
+        p.bolt_grade = str(p_dict.get("bolt_grade", p.bolt_grade))
+        p.weld_electrode = str(p_dict.get("weld_electrode", p.weld_electrode))
+        p.enable_typification = bool(p_dict.get("enable_typification", True))
+        p.max_types_per_group = max(1, int(p_dict.get("max_types_per_group", 3)))
+        p.force_ratio_merge_tol = max(0.0, float(p_dict.get("force_ratio_merge_tol_pct", 15.0)) / 100.0)
+        p.max_plate_thickness_mm = max(10.0, float(p_dict.get("max_plate_thickness_mm", 40.0)))
+        p.auto_upgrade_plate_to_st52 = bool(p_dict.get("auto_upgrade_plate_to_st52", True))
+
+        bolts = p_dict.get("allowed_bolts")
+        if isinstance(bolts, list) and bolts:
+            p.allowed_bolts = [str(b) for b in bolts]
+
+        plates_raw = p_dict.get("available_plate_thicknesses_mm")
+        if isinstance(plates_raw, list) and plates_raw:
+            p.available_plate_thicknesses_mm = sorted(set(float(x) for x in plates_raw if float(x) > 0))
+        elif isinstance(plates_raw, str) and plates_raw.strip():
+            vals = [float(x.strip()) for x in plates_raw.split(",") if x.strip()]
+            if vals:
+                p.available_plate_thicknesses_mm = sorted(set(vals))
+
+    def run_connection_design(self, p_dict: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ به ETABS متصل شوید یا یک Snapshot آفلاین بارگذاری کنید.")
+            self._apply_design_params(p_dict)
+
+            beam_limit = int(p_dict.get("beam_limit", 0) or 0)
+            beam_filter = None
+            if beam_limit > 0:
+                beam_filter = [
+                    b.name for b in self.snapshot.beams.values()
+                    if b.pin_status == "Fixed" and b.direction in ("X", "Y") and b.section and b.section.is_valid_geometry
+                ][:beam_limit]
+
+            summary = ConnectionTypifier(self.config).run(self.snapshot, beam_filter=beam_filter)
+            self.typ_summary = summary
+            return _ok(self._serialize_typification_summary())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی و تیپ‌بندی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def merge_connection_types(self, type_ids: List[str]) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None or self.typ_summary is None:
+                return _err("ابتدا طراحی اتصالات را اجرا کنید.")
+            merged = ConnectionTypifier(self.config).merge_types(self.typ_summary, type_ids, self.snapshot)
+            data = self._serialize_typification_summary()
+            data["merged_type_id"] = merged.type_id
+            return _ok(data)
+        except Exception as exc:
+            return _err(exc)
+
+    def optimize_types_for_waste(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None or self.typ_summary is None:
+                return _err("ابتدا طراحی و تیپ‌بندی اتصالات را اجرا کنید.")
+            rep = optimize_typification_for_waste(
+                self.typ_summary, self.snapshot, self.config,
+                pz_results=self.pz_results if self.pz_results else None,
+            )
+            data = self._serialize_typification_summary()
+            data["waste_opt_report"] = {
+                "types_before": rep.types_before,
+                "types_after": rep.types_after,
+                "sheets_before": rep.sheets_before,
+                "sheets_after": rep.sheets_after,
+                "sheets_saved": rep.sheets_saved,
+                "gross_kg_before": rep.gross_kg_before,
+                "gross_kg_after": rep.gross_kg_after,
+                "gross_kg_saved": rep.gross_kg_saved,
+                "waste_pct_before": rep.waste_pct_before,
+                "waste_pct_after": rep.waste_pct_after,
+                "actions": rep.actions,
+            }
+            return _ok(data)
+        except Exception as exc:
+            self.log.error(f"خطا در بهینه‌ساز پرت: {exc}")
+            return _err(exc)
+
+    @staticmethod
+    def _sec_to_col_dims(c_sec: Optional[SectionGeometry]) -> Dict[str, Any]:
+        if c_sec is None or not c_sec.is_valid_geometry:
+            return {"family": "BOX", "d_mm": 400.0, "bf_mm": 400.0, "tf_mm": 20.0, "tw_mm": 20.0}
+        return {
+            "family": c_sec.shape_family or "BOX",
+            "d_mm": round(c_sec.d * 1000.0, 1),
+            "bf_mm": round(c_sec.bf * 1000.0, 1),
+            "tf_mm": round(c_sec.tf * 1000.0, 1),
+            "tw_mm": round(c_sec.tw * 1000.0, 1),
+            "d2_mm": round(c_sec.d_sec2 * 1000.0, 1),
+            "bf2_mm": round(c_sec.bf_sec2 * 1000.0, 1),
+            "tf2_mm": round(c_sec.tf_sec2 * 1000.0, 1),
+            "tw2_mm": round(c_sec.tw_sec2 * 1000.0, 1),
+        }
+
+    def _find_col_dims_for_beam(self, beam_name: str) -> Dict[str, Any]:
+        if self.snapshot is None:
+            return self._sec_to_col_dims(None)
+        for j in self.snapshot.joints.values():
+            if beam_name in j.x_beams or beam_name in j.y_beams:
+                cb = self.snapshot.columns.get(j.column_below) if j.column_below else None
+                if cb and cb.section and cb.section.is_valid_geometry:
+                    return self._sec_to_col_dims(cb.section)
+        return self._sec_to_col_dims(None)
+
+    def _serialize_typification_summary(self) -> Dict[str, Any]:
+        s = self.typ_summary
+        if s is None:
+            return {"types": [], "total_beams_designed": 0, "total_types_created": 0, "reduction_ratio_pct": 0.0}
+        types_out = []
+        for grp in s.types:
+            r = grp.design_result
+            if r is None:
+                continue
+            b_sec = self.snapshot.sections.get(grp.beam_section) if self.snapshot else None
+            sec_dims = {
+                "d_mm": round(b_sec.d * 1000.0, 1),
+                "bf_mm": round(b_sec.bf * 1000.0, 1),
+                "tf_mm": round(b_sec.tf * 1000.0, 1),
+                "tw_mm": round(b_sec.tw * 1000.0, 1),
+            } if b_sec else {"d_mm": 400.0, "bf_mm": 200.0, "tf_mm": 15.0, "tw_mm": 10.0}
+
+            col_dims = self._find_col_dims_for_beam(grp.governing_beam_name)
+            d = grp.to_dict()
+            d["beam_dims"] = sec_dims
+            d["col_dims"] = col_dims
+            d["member_tags_preview"] = grp.member_tags[:40]
+            del d["member_names"]
+            del d["member_tags"]
+            types_out.append(d)
+
+        pass_cnt = sum(1 for g in s.types if g.design_result and g.design_result.all_checks_ok)
+        return {
+            "total_beams_designed": s.total_beams_designed,
+            "total_types_created": s.total_types_created,
+            "reduction_ratio_pct": s.reduction_ratio_pct,
+            "skipped_count": len(s.skipped_beams),
+            "types_pass": pass_cnt,
+            "types_check": len(s.types) - pass_cnt,
+            "types": types_out,
+        }
+
+    # ==========================================================================
+    # ۵. منوی ۴: نقشه پلان تعاملی طبقات از ETABS (Floor Plan Type Map)
+    # ==========================================================================
+    def get_floor_plan(self, story: Optional[str] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
+            stories = self._get_sorted_stories()
+            if not stories:
+                return _err("هیچ طبقه‌ای در مدل یافت نشد.")
+            target_story = story if (story and story in stories) else stories[0]
+
+            typ_map = self.typ_summary.beam_results if self.typ_summary else {}
+            scwb_map = {s.joint_name: s for s in self.scwb_results}
+            pz_map = {j.joint_name: j for j in self.pz_results}
+
+            beams_out = []
+            xs, ys = [], []
+            for bm in self.snapshot.beams.values():
+                if bm.story != target_story:
+                    continue
+                x1, y1 = bm.coord_i[0], bm.coord_i[1]
+                x2, y2 = bm.coord_j[0], bm.coord_j[1]
+                xs.extend([x1, x2])
+                ys.extend([y1, y2])
+                cr = typ_map.get(bm.name)
+                beams_out.append({
+                    "name": bm.name,
+                    "label": bm.label,
+                    "section": bm.section_name,
+                    "pin_status": bm.pin_status,
+                    "direction": bm.direction,
+                    "x1": round(x1, 3), "y1": round(y1, 3),
+                    "x2": round(x2, 3), "y2": round(y2, 3),
+                    "length_m": round(bm.length_real, 2),
+                    "type_id": cr.type_id if cr else "",
+                    "conn_type": cr.conn_type if cr else "",
+                    "max_dcr": cr.max_dcr if cr else 0.0,
+                    "ok": cr.all_checks_ok if cr else None,
+                })
+
+            joints_out = []
+            for j in self.snapshot.joints.values():
+                if j.story != target_story:
+                    continue
+                x, y = j.coord[0], j.coord[1]
+                xs.append(x)
+                ys.append(y)
+                sc = scwb_map.get(j.name)
+                pz = pz_map.get(j.name)
+                col_bot = self.snapshot.columns.get(j.column_below) if j.column_below else None
+                joints_out.append({
+                    "name": j.name,
+                    "x": round(x, 3), "y": round(y, 3),
+                    "col_label": col_bot.label if col_bot else "",
+                    "col_section": col_bot.section_name if col_bot else "",
+                    "scwb_ok": sc.overall_ok if sc else None,
+                    "scwb_x": sc.dir_x.ratio if (sc and sc.dir_x) else None,
+                    "scwb_y": sc.dir_y.ratio if (sc and sc.dir_y) else None,
+                    "doubler_max": max(pz.max_t_doubler_x_mm, pz.max_t_doubler_y_mm) if pz else 0.0,
+                    "cont_max": pz.max_t_continuity_mm if pz else 0.0,
+                })
+
+            if not xs:
+                xs, ys = [0.0, 10.0], [0.0, 10.0]
+
+            return _ok({
+                "stories": stories,
+                "story": target_story,
+                "bounds": {
+                    "min_x": round(min(xs), 3), "max_x": round(max(xs), 3),
+                    "min_y": round(min(ys), 3), "max_y": round(max(ys), 3),
+                },
+                "beams": beams_out,
+                "joints": joints_out,
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # ۶. منوی ۵ (ستون قوی SCWB) و منوی ۶ (چشمه اتصال Panel Zone)
+    # ==========================================================================
+    def run_scwb_check(self, min_ratio: float = 1.0) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
+            self.config.design.scwb_min_ratio = float(min_ratio)
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            self.scwb_results = check_scwb_all_joints(self.snapshot, self.config.design, conn_map)
+
+            rows = []
+            for s in self.scwb_results:
+                cb = self.snapshot.columns.get(s.bottom_col_name)
+                ct = self.snapshot.columns.get(s.above_col_name) if s.above_col_name in self.snapshot.columns else None
+                rows.append({
+                    "joint_name": s.joint_name,
+                    "story": s.story,
+                    "is_roof": s.is_roof,
+                    "bottom_col_label": s.bottom_col_label,
+                    "bottom_col_section": s.bottom_col_section,
+                    "above_col_section": s.above_col_section,
+                    "col_dims": self._sec_to_col_dims(cb.section if cb else None),
+                    "above_col_dims": self._sec_to_col_dims(ct.section if ct else None) if ct else None,
+                    "overall_ok": s.overall_ok,
+                    "dir_x": s.dir_x.to_dict() if s.dir_x else None,
+                    "dir_y": s.dir_y.to_dict() if s.dir_y else None,
+                })
+
+            n_ok = sum(1 for r in rows if r["overall_ok"])
+            return _ok({
+                "total": len(rows),
+                "passed": n_ok,
+                "failed": len(rows) - n_ok,
+                "rows": rows,
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در کنترل SCWB: {exc}")
+            return _err(exc)
+
+    def run_panel_zone_check(self, panel_zone_modeled: bool = False) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
+            self.config.design.panel_zone_modeled = bool(panel_zone_modeled)
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            self.pz_results = design_panel_zone_all_joints(self.snapshot, self.config.design, conn_map)
+
+            rows = []
+            for j in self.pz_results:
+                col_obj = self.snapshot.columns.get(j.bottom_col_name)
+                c_sec = col_obj.section if col_obj else None
+                d_bm_mm = 400.0
+                for d_obj in (j.dir_x, j.dir_y):
+                    if d_obj and d_obj.critical_beam in self.snapshot.beams:
+                        bs = self.snapshot.beams[d_obj.critical_beam].section
+                        if bs and bs.d > 0:
+                            d_bm_mm = max(d_bm_mm, round(bs.d * 1000.0, 1))
+
+                item = j.to_dict()
+                item["col_dims"] = {
+                    "family": c_sec.shape_family if c_sec else "BOX",
+                    "d_mm": round(c_sec.d * 1000.0, 1) if c_sec else 350.0,
+                    "bf_mm": round(c_sec.bf * 1000.0, 1) if c_sec else 350.0,
+                    "tf_mm": round(c_sec.tf * 1000.0, 1) if c_sec else 15.0,
+                    "tw_mm": round(c_sec.tw * 1000.0, 1) if c_sec else 12.0,
+                    "d2_mm": round(c_sec.d_sec2 * 1000.0, 1) if c_sec else 350.0,
+                    "bf2_mm": round(c_sec.bf_sec2 * 1000.0, 1) if c_sec else 350.0,
+                    "tf2_mm": round(c_sec.tf_sec2 * 1000.0, 1) if c_sec else 15.0,
+                    "tw2_mm": round(c_sec.tw_sec2 * 1000.0, 1) if c_sec else 12.0,
+                    "beam_d_mm": d_bm_mm,
+                }
+                rows.append(item)
+
+            n_dp = sum(1 for j in self.pz_results if j.max_t_doubler_x_mm > 0 or j.max_t_doubler_y_mm > 0)
+            n_cp = sum(1 for j in self.pz_results if j.max_t_continuity_mm > 0)
+            return _ok({
+                "total": len(rows),
+                "need_doubler": n_dp,
+                "need_continuity": n_cp,
+                "rows": rows,
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در کنترل چشمه اتصال: {exc}")
+            return _err(exc)
+
+    # ==========================================================================
+    # ۷. منوی ۷: سخت‌کننده‌های جان تیر + مهاربندهای EBF / CBF و ورق گاست
+    # ==========================================================================
+    def run_stiffeners_and_bracing(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
+            params = self.config.design
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            b_filter = list(conn_map.keys()) if conn_map else None
+
+            self.stiffener_results = analyze_beam_stiffeners_all(self.snapshot, params, conn_map, beam_filter=b_filter)
+            self.braced_nodes = detect_braced_bays(self.snapshot)
+
+            gussets: List[GussetPlateDesignResult] = []
+            for br in list(self.snapshot.braces.values())[:60]:
+                if br.section and br.section.area > 0:
+                    try:
+                        gussets.append(design_gusset_plate(br, params))
+                    except Exception:
+                        pass
+            self.gusset_results = gussets
+
+            stiff_need = [r.to_dict() for r in self.stiffener_results if r.recommendation != "NONE"]
+            return _ok({
+                "stiffeners_total": len(self.stiffener_results),
+                "stiffeners_needed_count": len(stiff_need),
+                "stiffeners_rows": stiff_need[:150] if stiff_need else [r.to_dict() for r in self.stiffener_results[:80]],
+                "braces_total": len(self.snapshot.braces),
+                "braced_nodes": [asdict(bn) for bn in self.braced_nodes[:120]],
+                "gussets": [g.to_dict() for g in gussets],
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در تحلیل سخت‌کننده و مهاربند: {exc}")
+            return _err(exc)
+
+    def calc_ebf_link_quick(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            d = float(req.get("d_mm", 500)) / 1000.0
+            bf = float(req.get("bf_mm", 220)) / 1000.0
+            tf = float(req.get("tf_mm", 20)) / 1000.0
+            tw = float(req.get("tw_mm", 12)) / 1000.0
+            e_m = float(req.get("e_m", 1.10))
+            vu = float(req.get("vu_kN", 500))
+            fy_mpa = float(req.get("fy_mpa", 240))
+            hw = max(0.02, d - 2.0 * tf)
+            sec = SectionGeometry(
+                name=str(req.get("name", f"PG{int(d*1000)}")),
+                shape_family="I", d=d, bf=bf, tf=tf, tw=tw,
+                area=2.0 * bf * tf + hw * tw,
+                z33=bf * tf * (d - tf) + 0.25 * tw * (hw ** 2),
+            )
+            mat = MaterialProps(name="Steel", fy=fy_mpa * 1000.0, fu=370_000.0 if fy_mpa <= 260 else 520_000.0)
+            res = design_ebf_link(sec.name, sec, mat, link_length_e_m=e_m, params=self.config.design, vu_analysis_kN=vu)
+            return _ok(res.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+
+    # ==========================================================================
+    # ۷-ب. منوی ۸: مهار جانبی و پیچشی تیرها (Beam Bracing / Fly-Brace — AISC App.6)
+    # ==========================================================================
+    def run_beam_bracing_scan(self, req: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا Snapshot بارگذاری کنید.")
+            od = req or {}
+            btype = str(od.get("bracing_type", "NODAL_TORSIONAL"))
+            angle = float(od.get("brace_angle_deg", 45.0))
+            at_hinge = bool(od.get("at_plastic_hinge", False))
+            fc_mpa = float(od.get("fc_slab_mpa", 25.0))
+            fixed_only = bool(od.get("fixed_only", True))
+            consider_sec = bool(od.get("consider_secondary_beams", True))
+
+            self.beam_bracing_results = design_beam_bracing_all(
+                self.snapshot,
+                self.config.design,
+                bracing_type=btype,
+                brace_angle_deg=angle,
+                at_plastic_hinge=at_hinge,
+                fc_slab_mpa=fc_mpa,
+                fixed_only=fixed_only,
+                consider_secondary_beams=consider_sec,
+            )
+            need_list = [r for r in self.beam_bracing_results if r.bracing_needed]
+            tot_braces = sum(r.n_braces for r in need_list)
+            ok_cnt = sum(1 for r in self.beam_bracing_results if r.is_ok)
+
+            return _ok({
+                "total": len(self.beam_bracing_results),
+                "need_count": len(need_list),
+                "total_braces_qty": tot_braces,
+                "passed": ok_cnt,
+                "failed": len(self.beam_bracing_results) - ok_cnt,
+                "rows": [r.to_dict() for r in self.beam_bracing_results[:300]],
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در اسکن مهار جانبی تیرها: {exc}")
+            return _err(exc)
+
+    def calc_beam_bracing_quick(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            d = float(req.get("d_mm", 400.0)) / 1000.0
+            bf = float(req.get("bf_mm", 180.0)) / 1000.0
+            tf = float(req.get("tf_mm", 13.5)) / 1000.0
+            tw = float(req.get("tw_mm", 8.6)) / 1000.0
+            L_m = float(req.get("span_L_m", 7.5))
+            fy_mpa = float(req.get("fy_mpa", 240.0))
+            duc = str(req.get("ductility", "IMF")).upper()
+            btype = str(req.get("bracing_type", "NODAL_TORSIONAL")).upper()
+            n_ov = int(req.get("n_braces", 0) or 0)
+            angle = float(req.get("brace_angle_deg", 45.0))
+            cb = float(req.get("cb", 1.0))
+            at_hinge = bool(req.get("at_plastic_hinge", False))
+            fc_mpa = float(req.get("fc_slab_mpa", 25.0))
+
+            hw = max(0.02, d - 2.0 * tf)
+            area = 2.0 * bf * tf + hw * tw
+            i22 = 2.0 * tf * (bf ** 3) / 12.0 + hw * (tw ** 3) / 12.0
+            r22 = (i22 / area) ** 0.5 if area > 0 else 0.03
+            z33 = bf * tf * (d - tf) + 0.25 * tw * (hw ** 2)
+
+            sec = SectionGeometry(
+                name=str(req.get("name", f"B{int(d*1000)}x{int(bf*1000)}")),
+                shape_family="I", d=d, bf=bf, tf=tf, tw=tw,
+                area=area, i22=i22, r22=r22, z33=z33,
+            )
+            fu_mpa = 370.0 if fy_mpa <= 260.0 else 520.0
+            mat = MaterialProps(name="Steel", fy=fy_mpa * 1000.0, fu=fu_mpa * 1000.0, efy=fy_mpa * 1150.0, e=200_000_000.0)
+            res = design_beam_bracing_single(
+                beam_name="QUICK", beam_label="QUICK", story="Custom",
+                sec=sec, mat=mat, span_L_m=L_m, params=self.config.design,
+                ductility=duc, bracing_type=btype, n_braces_override=n_ov,
+                brace_angle_deg=angle, cb=cb, at_plastic_hinge=at_hinge, fc_slab_mpa=fc_mpa,
+            )
+            return _ok(res.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # ۸. منوی ۸: لیستوفر شفاف (BOM)، چیدمان ۲بعدی شیت و خروجی Excel / Word
+    # ==========================================================================
+
+    # ==========================================================================
+    # ۹. منوی ۹: طراحی جامع راهپله فولادی (انتخاب روی پلان + معماری + بارگذاری + اتصالات)
+    # ==========================================================================
+    @staticmethod
+    def _dict_to_stair_config(req: Dict[str, Any]) -> StairConfigInput:
+        raw_layers = req.get("custom_layers")
+        layers = [StairMaterialLayer.from_dict(x) for x in raw_layers] if isinstance(raw_layers, list) and raw_layers else None
+        return StairConfigInput(
+            stair_layout=str(req.get("stair_layout", "TWO_FLIGHT")),
+            deck_system=str(req.get("deck_system", "METAL_DECK")),
+            occupancy=str(req.get("occupancy", "RESIDENTIAL")),
+            box_length_clear_m=float(req.get("box_length_clear_m", 4.80)),
+            box_width_clear_m=float(req.get("box_width_clear_m", 2.50)),
+            story_height_m=float(req.get("story_height_m", 3.20)),
+            top_beam_depth_m=float(req.get("top_beam_depth_m", 0.40)),
+            finish_thick_m=float(req.get("finish_thick_m", 0.10)),
+            flight_width_override_m=float(req.get("flight_width_override_m", 0.0) or 0.0),
+            landing_floor_len_override_m=float(req.get("landing_floor_len_override_m", 0.0) or 0.0),
+            landing_mid_len_override_m=float(req.get("landing_mid_len_override_m", 0.0) or 0.0),
+            eye_gap_override_m=float(req.get("eye_gap_override_m", 0.0) or 0.0),
+            riser_h_override_cm=float(req.get("riser_h_override_cm", 0.0) or 0.0),
+            tread_b_override_cm=float(req.get("tread_b_override_cm", 0.0) or 0.0),
+            n_risers_override=int(req.get("n_risers_override", 0) or 0),
+            ramp_horiz_override_m=float(req.get("ramp_horiz_override_m", 0.0) or 0.0),
+            rotation_deg=int(req.get("rotation_deg", 0) or 0),
+            flip_direction=bool(req.get("flip_direction", False)),
+            live_load_kN_m2=float(req.get("live_load_kN_m2", 5.0)),
+            floor_landing_built_with_slab=bool(req.get("floor_landing_built_with_slab", False)),
+            include_eye_in_load=bool(req.get("include_eye_in_load", True)),
+            use_ramp_load_for_landing=bool(req.get("use_ramp_load_for_landing", False)),
+            custom_layers=layers,
+            stringers_per_flight=int(req.get("stringers_per_flight", 2) or 2),
+            stringer_profile_override=str(req.get("stringer_profile_override", "AUTO")),
+            landing_beam_profile_override=str(req.get("landing_beam_profile_override", "AUTO")),
+            steel_grade=str(req.get("steel_grade", "ST37")),
+            weld_electrode=str(req.get("weld_electrode", "E70")),
+            weld_inspection=str(req.get("weld_inspection", "SHOP_VISUAL")),
+            support_connection_type=str(req.get("support_connection_type", "STEEL_BEAM_DOUBLE_ANGLE")),
+            fc_concrete_mpa=float(req.get("fc_concrete_mpa", 25.0)),
+            seismic_isolation_p6=bool(req.get("seismic_isolation_p6", True)),
+            lateral_bracing_at_kinks=bool(req.get("lateral_bracing_at_kinks", False)),
+            confirmed_by_user=bool(req.get("confirmed_by_user", False)),
+        )
+
+    def get_stair_plan_data(self, story: Optional[str] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _ok({"has_snapshot": False, "stories": [], "story": "", "beams": [], "columns": [], "bounds": {}})
+            stories = self._get_sorted_stories()
+            target = story if (story and story in stories) else (stories[0] if stories else "")
+            beams_out, cols_out, xs, ys = [], [], [], []
+            for bm in self.snapshot.beams.values():
+                if target and bm.story != target:
+                    continue
+                x1, y1, x2, y2 = bm.coord_i[0], bm.coord_i[1], bm.coord_j[0], bm.coord_j[1]
+                xs.extend([x1, x2]); ys.extend([y1, y2])
+                beams_out.append({"label": bm.label, "pin_status": bm.pin_status, "x1": round(x1, 3), "y1": round(y1, 3), "x2": round(x2, 3), "y2": round(y2, 3)})
+            for col in self.snapshot.columns.values():
+                if target and col.story != target:
+                    continue
+                cx, cy = col.coord_i[0], col.coord_i[1]
+                xs.append(cx); ys.append(cy)
+                cols_out.append({"label": col.label, "x": round(cx, 3), "y": round(cy, 3)})
+            bounds = {"min_x": min(xs) if xs else 0.0, "max_x": max(xs) if xs else 10.0, "min_y": min(ys) if ys else 0.0, "max_y": max(ys) if ys else 10.0}
+            return _ok({"has_snapshot": True, "stories": stories, "story": target, "beams": beams_out, "columns": cols_out, "bounds": bounds})
+        except Exception as exc:
+            return _err(exc)
+
+    def extract_stair_box(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل ETABS یا Snapshot را در منوی ۱ بارگذاری کنید.")
+            ex = extract_stair_box_from_plan(
+                self.snapshot,
+                x_min_m=float(req.get("x_min_m", 0.0)),
+                x_max_m=float(req.get("x_max_m", 4.5)),
+                y_min_m=float(req.get("y_min_m", 0.0)),
+                y_max_m=float(req.get("y_max_m", 2.6)),
+                story_ref=req.get("story_ref"),
+                ramp_along_axis=str(req.get("ramp_along_axis", "AUTO")),
+            )
+            self.stair_extraction = ex
+            self.log.info(f"باکس راهپله استخراج شد: خالص {ex.box_length_clear_m}×{ex.box_width_clear_m}m ({len(ex.stories)} طبقه)")
+            return _ok({"extraction": ex.to_dict()})
+        except Exception as exc:
+            return _err(exc)
+
+    def get_stair_default_layers(self, deck_system: str = "METAL_DECK") -> Dict[str, Any]:
+        try:
+            layers = get_default_material_layers(deck_system)
+            return _ok({"deck_system": deck_system.upper(), "layers": [ly.to_dict() for ly in layers]})
+        except Exception as exc:
+            return _err(exc)
+
+    def preview_stair_architecture(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cfg = self._dict_to_stair_config(req or {})
+            stories = self.stair_extraction.stories if self.stair_extraction else None
+            arch = compute_stair_architecture(cfg, extracted_stories=stories)
+            load = compute_stair_loading(cfg, arch)
+            return _ok({"architecture": arch.to_dict(), "loading": load.to_dict()})
+        except Exception as exc:
+            return _err(exc)
+
+    def run_staircase_design(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cfg = self._dict_to_stair_config(req or {})
+            wall_q = float((req or {}).get("wall_dead_on_landing_beam_kN_m", 4.5))
+            pkg = run_full_staircase_design(cfg, extracted_box=self.stair_extraction, wall_dead_on_landing_beam_kN_m=wall_q)
+            self.stair_package = pkg
+            st_lbl = "OK" if pkg.all_checks_ok else "CHECK"
+            self.log.info(
+                f"طراحی راهپله کامل شد -> شمشیری: {pkg.stringer.profile_name} (DCR={pkg.stringer.max_dcr}) | "
+                f"تیر پاگرد: {pkg.landing_beam.profile_name} | وضعیت کل: {st_lbl}"
+            )
+            return _ok(pkg.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی راهپله: {exc}")
+            return _err(exc)
+
+    def run_bom_and_nesting(self, sheet_size: str = "6000x1500", include_pz: bool = True) -> Dict[str, Any]:
+        try:
+            if self.typ_summary is None and not self.pz_results:
+                return _err("ابتدا طراحی اتصالات (منوی ۳) یا چشمه اتصال (منوی ۶) را اجرا کنید.")
+            sh_l, sh_w = [float(x) for x in sheet_size.lower().split("x")]
+            self.config.design.sheet_length_mm = sh_l
+            self.config.design.sheet_width_mm = sh_w
+
+            pz_arg = self.pz_results if (include_pz and self.pz_results) else None
+            bom = NestingOptimizer(self.config.design).run(
+                typ_summary=self.typ_summary, pz_results=pz_arg, snap=self.snapshot
+            )
+            self.bom_report = bom
+
+            bom_rows = [
+                {
+                    "part_code": pc.part_code,
+                    "category": pc.category,
+                    "thickness_mm": pc.thickness_mm,
+                    "length_mm": round(pc.length_mm, 1),
+                    "width_mm": round(pc.width_mm, 1),
+                    "quantity": pc.quantity,
+                    "total_weight_kg": round(pc.total_weight_kg, 1),
+                }
+                for pc in bom.plate_pieces
+            ]
+            bom_rows.sort(key=lambda x: (x["thickness_mm"], -x["total_weight_kg"]))
+
+            return _ok({
+                "sheet_length_mm": bom.sheet_length_mm,
+                "sheet_width_mm": bom.sheet_width_mm,
+                "summary": {
+                    "total_sheets": bom.total_sheets,
+                    "total_net_plate_kg": bom.total_net_plate_kg,
+                    "total_gross_plate_kg": bom.total_gross_plate_kg,
+                    "total_waste_kg": bom.total_waste_kg,
+                    "overall_waste_pct": bom.overall_waste_pct,
+                    "total_bolts": sum(bom.bolts_summary.values()),
+                },
+                "thickness_rows": [n.to_dict(include_placements=False) for n in bom.nesting_by_thickness],
+                "bolts_summary": bom.bolts_summary,
+                "angle_bars_summary": bom.angle_bars_summary,
+                "consolidation_suggestions": [s.to_dict() for s in bom.consolidation_suggestions],
+                "plate_bom": bom_rows[:350],
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در تولید BOM و Nesting: {exc}")
+            return _err(exc)
+
+    def get_sheet_cutmap(self, thickness_mm: float, sheet_index: int = 1) -> Dict[str, Any]:
+        """ارسال مختصات دقیق یک شیت خاص برای رسم تعاملی SVG."""
+        try:
+            if self.bom_report is None:
+                return _err("ابتدا BOM را اجرا کنید.")
+            t_val = float(thickness_mm)
+            match = next(
+                (n for n in self.bom_report.nesting_by_thickness if abs(n.thickness_mm - t_val) < 0.2),
+                None,
+            )
+            if match is None or not match.sheets:
+                return _err("شیتی برای این ضخامت یافت نشد.")
+            idx = max(0, min(len(match.sheets) - 1, int(sheet_index) - 1))
+            sh = match.sheets[idx]
+            return _ok({
+                "thickness_mm": sh.thickness_mm,
+                "sheet_index": sh.sheet_index,
+                "sheets_count": len(match.sheets),
+                "sheet_length_mm": sh.sheet_length_mm,
+                "sheet_width_mm": sh.sheet_width_mm,
+                "utilization_pct": sh.utilization_pct,
+                "waste_pct": sh.waste_pct,
+                "placements": [asdict(p) for p in sh.placements],
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    def export_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if not any([self.typ_summary, self.pz_results, self.scwb_results, self.bom_report]):
+                return _err("ابتدا حداقل یک بخش طراحی یا کنترل را اجرا کنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_FullReport.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            out = export_full_excel_report(
+                fpath,
+                project_name=self.config.project_name,
+                typ_summary=self.typ_summary,
+                pz_results=self.pz_results or None,
+                beam_bracing_results=self.beam_bracing_results or None,
+                scwb_results=self.scwb_results or None,
+                stiffener_results=self.stiffener_results or None,
+                bom_report=self.bom_report,
+            )
+            return _ok({"path": str(out)})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if not any([self.typ_summary, self.pz_results, self.scwb_results, self.beam_bracing_results]):
+                return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            out = export_calculation_book_docx(
+                fpath,
+                project_name=self.config.project_name,
+                typ_summary=self.typ_summary,
+                snap=self.snapshot,
+                pz_results=self.pz_results or None,
+                scwb_results=self.scwb_results or None,
+                bom_report=self.bom_report,
+                beam_bracing_results=self.beam_bracing_results or None,
+                embed_schematics=bool(embed_schematics),
+                params=self.config.design,
+            )
+            return _ok({"path": str(out)})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_dxf_package_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot بارگذاری کنید.")
+            folder = self._folder_dialog()
+            if not folder:
+                return _ok({"cancelled": True})
+            od = opts_dict or {}
+            opts = DXFPackageOptions(
+                include_sections=bool(od.get("include_sections", True)),
+                include_plans=bool(od.get("include_plans", True)),
+                include_connections=bool(od.get("include_connections", True)),
+                include_panel_zone=bool(od.get("include_panel_zone", True)),
+                include_beam_bracing=bool(od.get("include_beam_bracing", True)),
+                include_cnc=bool(od.get("include_cnc", True)),
+                group_typical_stories=bool(od.get("group_typical_stories", True)),
+                max_framing_sheets=int(od.get("max_framing_sheets", 0) or 0),
+            )
+            res = export_dxf_package(
+                output_dir=folder,
+                project_name=self.config.project_name,
+                snap=self.snapshot,
+                typ_summary=self.typ_summary,
+                pz_results=self.pz_results or None,
+                bom_report=self.bom_report,
+                options=opts,
+            )
+            return _ok(res.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در تولید پکیج DXF: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)

@@ -1,0 +1,6 @@
+2026-12-18 21:16:53 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_211653.log
+2026-12-18 21:16:53 | INFO    | SteelConnPro.WebAPI:130 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
+2026-12-18 21:17:07 | INFO    | SteelConnPro.WebAPI:437 | Snapshot آفلاین بارگذاری شد: model_snapshot.json
+2026-12-18 21:17:09 | INFO    | SteelConnPro.WebAPI:642 | تأیید مقاطع ثبت شد -> تأییدشده: 1 مقطع | ویرایش هندسی: 0 مقطع
+2026-12-18 21:17:15 | INFO    | SteelConnPro.WebAPI:1417 | طراحی راهپله کامل شد -> شمشیری: IPE180 (DCR=0.922) | تیر پاگرد: IPE180 | وضعیت کل: OK
+2026-12-18 21:17:25 | INFO    | SteelConnPro.StairWord:2092 | ✔ دفترچه محاسبات فوق‌تشریحی راهپله فولادی ذخیره شد: D:\uni\fooladProject\autocadtest\3.docx

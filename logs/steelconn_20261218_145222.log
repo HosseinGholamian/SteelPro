@@ -1,0 +1,19 @@
+2026-12-18 14:52:22 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_145222.log
+2026-12-18 14:52:22 | INFO    | SteelConnPro.WebAPI:122 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
+2026-12-18 14:52:38 | INFO    | SteelConnPro.WebAPI:429 | Snapshot آفلاین بارگذاری شد: model_snapshot.json
+2026-12-18 14:52:40 | INFO    | SteelConnPro.WebAPI:634 | تأیید مقاطع ثبت شد -> تأییدشده: 1 مقطع | ویرایش هندسی: 0 مقطع
+2026-12-18 14:52:43 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-18 14:52:44 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\uni\fooladProject\2\proj2_etabs\project2.EDB
+2026-12-18 14:52:44 | INFO    | SteelConnPro.AutoMapper:148 | نگاشت خودکار بارها -> Dead=['DL', 'SDL'] | LiveFull=['LL', 'LL1.0', 'LPart', 'LRoof'] | LiveRed=['LL0.5'] | Snow=['S']
+2026-12-18 14:52:44 | INFO    | SteelConnPro.AutoMapper:152 | ترکیب‌بارهای شناسایی‌شده -> QuakeX=32, QuakeY=26, TashdidX=0, TashdidY=0
+2026-12-18 14:52:51 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-18 14:52:51 | ERROR   | SteelConnPro.Typifier:69 | [BFP-T2] خطا در طراحی تیپ (IPE180): انتخاب پیچ معتبر برای اتصال BFP روی تیر '9519' (IPE180) ممکن نشد.
+2026-12-18 14:52:51 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 2789 تیر گیردار -> 111 تیپ نهایی (کاهش 96.0% تنوع اجرایی)
+2026-12-18 14:52:51 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.56s)
+2026-12-18 14:54:22 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-18 14:54:22 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\uni\fooladProject\2\proj2_etabs\project2.EDB
+2026-12-18 14:54:22 | INFO    | SteelConnPro.AutoMapper:148 | نگاشت خودکار بارها -> Dead=['DL', 'SDL'] | LiveFull=['LL', 'LL1.0', 'LPart', 'LRoof'] | LiveRed=['LL0.5'] | Snow=['S']
+2026-12-18 14:54:22 | INFO    | SteelConnPro.AutoMapper:152 | ترکیب‌بارهای شناسایی‌شده -> QuakeX=32, QuakeY=26, TashdidX=0, TashdidY=0
+2026-12-18 14:56:53 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
+2026-12-18 14:56:54 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 2790 تیر گیردار -> 112 تیپ نهایی (کاهش 96.0% تنوع اجرایی)
+2026-12-18 14:56:54 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.38s)

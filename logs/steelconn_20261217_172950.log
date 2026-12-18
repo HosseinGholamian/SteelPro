@@ -1,0 +1,20 @@
+2026-12-17 17:29:50 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261217_172950.log
+2026-12-17 17:29:51 | DEBUG   | SteelConnPro.EtabsClient:88 | اتصال از طریق ETABSv1.Helper موفق بود.
+2026-12-17 17:29:51 | INFO    | SteelConnPro.EtabsClient:118 | اتصال برقرار شد | ETABS 22.1.0 | واحد: kN_m_C | فایل: D:\uni\fooladProject\2\proj2_etabs\project2.EDB
+2026-12-17 17:29:51 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: خواندن بارها و نگاشت خودکار (Load Auto-Mapper)
+2026-12-17 17:29:51 | INFO    | SteelConnPro.AutoMapper:143 | نگاشت خودکار بارها -> Dead=['DL', 'SDL'] | LiveFull=['LL1.0', 'LPart', 'LRoof'] | LiveRed=['LL', 'LL0.5'] | Snow=['S']
+2026-12-17 17:29:51 | INFO    | SteelConnPro.AutoMapper:147 | ترکیب‌بارهای شناسایی‌شده -> QuakeX=32, QuakeY=26, TashdidX=0, TashdidY=0
+2026-12-17 17:29:51 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'خواندن بارها و نگاشت خودکار (Load Auto-Mapper)' (0.20s)
+2026-12-17 17:29:51 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: استخراج هندسه فریم‌ها، مقاطع و مصالح
+2026-12-17 17:29:51 | INFO    | SteelConnPro.Extractor:621 | تعداد کل فریم‌های مدل: 172
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor:680 | اعضای استخراج‌شده -> تیر: 124 | ستون: 48 | مهاربند: 0 | مقطع: 12 | مصالح: 2
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'استخراج هندسه فریم‌ها، مقاطع و مصالح' (0.86s)
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor:228 | ▶ شروع مرحله: ساخت توپولوژی گره‌ها (Joints)
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor:688 | تعداد گره‌های ستون-تیر شناسایی‌شده: 48
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor:232 | ✔ پایان مرحله 'ساخت توپولوژی گره‌ها (Joints)' (0.00s)
+2026-12-17 17:29:52 | WARNING | SteelConnPro.Extractor.Forces:71 | [AnalysisStatus] مدل در ETABS قفل نیست (ممکن است تحلیل نشده باشد). نیروهای داخلی ممکن است خالی باشند. | راهنما: قبل از استخراج نیروها یک‌بار Run Analysis را در ETABS انجام دهید.
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor.Beams:228 | ▶ شروع مرحله: استخراج بارهای ثقلی 124 تیر (8 کیس)
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor.Beams:232 | ✔ پایان مرحله 'استخراج بارهای ثقلی 124 تیر (8 کیس)' (0.38s)
+2026-12-17 17:29:52 | INFO    | SteelConnPro.Extractor.Columns:228 | ▶ شروع مرحله: استخراج نیروهای 48 ستون (8 کیس ثقلی + 58 ترکیب لرزه‌ای)
+2026-12-17 17:29:54 | WARNING | SteelConnPro.Extractor.Tashdid:71 | [Tashdid_X] ترکیب‌بار تشدیدیافته X یافت نشد؛ موقتاً پوش ترکیب لرزه‌ای عادی X ذخیره شد. | راهنما: یا ترکیب‌بار تشدید (Ω0) را در مدل بسازید یا مسیر فایل tashdid.edb را در تنظیمات بدهید.
+2026-12-17 17:29:54 | INFO    | SteelConnPro.Extractor.Columns:232 | ✔ پایان مرحله 'استخراج نیروهای 48 ستون (8 کیس ثقلی + 58 ترکیب لرزه‌ای)' (1.40s)

@@ -1,0 +1,4 @@
+2026-12-18 15:00:11 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_150011.log
+2026-12-18 15:00:11 | INFO    | SteelConnPro.WebAPI:122 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
+2026-12-18 15:00:26 | INFO    | SteelConnPro.WebAPI:429 | Snapshot آفلاین بارگذاری شد: model_snapshot.json
+2026-12-18 15:00:28 | INFO    | SteelConnPro.WebAPI:634 | تأیید مقاطع ثبت شد -> تأییدشده: 1 مقطع | ویرایش هندسی: 0 مقطع

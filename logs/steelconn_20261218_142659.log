@@ -1,0 +1,15 @@
+2026-12-18 14:26:59 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_142659.log
+2026-12-18 14:26:59 | INFO    | SteelConnPro.WebAPI:122 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
+2026-12-18 14:27:18 | INFO    | SteelConnPro.WebAPI:429 | Snapshot آفلاین بارگذاری شد: model_snapshot.json
+2026-12-18 14:27:20 | INFO    | SteelConnPro.WebAPI:634 | تأیید مقاطع ثبت شد -> تأییدشده: 1 مقطع | ویرایش هندسی: 0 مقطع
+2026-12-18 14:28:45 | INFO    | SteelConnPro.WordExporter:228 | ▶ شروع مرحله: تولید دفترچه محاسبات تشریحی Word (MathCAD): Untitled_Steel_Project_CalcBook.docx
+2026-12-18 14:28:45 | INFO    | SteelConnPro.WordExporter:1365 | ✔ دفترچه محاسبات تشریحی Word ذخیره شد: D:\uni\fooladProject\autocadtest\Untitled_Steel_Project_CalcBook.docx
+2026-12-18 14:28:45 | INFO    | SteelConnPro.WordExporter:232 | ✔ پایان مرحله 'تولید دفترچه محاسبات تشریحی Word (MathCAD): Untitled_Steel_Project_CalcBook.docx' (0.30s)
+2026-12-18 14:29:24 | INFO    | SteelConnPro.WordExporter:228 | ▶ شروع مرحله: تولید دفترچه محاسبات تشریحی Word (MathCAD): 1.docx
+2026-12-18 14:29:25 | INFO    | SteelConnPro.WordExporter:1365 | ✔ دفترچه محاسبات تشریحی Word ذخیره شد: D:\uni\fooladProject\autocadtest\1.docx
+2026-12-18 14:29:25 | INFO    | SteelConnPro.WordExporter:232 | ✔ پایان مرحله 'تولید دفترچه محاسبات تشریحی Word (MathCAD): 1.docx' (0.35s)
+2026-12-18 14:32:41 | INFO    | SteelConnPro.DXFExporter:228 | ▶ شروع مرحله: تولید پکیج کامل نقشه‌های اتوکد (DXF) در autocadtest
+2026-12-18 14:32:43 | INFO    | SteelConnPro.DXFExporter:99 | ✔ 01_Sections_Beams_Columns.dxf (11 شیت)
+2026-12-18 14:32:50 | INFO    | SteelConnPro.DXFExporter:118 | ✔ 02_Column_And_Framing_Plans_cm.dxf (34 شیت)
+2026-12-18 14:32:50 | INFO    | SteelConnPro.DXFExporter:132 | ✔ 03_Connections_And_PanelZone.dxf (1 شیت)
+2026-12-18 14:32:50 | INFO    | SteelConnPro.DXFExporter:232 | ✔ پایان مرحله 'تولید پکیج کامل نقشه‌های اتوکد (DXF) در autocadtest' (8.99s)

@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SteelConnPro v2.0</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app-shell">
+  <!-- نوار ناوبری راست‌چین -->
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>SteelConnPro <span style="font-size:11px;color:var(--muted)">v2.0</span></h1>
+      <p>طراحی، تیپ‌بندی و بهینه‌سازی اسکلت فلزی</p>
+    </div>
+
+    <div id="modelBadge" class="model-badge">
+      <div><span class="badge-dot"></span><strong id="badgeTitle">بدون مدل بارگذاری‌شده</strong></div>
+      <div id="badgeMeta" style="color:var(--muted);font-size:11px;">اتصال به ETABS یا بارگذاری Snapshot</div>
+    </div>
+
+    <nav class="nav-list">
+      <button class="nav-btn active" data-page="connect"><span class="nav-num">۱</span>اتصال و نگاشت بارها</button>
+      <button class="nav-btn" data-page="preprocessor"><span class="nav-num">۲</span>Pre-Processor و کلونر ۲۸۰۰</button>
+      <button class="nav-btn" data-page="design"><span class="nav-num">۳</span>طراحی و تیپ‌بندی اتصالات</button>
+      <button class="nav-btn" data-page="floorplan"><span class="nav-num">۴</span>نقشه پلان طبقات</button>
+      <button class="nav-btn" data-page="scwb"><span class="nav-num">۵</span>ستون قوی – تیر ضعیف (SCWB)</button>
+      <button class="nav-btn" data-page="panelzone"><span class="nav-num">۶</span>چشمه اتصال و سخت‌کننده ستون</button>
+      <button class="nav-btn" data-page="bracing"><span class="nav-num">۷</span>مهاربندها و سخت‌کننده تیر</button>
+      <button class="nav-btn" data-page="beambracing"><span class="nav-num">۸</span>مهار جانبی تیرها (Fly-Brace)</button>
+      <button class="nav-btn" data-page="bom"><span class="nav-num">۹</span>لیستوفر (BOM)، شیت و گزارش</button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="toolbar">
+        <button class="btn btn-sm" style="flex:1" onclick="App.saveConfig()">ذخیره تنظیمات</button>
+        <button class="btn btn-sm" style="flex:1" onclick="App.loadConfig()">بارگذاری</button>
+      </div>
+      <button class="btn btn-sm" onclick="App.toggleTheme()">تغییر تم روشن / تیره</button>
+    </div>
+  </aside>
+
+  <!-- محتوای اصلی + کنسول پایین -->
+  <div class="main-col">
+    <main class="page-host">
+
+      <!-- ==================== صفحه ۱: اتصال و نگاشت بارها ==================== -->
+      <section id="page-connect" class="page active">
+        <div class="page-header">
+          <div>
+            <div class="page-title">اتصال به ETABS و نگاشت تعاملی بارها</div>
+            <div class="page-sub">استخراج مستقیم مدل از ETABS 22+ یا کار کاملاً آفلاین روی Snapshot ذخیره‌شده</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-primary" onclick="App.connectEtabs()">۱. اتصال و شناسایی بارها</button>
+            <button class="btn btn-success" onclick="App.extractEtabs()">۲. استخراج کامل مدل</button>
+            <button class="btn" onclick="App.loadSnapshot()">بارگذاری Snapshot آفلاین</button>
+            <button class="btn" onclick="App.saveSnapshot()">ذخیره Snapshot</button>
+            <button class="btn btn-warn" id="btnOpenSdReview" onclick="App.openSectionReview()">🔍 بررسی مقاطع (SD) <span id="sdBtnCount" class="pill info" style="margin-right:4px;">0</span></button>
+          </div>
+        </div>
+
+        <div class="card toolbar" style="justify-content:space-between;">
+          <label class="chk"><input type="checkbox" id="chkExtractForces" checked /> استخراج نیروهای داخلی اعضا (اگر مدل تحلیل نشده تیک را بردارید)</label>
+          <div id="etabsStatusTxt" style="color:var(--muted);font-size:12px;">منتظر اتصال به ETABS یا بارگذاری فایل JSON...</div>
+        </div>
+
+        <div class="kpi-row" id="snapKpis">
+          <div class="kpi info"><div class="k-lbl">کل تیرها (گیردار)</div><div class="k-val" id="kpiBeams">-</div></div>
+          <div class="kpi"><div class="k-lbl">ستون‌ها</div><div class="k-val" id="kpiCols">-</div></div>
+          <div class="kpi"><div class="k-lbl">مهاربندها</div><div class="k-val" id="kpiBraces">-</div></div>
+          <div class="kpi"><div class="k-lbl">گره‌های قاب</div><div class="k-val" id="kpiJoints">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">مقاطع معتبر</div><div class="k-val" id="kpiSecs">-</div></div>
+          <div class="kpi"><div class="k-lbl">تعداد طبقات</div><div class="k-val" id="kpiStories">-</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>نگاشت تعاملی بارهای ثقلی و ترکیب‌بارهای لرزه‌ای / تشدید</span>
+            <button class="btn btn-primary btn-sm" onclick="App.saveLoadMapping()">✔ تأیید و ثبت نگاشت بارها</button>
+          </div>
+
+          <div class="subtabs">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'map-grav')">کیس‌های ثقلی (Dead / Live / Snow)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'map-combo')">ترکیب‌بارهای زلزله و تشدید (Ω0)</button>
+          </div>
+
+          <div id="map-grav" class="subtab-pane active">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <input type="text" id="searchGrav" placeholder="جستجوی کیس بار..." oninput="App.renderGravityTable()" style="width:200px;" />
+              <div class="field"><label>Dead:</label><input type="number" step="0.1" id="facDead" value="1.2" class="ltr" style="width:62px;" /></div>
+              <div class="field"><label>Live 100%:</label><input type="number" step="0.1" id="facLFull" value="1.0" class="ltr" style="width:62px;" /></div>
+              <div class="field"><label>Live 50%:</label><input type="number" step="0.1" id="facLRed" value="0.5" class="ltr" style="width:62px;" /></div>
+              <div class="field"><label>Snow:</label><input type="number" step="0.1" id="facSnow" value="0.2" class="ltr" style="width:62px;" /></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>نام کیس بار</th><th>نوع در ETABS</th><th>نقش در طراحی اتصالات</th></tr></thead>
+                <tbody id="tblGravBody"><tr><td colspan="3" style="text-align:center;color:var(--muted)">ابتدا به ETABS متصل شوید یا Snapshot بارگذاری کنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="map-combo" class="subtab-pane">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <input type="text" id="searchCombo" placeholder="جستجوی ترکیب‌بار..." oninput="App.renderComboTable()" style="width:220px;" />
+              <label class="chk"><input type="checkbox" id="chkOnlyAssigned" onchange="App.renderComboTable()" /> فقط انتخاب‌شده‌ها</label>
+              <label class="chk"><input type="checkbox" id="chkSepTash" /> خواندن Pu تشدید از فایل جداگانه:</label>
+              <input type="text" id="entTashPath" placeholder="مسیر tashdid.edb..." class="ltr" style="width:220px;" />
+              <button class="btn btn-sm" onclick="App.browseTashdid()">انتخاب فایل...</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>نام ترکیب‌بار (Combo)</th><th>نقش لرزه‌ای / تشدید</th></tr></thead>
+                <tbody id="tblComboBody"><tr><td colspan="2" style="text-align:center;color:var(--muted)">ترکیب‌باری بارگذاری نشده است.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۲: Pre-Processor و کلونر ۲۸۰۰ ==================== -->
+      <section id="page-preprocessor" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Pre-Processor جامع مقاطع ایران، ترکیب‌بار مبحث ۶ و کلونر ۲۸۰۰</div>
+            <div class="page-sub">کاتالوگ کامل تیک‌زدنی (BOX، IPB/H، دوبل 2IPE، صلیبی CRS، IPE، PG و 2UNP) با پیش‌نمایش زنده ۲بعدی</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'pre-sec')">۱. کاتالوگ مقاطع و تزریق به ETABS</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'pre-cmb')">۲. تولید ترکیب‌بارهای مبحث ۶</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'pre-cln')">۳. کلونر ۲۸۰۰ (drift / tashdid / ro)</button>
+          </div>
+
+          <!-- زیرتب ۱: کاتالوگ مقاطع -->
+          <div id="pre-sec" class="subtab-pane active">
+            <div class="grid-5-7">
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <div class="toolbar">
+                  <div class="field"><label>دسته مقطع:</label><select id="selCatGroup" onchange="App.renderCatalogGroup()" style="width:190px;"></select></div>
+                  <div class="field"><label>فولاد:</label>
+                    <select id="selCatMat" onchange="App.loadPreprocessorCatalog()">
+                      <option value="ST37">ST37</option><option value="ST52">ST52</option><option value="A36">A36</option>
+                    </select>
+                  </div>
+                  <button class="btn btn-sm" onclick="App.toggleGroupAll(true)">انتخاب کل گروه</button>
+                  <button class="btn btn-sm" onclick="App.toggleGroupAll(false)">لغو گروه</button>
+                </div>
+
+                <div id="catalogChips" class="catalog-grid"></div>
+
+                <!-- افزودن مقطع سفارشی -->
+                <div style="border-top:1px solid var(--border);padding-top:8px;">
+                  <div style="font-weight:700;margin-bottom:6px;font-size:12px;">+ افزودن مقطع سفارشی (mm):</div>
+                  <div class="toolbar">
+                    <input type="text" id="custName" value="PG550x220x20x10" class="ltr" style="width:140px;" />
+                    <select id="custShape" onchange="App.previewCustomSection()">
+                      <option value="I">I / PG</option><option value="BOX">BOX</option><option value="DOUBLE_I">DOUBLE_I (2IPE)</option>
+                      <option value="CRS_GENERAL">CRS صلیبی</option><option value="DOUBLE_CHANNEL">2UNP</option><option value="PIPE">PIPE</option>
+                    </select>
+                    <input type="number" id="custD" value="550" class="ltr" style="width:62px;" title="d" oninput="App.previewCustomSection()" />
+                    <input type="number" id="custBf" value="220" class="ltr" style="width:62px;" title="bf" oninput="App.previewCustomSection()" />
+                    <input type="number" id="custTf" value="20" class="ltr" style="width:54px;" title="tf" oninput="App.previewCustomSection()" />
+                    <input type="number" id="custTw" value="10" class="ltr" style="width:54px;" title="tw" oninput="App.previewCustomSection()" />
+                    <button class="btn btn-sm btn-primary" onclick="App.addCustomSection()">افزودن</button>
+                  </div>
+                </div>
+
+                <div class="toolbar" style="justify-content:space-between;border-top:1px solid var(--border);padding-top:8px;">
+                  <span id="lblSelectedSecCount" style="font-weight:700;color:var(--accent);">۰ مقطع انتخاب شده</span>
+                  <div class="toolbar">
+                    <button class="btn btn-sm btn-danger" onclick="App.clearSelectedSections()">پاک کردن همه</button>
+                    <button class="btn btn-success" onclick="App.injectSections()">تزریق مصالح و مقاطع انتخابی به ETABS</button>
+                  </div>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div style="font-weight:700;font-size:12.5px;">پیش‌نمایش ۳بعدی / ۲بعدی مقطع (کلیک روی هر مقطع برای نمایش)</div>
+                <div id="secPreviewSvg" class="svg-box" style="height:380px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- زیرتب ۲: ترکیب‌بار مبحث ۶ -->
+          <div id="pre-cmb" class="subtab-pane">
+            <div class="toolbar" style="margin-bottom:10px;">
+              <div class="field"><label>زلزله X:</label><input type="text" id="cmbEx" value="EX" class="ltr" style="width:110px;" /></div>
+              <div class="field"><label>زلزله Y:</label><input type="text" id="cmbEy" value="EY" class="ltr" style="width:110px;" /></div>
+              <div class="field"><label>Ω0x:</label><input type="number" step="0.1" id="cmbOx" value="3.0" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>Ω0y:</label><input type="number" step="0.1" id="cmbOy" value="3.0" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>ρx:</label><input type="number" step="0.1" id="cmbRx" value="1.0" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>ρy:</label><input type="number" step="0.1" id="cmbRy" value="1.0" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>Ev:</label><input type="number" step="0.05" id="cmbEv" value="0.20" class="ltr" style="width:58px;" /></div>
+              <label class="chk"><input type="checkbox" id="cmbOverwrite" /> بازنویسی همنام</label>
+              <button class="btn btn-primary" onclick="App.previewCombos()">پیش‌نمایش ترکیب‌بارها</button>
+              <button class="btn btn-success" onclick="App.injectCombos()">تزریق به ETABS</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th style="width:180px;">نام ترکیب‌بار</th><th>رابطه بارگذاری (مبحث ۶ + تشدید Ω0)</th></tr></thead>
+                <tbody id="tblInbcBody"><tr><td colspan="2" style="text-align:center;color:var(--muted)">دکمه «پیش‌نمایش ترکیب‌بارها» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- زیرتب ۳: کلونر ۲۸۰۰ -->
+          <div id="pre-cln" class="subtab-pane">
+            <div class="toolbar" style="margin-bottom:10px;">
+              <label class="chk"><input type="checkbox" id="clnDrift" checked /> پوشه drift</label>
+              <label class="chk"><input type="checkbox" id="clnTash" checked /> پوشه tashdid</label>
+              <label class="chk"><input type="checkbox" id="clnRo" checked /> پوشه ro</label>
+              <div class="field"><label>Drift X/Y:</label><input type="number" step="0.05" id="clnDx" value="0.75" class="ltr" style="width:58px;" /><input type="number" step="0.05" id="clnDy" value="0.75" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>Ω0 X/Y:</label><input type="number" step="0.1" id="clnOx" value="3.0" class="ltr" style="width:55px;" /><input type="number" step="0.1" id="clnOy" value="3.0" class="ltr" style="width:55px;" /></div>
+              <div class="field"><label>ρ X/Y:</label><input type="number" step="0.1" id="clnRx" value="1.2" class="ltr" style="width:55px;" /><input type="number" step="0.1" id="clnRy" value="1.2" class="ltr" style="width:55px;" /></div>
+              <label class="chk"><input type="checkbox" id="clnRun" /> تحلیل خودکار</label>
+              <button class="btn btn-primary" onclick="App.previewCloner()">۱. پیش‌نمایش (Dry-Run)</button>
+              <button class="btn btn-success" onclick="App.executeCloner()">۲. ساخت واقعی فایل‌ها</button>
+            </div>
+            <pre id="clonerOut" class="modal-pre" style="height:310px;margin:0;">پیش‌نمایش بارهای زلزله و تغییرات زیرمدل‌ها اینجا نمایش داده می‌شود...</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۳: طراحی و تیپ‌بندی اتصالات ==================== -->
+      <section id="page-design" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی و تیپ‌بندی اتصالات تیر به ستون</div>
+            <div class="page-sub">اعمال محدودیت‌های واقعی بازار، قید سخت ضخامت ورق، ارتقای خودکار ST52 و بهینه‌ساز پرت تیپ‌ها</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-success" onclick="App.runDesign()">▶ اجرای طراحی و تیپ‌بندی</button>
+            <button class="btn btn-warn" onclick="App.optimizeWaste()">★ بهینه‌سازی پرت تیپ‌ها</button>
+            <button class="btn btn-primary" onclick="App.mergeSelectedTypes()">ادغام دستی (Merge)</button>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:9px;">
+          <div class="toolbar">
+            <div class="field"><label>اتصال X:</label><select id="desConnX"><option>RBS</option><option>BFP</option><option>WFP</option><option>TREE_SPLICE</option></select></div>
+            <div class="field"><label>شکل‌پذیری X:</label><select id="desDucX"><option>SMF</option><option>IMF</option></select></div>
+            <div class="field"><label>اتصال Y:</label><select id="desConnY"><option>TREE_SPLICE</option><option>RBS</option><option>BFP</option><option>WFP</option></select></div>
+            <div class="field"><label>شکل‌پذیری Y:</label><select id="desDucY"><option>IMF</option><option>SMF</option></select></div>
+            <div class="field"><label>گرید پیچ:</label><select id="desBoltGrade"><option>10.9</option><option>8.8</option><option>A490</option><option>A325</option></select></div>
+            <div class="field"><label>الکترود:</label><select id="desWeld"><option>E70</option><option>E60</option><option>E80</option></select></div>
+            <div class="field"><label>سقف ضخامت ورق (mm):</label><input type="number" id="desMaxPlate" value="40" class="ltr" style="width:60px;" /></div>
+            <label class="chk"><input type="checkbox" id="desAutoST52" checked /> ارتقای خودکار ورق به ST52</label>
+          </div>
+          <div class="toolbar">
+            <span style="font-size:12px;color:var(--muted);">پیچ‌های مجاز بازار:</span>
+            <div id="boltCheckboxes" class="toolbar"></div>
+            <div class="field"><label>ورق‌های موجود (mm):</label><input type="text" id="desPlates" value="6,8,10,12,15,20,25,30,35,40" class="ltr" style="width:205px;" /></div>
+            <div class="field"><label>حداکثر تیپ/مقطع:</label><input type="number" id="desMaxTypes" value="3" class="ltr" style="width:48px;" /></div>
+            <div class="field"><label>تلرانس ادغام (%):</label><input type="number" id="desTolPct" value="15" class="ltr" style="width:52px;" /></div>
+            <div class="field"><label>سقف تیر (0=همه):</label><input type="number" id="desLimit" value="0" class="ltr" style="width:58px;" /></div>
+          </div>
+        </div>
+
+        <div id="wasteOptBanner" class="card" style="display:none;border-color:var(--success);background:var(--success-bg);"></div>
+
+        <div class="kpi-row">
+          <div class="kpi info"><div class="k-lbl">تیرهای طراحی‌شده</div><div class="k-val" id="kpiDesBeams">-</div></div>
+          <div class="kpi"><div class="k-lbl">تعداد تیپ نهایی</div><div class="k-val" id="kpiDesTypes">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">کاهش تنوع اجرایی</div><div class="k-val" id="kpiDesRed">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">تیپ‌های قبول (PASS)</div><div class="k-val" id="kpiDesPass">-</div></div>
+          <div class="kpi bad"><div class="k-lbl">نیازمند بررسی (CHECK)</div><div class="k-val" id="kpiDesCheck">-</div></div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title">
+              <span>فهرست تیپ‌های طراحی‌شده</span>
+              <input type="text" id="searchTypes" placeholder="فیلتر تیپ یا مقطع..." oninput="App.renderTypesTable()" style="width:165px;" />
+            </div>
+            <div class="table-wrap tall">
+              <table>
+                <thead><tr><th style="width:28px;"></th><th>شناسه</th><th>اتصال</th><th>مقطع</th><th>تعداد</th><th>Max DCR</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblTypesBody"><tr><td colspan="7" style="text-align:center;color:var(--muted)">دکمه «اجرای طراحی و تیپ‌بندی» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="card-title"><span id="selTypeTitle">نمای ۳بعدی / ۲بعدی و جزئیات کنترل‌های تیپ</span><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span></div>
+            <div id="connSvgBox" class="svg-box" style="height:350px;"><span style="color:var(--muted)">روی یکی از تیپ‌های جدول کلیک کنید</span></div>
+            <div class="table-wrap" style="max-height:210px;">
+              <table>
+                <thead><tr><th>عنوان کنترل آیین‌نامه‌ای</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblChecksBody"></tbody>
+              </table>
+            </div>
+            <ul id="typeWarnsList" class="warn-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۴: نقشه پلان تعاملی طبقات ==================== -->
+      <section id="page-floorplan" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">نقشه پلان تعاملی طبقات (موقعیت دقیق هر تیپ روی نقشه)</div>
+            <div class="page-sub">با اسکرول ماوس زوم کنید، با درگ جابه‌جا شوید و روی هر تیر یا ستون هاور کنید</div>
+          </div>
+          <div class="toolbar">
+            <div class="field"><label>انتخاب طبقه:</label><select id="selPlanStory" onchange="App.loadFloorPlan(this.value)" style="width:170px;"></select></div>
+            <div class="field"><label>رنگ‌بندی:</label>
+              <select id="selPlanColorMode" onchange="App.renderFloorPlan()">
+                <option value="type">بر اساس تیپ اتصال</option>
+                <option value="status">بر اساس قبول / نیاز به بررسی</option>
+              </select>
+            </div>
+            <button class="btn btn-sm" onclick="App.resetPlanZoom()">نمای کامل پلان</button>
+            <button class="btn btn-primary btn-sm" onclick="App.loadFloorPlan()">به‌روزرسانی نقشه</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="floorPlanSvg" class="svg-box floor-box"><span style="color:var(--muted)">ابتدا مدل را بارگذاری کنید.</span></div>
+          <div class="toolbar" style="margin-top:8px;justify-content:space-between;font-size:11.5px;color:var(--muted);">
+            <div class="toolbar">
+              <span><span class="pill ok">سبز</span> SCWB قبول / تیپ PASS</span>
+              <span><span class="pill bad">قرمز</span> SCWB ردشده / تیپ CHECK</span>
+              <span><span class="pill warn">نارنجی</span> نیاز به ورق مضاعف یا پیوستگی</span>
+              <span><span class="pill info">خاکستری خط‌چین</span> تیر مفصلی (Pinned)</span>
+            </div>
+            <div id="planLegendStats"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۵: ستون قوی – تیر ضعیف (SCWB) ==================== -->
+      <section id="page-scwb" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">کنترل تیر ضعیف – ستون قوی (SCWB — بند ۱۰-۳-۳-۳-۳)</div>
+            <div class="page-sub">محاسبه دقیق ΣM*pc / ΣM*pb با لحاظ چرخش محور محلی ستون و نیروی محوری تشدیدیافته Ω0</div>
+          </div>
+          <div class="toolbar">
+            <div class="field"><label>حداقل نسبت مجاز:</label><input type="number" step="0.05" id="scwbMinRatio" value="1.00" class="ltr" style="width:66px;" /></div>
+            <button class="btn btn-success" onclick="App.runSCWB()">▶ اجرای کنترل SCWB کل گره‌ها</button>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi info"><div class="k-lbl">کل گره‌های بررسی‌شده</div><div class="k-val" id="kpiScwbTotal">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">گره‌های قبول (OK)</div><div class="k-val" id="kpiScwbPass">-</div></div>
+          <div class="kpi bad"><div class="k-lbl">گره‌های ردشده (NG)</div><div class="k-val" id="kpiScwbFail">-</div></div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title">
+              <span>جدول گره‌های SCWB</span>
+              <div class="toolbar">
+                <label class="chk"><input type="checkbox" id="chkScwbFailOnly" onchange="App.renderScwbTable()" /> فقط ردشده‌ها</label>
+                <input type="text" id="searchScwb" placeholder="جستجوی طبقه یا ستون..." oninput="App.renderScwbTable()" style="width:155px;" />
+              </div>
+            </div>
+            <div class="table-wrap tall">
+              <table>
+                <thead><tr><th>گره</th><th>طبقه</th><th>ستون پایین</th><th>نسبت X</th><th>نسبت Y</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblScwbBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">دکمه «اجرای کنترل SCWB» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="card-title"><span id="scwbDetailTitle">شماتیک و جزئیات لنگرهای گره انتخابی</span></div>
+            <div id="scwbSvgBox" class="svg-box" style="height:290px;"><span style="color:var(--muted)">روی یکی از گره‌های جدول کلیک کنید</span></div>
+            <div id="scwbDetailBox" style="font-size:12px;line-height:1.8;color:var(--text);"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۶: چشمه اتصال و سخت‌کننده ستون ==================== -->
+      <section id="page-panelzone" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">چشمه اتصال ستون (ورق پیوستگی و ورق مضاعف جان)</div>
+            <div class="page-sub">کنترل برش چشمه اتصال و ۴ کنترل موضعی بال و جان ستون با نقشه گرافیکی تقویت ستون</div>
+          </div>
+          <div class="toolbar">
+            <label class="chk"><input type="checkbox" id="chkPzModeled" /> چشمه اتصال در مدل لحاظ شده (Panel Zone Modeled)</label>
+            <button class="btn btn-success" onclick="App.runPanelZone()">▶ اجرای طراحی چشمه اتصال</button>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi info"><div class="k-lbl">کل گره‌ها</div><div class="k-val" id="kpiPzTotal">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">نیازمند ورق مضاعف (Doubler)</div><div class="k-val" id="kpiPzDp">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">نیازمند ورق پیوستگی (CP)</div><div class="k-val" id="kpiPzCp">-</div></div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title">
+              <span>جدول تقویت چشمه اتصال گره‌ها</span>
+              <div class="toolbar">
+                <label class="chk"><input type="checkbox" id="chkPzNeedOnly" onchange="App.renderPzTable()" /> فقط نیازمند تقویت</label>
+                <input type="text" id="searchPz" placeholder="جستجوی طبقه یا ستون..." oninput="App.renderPzTable()" style="width:155px;" />
+              </div>
+            </div>
+            <div class="table-wrap tall">
+              <table>
+                <thead><tr><th>گره</th><th>طبقه</th><th>مقطع ستون</th><th>مضاعف X/Y</th><th>پیوستگی</th></tr></thead>
+                <tbody id="tblPzBody"><tr><td colspan="5" style="text-align:center;color:var(--muted)">دکمه «اجرای طراحی چشمه اتصال» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="card-title"><span id="pzDetailTitle">نقشه اجرایی ورق پیوستگی و ورق مضاعف ستون</span></div>
+            <div id="pzSvgBox" class="svg-box" style="height:290px;"><span style="color:var(--muted)">روی یکی از گره‌های جدول کلیک کنید</span></div>
+            <div class="table-wrap" style="max-height:200px;">
+              <table>
+                <thead><tr><th>جهت</th><th>کنترل</th><th>نیاز (kN)</th><th>ظرفیت (kN)</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblPzChecksBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۷: مهاربندها و سخت‌کننده تیر ==================== -->
+      <section id="page-bracing" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">مهاربندها (EBF / CBF / گاست) و سخت‌کننده جان تیرها</div>
+            <div class="page-sub">اسکن خودکار نیاز تیرها به سخت‌کننده عرضی یا ورق مضاعف، طراحی ورق گاست مهاربند و ماشین‌حساب تیر پیوند EBF</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-success" onclick="App.runStiffenersBracing()">▶ اسکن سخت‌کننده تیرها و مهاربندهای مدل</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-title"><span>وضعیت تقویت جان تیرها (سخت‌کننده عرضی / ورق مضاعف)</span><span id="stiffBadge" class="pill info">-</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع</th><th>h/tw</th><th>Vu (kN)</th><th>پیشنهاد اجرایی</th></tr></thead>
+                <tbody id="tblStiffBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">دکمه اسکن را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>طراحی سریع تیر پیوند مهاربند واگرا (EBF Link — بند ۱۰-۳-۱۲)</span></div>
+            <div class="toolbar" style="margin-bottom:8px;">
+              <div class="field"><label>d(mm):</label><input type="number" id="ebfD" value="500" class="ltr" style="width:62px;" /></div>
+              <div class="field"><label>bf:</label><input type="number" id="ebfBf" value="220" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>tf:</label><input type="number" id="ebfTf" value="20" class="ltr" style="width:52px;" /></div>
+              <div class="field"><label>tw:</label><input type="number" id="ebfTw" value="12" class="ltr" style="width:52px;" /></div>
+              <div class="field"><label>طول پیوند e(m):</label><input type="number" step="0.05" id="ebfE" value="1.10" class="ltr" style="width:62px;" /></div>
+              <div class="field"><label>Vu(kN):</label><input type="number" id="ebfVu" value="520" class="ltr" style="width:66px;" /></div>
+              <button class="btn btn-primary btn-sm" onclick="App.calcEbfQuick()">محاسبه تیر پیوند</button>
+            </div>
+            <div id="ebfSvgBox" class="svg-box" style="height:215px;min-height:215px;margin-bottom:8px;"><span style="color:var(--muted)">شماتیک تیر پیوند و سخت‌کننده‌ها اینجا نمایش داده می‌شود</span></div>
+            <div id="ebfResultBox" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;line-height:1.85;min-height:110px;color:var(--muted);">
+              ابعاد تیر پیوند را وارد کرده و «محاسبه تیر پیوند» را بزنید...
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title"><span>ورق گاست مهاربندهای مدل (برای مشاهده نقشه کلیک کنید)</span><span id="braceBadge" class="pill info">-</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>طبقه</th><th>مهاربند</th><th>مقطع</th><th>Tu (kN)</th><th>گاست</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblGussetBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">دکمه اسکن را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span id="gussetViewTitle">نقشه اجرایی ورق گاست (مقطع وایتمور و خط مفصل ۲t)</span></div>
+            <div id="gussetSvgBox" class="svg-box" style="height:310px;"><span style="color:var(--muted)">روی یکی از مهاربندهای جدول کلیک کنید</span></div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ==================== صفحه ۸: مهار جانبی و پیچشی تیرها (Fly-Brace) ==================== -->
+      <section id="page-beambracing" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی مهار جانبی و پیچشی تیرهای فولادی (Beam Bracing / Fly-Brace)</div>
+            <div class="page-sub">کنترل Lb لرزه‌ای (بندهای ۱۰-۳-۲-۸-۱ و ۲ مبحث ۱۰) + سختی اعوجاجی جان و سخت‌کننده + نبشی مایل + جوش + صفحه مدفون و گل‌میخ (AISC 360 App.6 & ACI 318)</div>
+          </div>
+          <div class="toolbar">
+            <select id="fbType">
+              <option value="NODAL_TORSIONAL">مهار پیچشی نقطه‌ای (Fly-Brace به دال + سخت‌کننده)</option>
+              <option value="POINT_LATERAL">مهار جانبی نقطه‌ای (Point Lateral Brace)</option>
+              <option value="PANEL_LATERAL">مهار جانبی پانلی / نسبی (Panel Brace)</option>
+            </select>
+            <div class="field"><label>زاویه (°):</label><input type="number" id="fbAngle" value="45" min="25" max="65" class="ltr" style="width:52px;" /></div>
+            <div class="field"><label>f'c دال:</label><input type="number" id="fbFc" value="25" class="ltr" style="width:52px;" /></div>
+            <label class="chk"><input type="checkbox" id="fbHinge" /> محل مفصل پلاستیک (0.06Mr)</label>
+            <button class="btn btn-success" onclick="App.runBeamBracingScan()">▶ اسکن و طراحی کل تیرهای مدل</button>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi"><div class="k-lbl">کل تیرهای بررسی‌شده</div><div class="k-val" id="kpiFbTot">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">تیرهای نیازمند مهار (L > Lb)</div><div class="k-val" id="kpiFbNeed">-</div></div>
+          <div class="kpi info"><div class="k-lbl">تعداد کل نقاط مهار (Fly-Brace)</div><div class="k-val" id="kpiFbQty">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">تیرهای قبول (OK)</div><div class="k-val" id="kpiFbOk">-</div></div>
+          <div class="kpi bad"><div class="k-lbl">نیازمند بازنگری (NG)</div><div class="k-val" id="kpiFbNg">-</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>ماشین‌حساب سریع طراحی مهار جانبی تک‌تیر (تست آزاد هر مقطع — پیش‌فرض: IPE400 دهانه 7.5m)</span>
+            <button class="btn btn-primary btn-sm" onclick="App.calcBeamBracingQuick()">▶ محاسبه و نمایش ۳بعدی تک‌تیر</button>
+          </div>
+          <div class="toolbar">
+            <div class="field"><label>d(mm):</label><input type="number" id="fbQD" value="400" class="ltr" style="width:62px;" /></div>
+            <div class="field"><label>bf:</label><input type="number" id="fbQBf" value="180" class="ltr" style="width:58px;" /></div>
+            <div class="field"><label>tf:</label><input type="number" step="0.5" id="fbQTf" value="13.5" class="ltr" style="width:56px;" /></div>
+            <div class="field"><label>tw:</label><input type="number" step="0.2" id="fbQTw" value="8.6" class="ltr" style="width:54px;" /></div>
+            <div class="field"><label>دهانه L(m):</label><input type="number" step="0.1" id="fbQL" value="7.5" class="ltr" style="width:58px;" /></div>
+            <div class="field"><label>Fy:</label><input type="number" id="fbQFy" value="240" class="ltr" style="width:56px;" /></div>
+            <div class="field"><label>شکل‌پذیری:</label>
+              <select id="fbQDuc"><option value="IMF">IMF (متوسط)</option><option value="SMF">SMF (ویژه)</option></select>
+            </div>
+            <div class="field"><label>تعداد مهار n (0=خودکار):</label><input type="number" id="fbQN" value="2" min="0" max="10" class="ltr" style="width:52px;" /></div>
+          </div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title">
+              <span>جدول مهار جانبی تیرهای مدل</span>
+              <div class="toolbar">
+                <input type="text" id="searchFb" placeholder="جستجو..." oninput="App.renderBeamBracingTable()" style="width:120px;" />
+                <label class="chk"><input type="checkbox" id="chkFbOnlyNeed" checked onchange="App.renderBeamBracingTable()" /> فقط نیازمند مهار</label>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:480px;">
+              <table>
+                <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع</th><th>L / Lb,max</th><th>n</th><th>نبشی</th><th>سخت‌کننده</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblFbBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «اسکن کل تیرهای مدل» یا «محاسبه تک‌تیر» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="card-title">
+              <span id="fbDetailTitle">نمای ۳بعدی / ۲بعدی مهار جانبی (Fly-Brace) و جزئیات صفحه مدفون</span>
+              <span id="fbDetailMeta" style="font-size:11px;color:var(--muted);"></span>
+            </div>
+            <div id="fbViewBox" class="svg-box" style="height:335px;"><span style="color:var(--muted)">روی یکی از تیرهای جدول کلیک کنید یا محاسبه تک‌تیر را بزنید</span></div>
+            <div id="fbSummaryStrip" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.75;color:var(--text);"></div>
+            <div class="table-wrap" style="max-height:200px;">
+              <table>
+                <thead><tr><th>عنوان کنترل آیین‌نامه‌ای</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblFbChecksBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== صفحه ۸: لیستوفر (BOM)، شیت و گزارش‌ها ==================== -->
+      <section id="page-bom" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">لیستوفر اجرایی (BOM)، نقشه برش ۲بعدی شیت و خروجی گزارش‌ها</div>
+            <div class="page-sub">چیدمان ۲بعدی قطعات روی شیت کارگاهی، محاسبه پرت، پیشنهاد تجمیع ضخامت و خروجی Excel / Word</div>
+          </div>
+          <div class="toolbar">
+            <select id="selSheetSize"><option value="6000x1500">شیت 6000×1500 mm</option><option value="6000x2000">شیت 6000×2000 mm</option><option value="12000x2000">شیت 12000×2000 mm</option></select>
+            <label class="chk"><input type="checkbox" id="chkBomIncludePz" checked /> شامل ورق‌های چشمه اتصال</label>
+            <button class="btn btn-primary" onclick="App.runBOM()">▶ تولید BOM و چیدمان شیت</button>
+            <button class="btn btn-success" onclick="App.exportExcel()">خروجی Excel جامع</button>
+            <button class="btn btn-warn" onclick="App.exportWord()">دفترچه Word</button>
+            <button class="btn btn-danger" onclick="App.exportDXFPackage()">خروجی پکیج اتوکد (DXF)</button>
+          </div>
+        </div>
+
+        <div class="card toolbar" style="justify-content:space-between;">
+          <div class="toolbar">
+            <strong style="font-size:12px;color:var(--accent);">شیت‌های خروجی اتوکد (DXF):</strong>
+            <label class="chk"><input type="checkbox" id="dxfSec" checked /> مقاطع تیر و ستون + وصله</label>
+            <label class="chk"><input type="checkbox" id="dxfPlans" checked /> پلان ستون‌گذاری و تیرریزی (همه طبقات)</label>
+            <label class="chk"><input type="checkbox" id="dxfConn" checked /> دیتیل ۳بعدی/۲بعدی اتصالات + Schedule</label>
+            <label class="chk"><input type="checkbox" id="dxfPz" checked /> چشمه اتصال</label>
+            <label class="chk"><input type="checkbox" id="dxfFb" checked /> مهار جانبی تیر (Fly-Brace)</label>
+            <label class="chk"><input type="checkbox" id="dxfCnc" checked /> نقشه برش CNC (1:1)</label>
+          </div>
+          <div class="field"><label>ادغام طبقات تیپ:</label><input type="checkbox" id="dxfGrpTyp" checked /></div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi info"><div class="k-lbl">کل شیت‌های مصرفی</div><div class="k-val" id="kpiBomSheets">-</div></div>
+          <div class="kpi"><div class="k-lbl">وزن خالص ورق (kg)</div><div class="k-val" id="kpiBomNet">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">وزن خرید ورق (kg)</div><div class="k-val" id="kpiBomGross">-</div></div>
+          <div class="kpi bad"><div class="k-lbl">درصد پرت کل</div><div class="k-val" id="kpiBomWaste">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">تعداد کل پیچ‌ها</div><div class="k-val" id="kpiBomBolts">-</div></div>
+        </div>
+
+        <!-- نقشه برش ۲بعدی تعاملی SVG -->
+        <div class="card">
+          <div class="card-title">
+            <span>نقشه برش ۲بعدی شیت کارگاهی (2D Cut-Map — روی هر قطعه هاور کنید)</span>
+            <div class="toolbar">
+              <div class="field"><label>ضخامت:</label><select id="selCutThick" onchange="App.onCutThickChange()"></select></div>
+              <div class="field"><label>شماره شیت:</label><select id="selCutSheet" onchange="App.loadCutMap()"></select></div>
+              <span id="cutMapMeta" class="pill info">-</span>
+            </div>
+          </div>
+          <div id="cutMapSvg" class="svg-box" style="height:320px;"><span style="color:var(--muted)">ابتدا BOM را اجرا کنید.</span></div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title"><span>خلاصه خرید ورق به تفکیک ضخامت</span></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ضخامت</th><th>قطعات</th><th>شیت</th><th>خالص (kg)</th><th>خرید (kg)</th><th>پرت %</th></tr></thead>
+                <tbody id="tblBomThickBody"></tbody>
+              </table>
+            </div>
+            <div style="margin-top:10px;font-weight:700;font-size:12px;">پیشنهادهای تجمیع ضخامت و لیست پیچ‌ها:</div>
+            <ul id="bomSugList" class="sug-list" style="margin-top:6px;"></ul>
+            <div id="bomBoltsBox" class="toolbar" style="margin-top:8px;"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span>ریز لیستوفر قطعات ورق (BOM شفاف)</span>
+              <input type="text" id="searchBom" placeholder="جستجوی قطعه یا تیپ..." oninput="App.renderBomPiecesTable()" style="width:165px;" />
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>کد قطعه</th><th>دسته</th><th>ضخامت</th><th>طول×عرض (mm)</th><th>تعداد</th><th>وزن کل (kg)</th></tr></thead>
+                <tbody id="tblBomPiecesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- کنسول زنده لاگ و وضعیت -->
+    <footer id="logDock" class="log-dock">
+      <div class="log-bar">
+        <div id="busyIndicator" class="log-status"><span class="spinner"></span><span id="busyText">آماده به کار</span></div>
+        <div class="toolbar">
+          <button class="btn btn-sm btn-warn" onclick="App.showDiagnostics()">گزارش دیباگ</button>
+          <button class="btn btn-sm" onclick="App.clearLogs()">پاک کردن لاگ</button>
+          <button class="btn btn-sm" onclick="App.toggleLogDock()">جمع / باز کردن کنسول</button>
+        </div>
+      </div>
+      <div id="logBody" class="log-body"></div>
+    </footer>
+  </div>
+</div>
+
+<!-- Tooltip شناور برای نقشه‌های SVG -->
+<div id="floatingTip" class="floating-tip"></div>
+<div id="toastBox" class="toast"></div>
+
+
+<!-- پنجره مودال بررسی و تأیید مقاطع Section Designer و سفارشی -->
+<div id="sdReviewModal" class="modal-bg" onclick="if(event.target===this)App.closeSectionReview()">
+  <div class="modal-box" style="width:1060px;max-width:95vw;max-height:90vh;gap:10px;">
+    <div class="card-title" style="margin-bottom:0;border-bottom:1px solid var(--border);padding-bottom:8px;">
+      <div>
+        <span style="font-size:15px;color:var(--accent);">🔍 بررسی و تأیید مقاطع Section Designer و سفارشی مدل</span>
+        <div style="font-size:11px;color:var(--muted);font-weight:400;margin-top:2px;">
+          برای جلوگیری از خطای تشخیص شکل/ابعاد در طراحی اتصالات، SCWB و چشمه اتصال، نوع و ابعاد مقاطع غیر استاندارد را کنترل و تأیید کنید.
+        </div>
+      </div>
+      <div class="toolbar">
+        <span id="sdModalBadge" class="pill warn">-</span>
+        <button class="btn btn-sm" onclick="App.closeSectionReview()">بستن</button>
+      </div>
+    </div>
+
+    <div class="grid-5-7" style="flex:1;min-height:0;overflow:hidden;">
+      <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
+        <div class="toolbar">
+          <input type="text" id="sdSearch" placeholder="جستجوی نام مقطع..." oninput="App.renderSdReviewTable()" style="flex:1;min-width:130px;" />
+          <label class="chk"><input type="checkbox" id="sdOnlyNeeds" checked onchange="App.renderSdReviewTable()" /> فقط SD / نیازمند بررسی</label>
+        </div>
+        <div class="table-wrap" style="flex:1;max-height:430px;">
+          <table>
+            <thead><tr><th>نام مقطع</th><th>نوع</th><th>ابعاد (mm)</th><th>اعضا</th><th>وضعیت</th></tr></thead>
+            <tbody id="tblSdReviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
+        <div class="toolbar" style="justify-content:space-between;">
+          <strong id="sdSelTitle" class="ltr" style="color:var(--accent);font-size:13px;">یک مقطع را از جدول انتخاب کنید</strong>
+          <span id="sdSelUsage" style="font-size:11px;color:var(--muted);"></span>
+        </div>
+
+        <div id="sdPreviewBox" class="svg-box" style="height:265px;min-height:265px;">
+          <span style="color:var(--muted)">پیش‌نمایش زنده مقطع</span>
+        </div>
+
+        <div class="card" style="background:var(--bg-elev);padding:10px;display:flex;flex-direction:column;gap:8px;">
+          <div class="toolbar">
+            <div class="field" style="flex:1;"><label>نوع مقطع (Shape):</label>
+              <select id="sdEditFam" onchange="App.onSdFieldEdit()" style="flex:1;">
+                <option value="BOX">BOX (ستون/تیر قوطی باکس)</option>
+                <option value="CRS">CRS (ستون صلیبی متقارن)</option>
+                <option value="CRS_ASYM">CRS_ASYM (ستون صلیبی نامتقارن — ۲ مقطع I متفاوت)</option>
+                <option value="I">I (تیرورق PG / IPE / IPB)</option>
+                <option value="DOUBLE_I">DOUBLE_I (دوبل IPE / 2IPB)</option>
+                <option value="DOUBLE_CHANNEL">DOUBLE_CHANNEL (دوبل ناودانی 2UNP)</option>
+                <option value="PIPE">PIPE (لوله / پروفیل دایره‌ای)</option>
+                <option value="RECT">RECT (مستطیلی / بتنی — غیرفولادی)</option>
+              </select>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="field"><label>d (mm):</label><input type="number" step="1" id="sdEditD" class="ltr" style="width:76px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>bf (mm):</label><input type="number" step="1" id="sdEditBf" class="ltr" style="width:76px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tf (mm):</label><input type="number" step="0.5" id="sdEditTf" class="ltr" style="width:68px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tw (mm):</label><input type="number" step="0.5" id="sdEditTw" class="ltr" style="width:68px;" oninput="App.onSdFieldEdit()" /></div>
+          </div>
+          <div class="toolbar" id="sdEditRow2" style="display:none;background:rgba(56,189,248,0.08);border:1px dashed var(--accent);border-radius:7px;padding:6px 8px;">
+            <span style="font-size:11px;font-weight:700;color:var(--accent);width:100%;">مقطع I دوم (عمود بر مقطع اول — جهت Y):</span>
+            <div class="field"><label>d2 (mm):</label><input type="number" step="1" id="sdEditD2" class="ltr" style="width:74px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>bf2 (mm):</label><input type="number" step="1" id="sdEditBf2" class="ltr" style="width:74px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tf2 (mm):</label><input type="number" step="0.5" id="sdEditTf2" class="ltr" style="width:66px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tw2 (mm):</label><input type="number" step="0.5" id="sdEditTw2" class="ltr" style="width:66px;" oninput="App.onSdFieldEdit()" /></div>
+          </div>
+          <div class="toolbar" style="justify-content:space-between;padding-top:4px;border-top:1px solid var(--border);">
+            <button class="btn btn-primary btn-sm" onclick="App.confirmCurrentSdSection()">✔ تأیید این مقطع و رفتن به بعدی</button>
+            <button class="btn btn-success btn-sm" onclick="App.saveAllSdSections()">✔ تأیید و ثبت همه در مدل</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- پنجره مودال دیباگ -->
+<div id="diagModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="modal-box">
+    <div class="card-title"><span>گزارش کامل عیب‌یابی سیستم (Diagnostics)</span><button class="btn btn-sm" onclick="document.getElementById('diagModal').classList.remove('open')">بستن</button></div>
+    <pre id="diagText" class="modal-pre"></pre>
+  </div>
+</div>
+
+<script src="vendor/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.134.0/build/three.min.js';document.head.appendChild(s);"></script>
+<script src="svg_drawers.js"></script>
+<script src="three_viewers.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

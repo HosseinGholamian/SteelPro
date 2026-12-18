@@ -342,111 +342,184 @@ def _draw_longitudinal_section_panel(
     box_w: float,
     box_h: float,
 ) -> None:
-    """ترسیم برش طولی اجرایی SECTION A-A با پله‌های دندانه‌دار، شمشیری Z، سرگیری و کدهای T.O.S/A.F.L."""
+    """
+    برش طولی اجرایی SECTION A-A با مقیاس ۱۰۰٪ یکسان در X و Y (ایزوتروپیک — بدون اعوجاج):
+      - قاب فولادی تمیز (ستون‌های باکس توخالی با محور تقارن — بدون هاشور دیوار برشی!)
+      - تیرهای I برش‌خورده واقعی در تراز طبقه پایین، پاگرد میانی و طبقه بالا
+      - بازوی رفت (جلو): پله‌های دندانه‌دار با سنگ کف، دال بتنی شیبدار (AR-CONC)، شمشیری Z با بال و جان، نرده و دست‌انداز
+      - بازوی برگشت (پشت): پله‌های دندانه‌دار کامل، بال بالا/پایین شمشیری برگشت و نرده (به‌جای دو خط ساده طوسی!)
+      - نشیمن لغزشی P6 و درز جداسازی در تراز پاگرد میانی + کنترل سرگیری Headroom
+    """
     a = pkg.architecture
     s = pkg.stringer
     lb = pkg.landing_beam
     cfg = pkg.config
     prof_s = STAIR_PROFILE_CATALOG[s.profile_name]
+    prof_lb = STAIR_PROFILE_CATALOG[lb.profile_name]
 
     L_mm = max(2200.0, (a.used_length_m or a.box_length_clear_m) * 1000.0)
     H_mm = max(2400.0, a.story_height_m * 1000.0)
     lf_mm = a.landing_floor_len_m * 1000.0
     rm_mm = a.ramp_horiz_len_m * 1000.0
     nf1 = a.n_risers_f1 or a.n_risers_per_flight
+    nf2 = a.n_risers_f2 or a.n_risers_per_flight
     nt1 = max(1, nf1 - 1)
+    nt2 = max(1, nf2 - 1)
     h_mm = a.riser_h_cm * 10.0
     b_mm = a.tread_b_cm * 10.0
     h_mid_mm = nf1 * h_mm
 
-    sc = min(0.46, (box_w - 860.0) / L_mm, (box_h - 700.0) / (H_mm + 450.0))
-    ox = x_box0 + 480.0 + (box_w - 860.0 - L_mm * sc) * 0.50
-    oy = y_box0 + 360.0 + (box_h - 680.0 - H_mm * sc) * 0.42
+    # مقیاس ۱۰۰٪ ایزوتروپیک (sc_x == sc_y)؛ حداکثر 1:25 (sc=0.40) تا زاویه شیب θ واقعی باشد
+    sc = min(0.40, (box_w - 1080.0) / L_mm, (box_h - 820.0) / (H_mm + 600.0))
+    sc_lbl = f"1:{int(round(10.0 / max(0.05, sc)))}"
+    ox = x_box0 + 520.0 + (box_w - 1080.0 - L_mm * sc) * 0.48
+    oy = y_box0 + 360.0 + (box_h - 820.0 - H_mm * sc) * 0.45
     P = lambda xm, ym: (ox + xm * sc, oy + ym * sc)
 
-    # ۱) دو ستون پیرامونی چپ و راست در برش
-    cw = 340.0 * sc
-    _rect(space, ox - cw, oy - 180.0, cw, H_mm * sc + 360.0, layer="S-STEEL-COL")
-    _rect(space, ox + L_mm * sc, oy - 180.0, cw, H_mm * sc + 360.0, layer="S-STEEL-COL")
-    add_rect_hatch(space, ox - cw, oy - 180.0, cw, H_mm * sc + 360.0, pattern="ANSI31", scale=28.0, layer="S-HATCH-STEEL", color=1)
-    add_rect_hatch(space, ox + L_mm * sc, oy - 180.0, cw, H_mm * sc + 360.0, pattern="ANSI31", scale=28.0, layer="S-HATCH-STEEL", color=1)
+    # ۱) ستون‌های قاب فولادی پیرامونی (باکس توخالی تمیز + محور تقارن — نه دیوار برشی هاشورخورده!)
+    cw = 300.0 * sc
+    ct = max(12.0, 22.0 * sc)
+    y_col0, y_col1 = oy - 260.0, oy + H_mm * sc + 260.0
+    for cx_left in (ox - cw, ox + L_mm * sc):
+        _rect(space, cx_left, y_col0, cw, y_col1 - y_col0, layer="S-STEEL-COL")
+        space.add_line((cx_left + ct, y_col0), (cx_left + ct, y_col1), dxfattribs={"layer": "S-HIDDEN"})
+        space.add_line((cx_left + cw - ct, y_col0), (cx_left + cw - ct, y_col1), dxfattribs={"layer": "S-HIDDEN"})
+        space.add_line((cx_left + cw * 0.5, y_col0 - 50.0), (cx_left + cw * 0.5, y_col1 + 50.0), dxfattribs={"layer": "S-GRID"})
 
-    # ۲) تیرهای تراز طبقه پایین (Y=0)، نیم‌طبقه (Y=h_mid) و طبقه بالا (Y=H)
-    d_str_s = max(55.0, prof_s["d_mm"] * sc)
-    slab_s = 140.0 * sc
-    _rect(space, ox - 90.0, oy - slab_s - d_str_s * 1.35, 90.0, d_str_s * 1.35, layer="S-STEEL-MAIN")
-    _rect(space, ox - 90.0, oy + H_mm * sc - slab_s - d_str_s * 1.35, 90.0, d_str_s * 1.35, layer="S-STEEL-MAIN")
-    _rect(space, ox + L_mm * sc, oy + h_mid_mm * sc - slab_s - d_str_s, 85.0, d_str_s, layer="S-PLATE")
+    # ۲) مقطع برش‌خورده تیرهای I اصلی طبقه پایین، طبقه بالا و تیر نیم‌طبقه + دال کف طبقه بالا
+    slab_s = 135.0 * sc
+    fin_s = max(14.0, cfg.finish_thick_m * 1000.0 * sc)
+    d_str_s = max(46.0, prof_s["d_mm"] * sc)
+    tf_str_s = max(6.0, prof_s["tf_mm"] * sc * 1.4)
+    d_fl_s = max(d_str_s * 1.35, cfg.top_beam_depth_m * 1000.0 * sc)
+    bf_fl_s = max(54.0, prof_lb["bf_mm"] * sc * 1.35)
+    tf_fl_s = max(8.0, prof_lb["tf_mm"] * sc * 1.5)
+    tw_fl_s = max(6.0, prof_lb["tw_mm"] * sc * 1.5)
 
-    # دال سقف طبقه بالا روی بازوی ورودی (برای نمایش دقیق سرگیری)
-    drop_s = (cfg.top_beam_depth_m + cfg.finish_thick_m) * 1000.0 * sc
-    _rect(space, ox, oy + H_mm * sc - drop_s, max(260.0, lf_mm * sc), drop_s, layer="S-STEEL-SEC")
-    add_rect_hatch(space, ox, oy + H_mm * sc - drop_s, max(260.0, lf_mm * sc), drop_s, pattern="AR-CONC", scale=3.5, layer="S-HATCH-CONC", color=8)
+    def _draw_cut_ibeam(xc: float, y_top: float, d_b: float, bf_b: float, tf_b: float, tw_b: float, layer: str = "S-STEEL-MAIN"):
+        _rect(space, xc - bf_b * 0.5, y_top - tf_b, bf_b, tf_b, layer=layer)
+        _rect(space, xc - bf_b * 0.5, y_top - d_b, bf_b, tf_b, layer=layer)
+        _rect(space, xc - tw_b * 0.5, y_top - d_b + tf_b, tw_b, d_b - 2 * tf_b, layer=layer)
+        add_rect_hatch(space, xc - bf_b * 0.5, y_top - tf_b, bf_b, tf_b, pattern="ANSI31", scale=6.0, layer="S-HATCH-STEEL", color=1)
+        add_rect_hatch(space, xc - bf_b * 0.5, y_top - d_b, bf_b, tf_b, pattern="ANSI31", scale=6.0, layer="S-HATCH-STEEL", color=1)
 
-    # ۳) پله‌های دندانه‌دار بازوی ۱ (رفت) + شمشیری Z پیوسته + ورق‌های گوشه Z
-    pts_saw = [P(0.0, 0.0), P(lf_mm, 0.0)]
+    x_fl_c = ox + bf_fl_s * 0.5
+    _draw_cut_ibeam(x_fl_c, oy - slab_s, d_fl_s, bf_fl_s, tf_fl_s, tw_fl_s, "S-STEEL-COL")
+    _draw_cut_ibeam(x_fl_c, oy + H_mm * sc - slab_s, d_fl_s, bf_fl_s, tf_fl_s, tw_fl_s, "S-STEEL-COL")
+
+    l_top_sl = max(180.0, lf_mm * sc)
+    for y_lv in (oy, oy + H_mm * sc):
+        _rect(space, ox, y_lv - slab_s, l_top_sl, slab_s, layer="S-STEEL-SEC")
+        add_rect_hatch(space, ox, y_lv - slab_s, l_top_sl, slab_s, pattern="AR-CONC", scale=2.2, layer="S-HATCH-CONC", color=8)
+        _rect(space, ox, y_lv, l_top_sl, fin_s, layer="S-PLATE")
+
+    x_mid_c = ox + L_mm * sc - bf_fl_s * 0.5
+    if a.n_flights >= 2:
+        _draw_cut_ibeam(x_mid_c, oy + h_mid_mm * sc - slab_s, d_str_s * 1.05, bf_fl_s * 0.9, tf_fl_s, tw_fl_s, "S-PLATE")
+        x_ms = ox + (lf_mm + rm_mm) * sc
+        w_ms = max(120.0, (L_mm - lf_mm - rm_mm) * sc)
+        _rect(space, x_ms, oy + h_mid_mm * sc - slab_s, w_ms, slab_s, layer="S-STEEL-SEC")
+        add_rect_hatch(space, x_ms, oy + h_mid_mm * sc - slab_s, w_ms, slab_s, pattern="AR-CONC", scale=2.2, layer="S-HATCH-CONC", color=8)
+        _rect(space, x_ms, oy + h_mid_mm * sc, w_ms, fin_s, layer="S-PLATE")
+        if cfg.seismic_isolation_p6:
+            y_corb = oy + h_mid_mm * sc - slab_s - d_str_s * 1.05
+            _rect(space, ox + L_mm * sc - bf_fl_s, y_corb - 14.0, bf_fl_s, 14.0, layer="S-WELD-DIM")
+            space.add_lwpolyline([(ox + L_mm * sc, y_corb - 14.0), (ox + L_mm * sc, y_corb - 75.0), (ox + L_mm * sc - bf_fl_s * 0.9, y_corb - 14.0)], close=True, dxfattribs={"layer": "S-WELD-DIM"})
+
+    # ۳) بازوی ۲ (برگشت در پس‌زمینه — رسم کامل تک‌تک پله‌ها، دال شیبدار، بال‌های شمشیری و نرده!)
+    th = math.atan2(h_mm, b_mm)
+    c_th, s_th = math.cos(th), math.sin(th)
+    t_h = math.tan(0.5 * th)
+    if a.n_flights >= 2:
+        saw2 = [P(L_mm, h_mid_mm), P(lf_mm + rm_mm, h_mid_mm)]
+        for i in range(nt2):
+            saw2.append(P(lf_mm + rm_mm - i * b_mm, h_mid_mm + (i + 1) * h_mm))
+            saw2.append(P(lf_mm + rm_mm - (i + 1) * b_mm, h_mid_mm + (i + 1) * h_mm))
+        saw2.extend([P(lf_mm, H_mm), P(0.0, H_mm)])
+        space.add_lwpolyline(saw2, dxfattribs={"layer": "S-HIDDEN"})
+        for off_y in (slab_s, slab_s + d_str_s):
+            space.add_lwpolyline([
+                (ox + L_mm * sc, oy + h_mid_mm * sc - off_y),
+                (ox + (lf_mm + rm_mm) * sc, oy + h_mid_mm * sc - off_y),
+                (ox + lf_mm * sc, oy + H_mm * sc - off_y),
+                (ox, oy + H_mm * sc - off_y),
+            ], dxfattribs={"layer": "S-HIDDEN"})
+        space.add_lwpolyline([P(lf_mm + rm_mm, h_mid_mm + 950.0), P(lf_mm, H_mm + 950.0)], dxfattribs={"layer": "S-HIDDEN"})
+
+    # ۴) بازوی ۱ (رفت در پیش‌زمینه — پله‌ها، سنگ کف، دال شیبدار AR-CONC، شمشیری Z با بال و جان، و نرده کامل!)
+    saw1 = [P(0.0, 0.0), P(lf_mm, 0.0)]
     for i in range(nt1):
-        pts_saw.append(P(lf_mm + i * b_mm, (i + 1) * h_mm))
-        pts_saw.append(P(lf_mm + (i + 1) * b_mm, (i + 1) * h_mm))
-    pts_saw.extend([P(lf_mm + rm_mm, h_mid_mm), P(L_mm, h_mid_mm)])
-    space.add_lwpolyline(pts_saw, dxfattribs={"layer": "S-STEEL-MAIN"})
+        p_r1 = P(lf_mm + i * b_mm, (i + 1) * h_mm)
+        p_t1 = P(lf_mm + (i + 1) * b_mm, (i + 1) * h_mm)
+        saw1.extend([p_r1, p_t1])
+        _rect(space, p_r1[0] - 12.0 * sc, p_r1[1], (b_mm + 24.0) * sc, 28.0 * sc, layer="S-PLATE")
+    saw1.extend([P(lf_mm + rm_mm, h_mid_mm), P(L_mm, h_mid_mm)])
+    space.add_lwpolyline(saw1, dxfattribs={"layer": "S-STEEL-MAIN"})
 
-    # دو خط بال بالا و پایین شمشیری Z زیر بازوی ۱
-    t_off = slab_s
-    b_off = slab_s + d_str_s
-    space.add_lwpolyline([
-        (ox, oy - t_off), (ox + lf_mm * sc, oy - t_off),
-        (ox + (lf_mm + rm_mm) * sc, oy + h_mid_mm * sc - t_off), (ox + L_mm * sc, oy + h_mid_mm * sc - t_off),
-    ], dxfattribs={"layer": "S-STEEL-MAIN"})
-    space.add_lwpolyline([
-        (ox, oy - b_off), (ox + lf_mm * sc + d_str_s * 0.28, oy - b_off),
-        (ox + (lf_mm + rm_mm) * sc + d_str_s * 0.28, oy + h_mid_mm * sc - b_off), (ox + L_mm * sc, oy + h_mid_mm * sc - b_off),
-    ], dxfattribs={"layer": "S-STEEL-MAIN"})
+    nx1, ny1 = s_th, -c_th
+    p_v0 = P(lf_mm, 0.0)
+    p_v1 = P(lf_mm + rm_mm, nt1 * h_mm)
+    sl_w_pts = [
+        p_v0, p_v1,
+        (p_v1[0] + nx1 * slab_s, p_v1[1] + ny1 * slab_s),
+        (p_v0[0] + nx1 * slab_s, p_v0[1] + ny1 * slab_s),
+    ]
+    space.add_lwpolyline(sl_w_pts, close=True, dxfattribs={"layer": "S-STEEL-SEC"})
+    _poly_hatch(space, sl_w_pts, pattern="AR-CONC", scale=2.2, layer="S-HATCH-CONC", color=8)
 
-    # بازوی ۲ (برگشت — خط‌چین پشتی)
-    if a.n_flights >= 2:
+    y_st_low_t = oy - slab_s
+    y_st_mid_t = oy + h_mid_mm * sc - slab_s
+    xk1_t = ox + lf_mm * sc + slab_s * t_h
+    xk2_t = min(ox + L_mm * sc - bf_fl_s - 25.0, ox + (lf_mm + rm_mm) * sc + b_mm * sc * 0.5 + slab_s * t_h)
+    for dy_line in (0.0, tf_str_s, d_str_s - tf_str_s, d_str_s):
+        dx_k = dy_line * t_h
         space.add_lwpolyline([
-            P(L_mm, h_mid_mm), P(lf_mm + rm_mm, h_mid_mm), P(lf_mm, H_mm), P(0.0, H_mm),
-        ], dxfattribs={"layer": "S-HIDDEN"})
-        space.add_lwpolyline([
-            (ox + L_mm * sc, oy + h_mid_mm * sc - b_off),
-            (ox + (lf_mm + rm_mm) * sc, oy + h_mid_mm * sc - b_off),
-            (ox + lf_mm * sc, oy + H_mm * sc - b_off),
-            (ox, oy + H_mm * sc - b_off),
-        ], dxfattribs={"layer": "S-HIDDEN"})
+            (ox + bf_fl_s, y_st_low_t - dy_line),
+            (xk1_t + dx_k, y_st_low_t - dy_line),
+            (xk2_t + dx_k, y_st_mid_t - dy_line),
+            (ox + L_mm * sc - bf_fl_s, y_st_mid_t - dy_line),
+        ], dxfattribs={"layer": "S-STEEL-MAIN"})
+    space.add_line((xk1_t, y_st_low_t), (xk1_t + d_str_s * t_h, y_st_low_t - d_str_s), dxfattribs={"layer": "S-WELD-DIM"})
+    space.add_line((xk2_t, y_st_mid_t), (xk2_t + d_str_s * t_h, y_st_mid_t - d_str_s), dxfattribs={"layer": "S-WELD-DIM"})
 
-    # ۴) نشانگرهای تراز ارتفاعی (T.O.S. و A.F.L.) و خط اندازه سرگیری (Headroom)
-    add_level_marker(space, ox - cw - 30.0, oy, 0.0, tag="T.O.S.", scale=0.82)
-    add_level_marker(space, ox - cw - 30.0, oy + H_mm * sc, a.story_height_m, tag="T.O.S.", scale=0.82)
+    rh = 950.0 * sc
+    for frac in (0.0, 0.33, 0.67, 1.0):
+        px_r = ox + (lf_mm + frac * rm_mm) * sc
+        py_r = oy + (frac * nt1 * h_mm + h_mm * 0.5) * sc
+        space.add_line((px_r, py_r), (px_r, py_r + rh), dxfattribs={"layer": "S-STEEL-SEC"})
+    p_hr0 = (ox + lf_mm * sc, oy + h_mm * 0.5 * sc)
+    p_hr1 = (ox + (lf_mm + rm_mm) * sc, oy + (nt1 * h_mm + h_mm * 0.5) * sc)
+    space.add_line((p_hr0[0], p_hr0[1] + rh), (p_hr1[0], p_hr1[1] + rh), dxfattribs={"layer": "S-PLATE"})
+    space.add_line((p_hr0[0], p_hr0[1] + rh * 0.55), (p_hr1[0], p_hr1[1] + rh * 0.55), dxfattribs={"layer": "S-STEEL-SEC"})
+
+    # ۵) نشانگرهای تراز (بدون همپوشانی)، سرگیری، شیب θ و حباب‌های ارجاع
+    add_level_marker(space, ox - cw - 35.0, oy, 0.0, tag="T.O.S.", scale=0.72)
+    add_level_marker(space, ox - cw - 35.0, oy + H_mm * sc, a.story_height_m, tag="T.O.S.", scale=0.72)
     if a.n_flights >= 2:
-        add_level_marker(space, ox + L_mm * sc + cw + 460.0, oy + h_mid_mm * sc, h_mid_mm / 1000.0, tag="MID T.O.S.", scale=0.78)
+        add_level_marker(space, ox + L_mm * sc + cw + 420.0, oy + h_mid_mm * sc, h_mid_mm / 1000.0, tag="MID T.O.S.", scale=0.68)
 
-    # خط اندازه سرگیری (Headroom) زیر سقف بالا
-    x_hd = ox + max(130.0, lf_mm * sc * 0.55)
-    add_linear_dim(space, (x_hd, oy + h_mm * sc), (x_hd, oy + H_mm * sc - drop_s), distance=110.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"HEADROOM={a.headroom_clear_cm*10:.0f} (>=2050)")
+    x_hd = ox + max(140.0, lf_mm * sc * 0.55)
+    y_bot_fl_top = oy + H_mm * sc - slab_s - d_fl_s
+    add_linear_dim(space, (x_hd, oy + h_mm * sc), (x_hd, y_bot_fl_top), distance=95.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"HEADROOM={a.headroom_clear_cm*10:.0f} (>=2050)")
+    add_linear_dim(space, (ox + L_mm * sc + cw, oy), (ox + L_mm * sc + cw, oy + H_mm * sc), distance=150.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"H = {H_mm:.0f} mm")
 
-    # خط اندازه کل ارتفاع طبقه H
-    add_linear_dim(space, (ox + L_mm * sc + cw, oy), (ox + L_mm * sc + cw, oy + H_mm * sc), distance=180.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"H = {H_mm:.0f} mm")
+    xm_s = ox + (lf_mm + rm_mm * 0.48) * sc
+    ym_s = oy + (h_mid_mm * 0.42) * sc - slab_s - d_str_s - 75.0
+    space.add_lwpolyline([(xm_s, ym_s), (xm_s + 150.0, ym_s), (xm_s + 150.0, ym_s + 150.0 * math.tan(th))], close=True, dxfattribs={"layer": "S-WELD-DIM"})
+    add_text(space, f"SLOPE={a.slope_angle_deg:.1f} DEG (h/b={a.riser_h_cm:.1f}/{a.tread_b_cm:.0f})", xm_s + 185.0, ym_s + 22.0, 21.0, layer="S-TEXT-NOTE")
 
-    # مثلث شیب θ روی رمپ
-    xm_s = ox + (lf_mm + rm_mm * 0.45) * sc
-    ym_s = oy + (h_mid_mm * 0.45) * sc - b_off - 55.0
-    space.add_lwpolyline([(xm_s, ym_s), (xm_s + 170.0, ym_s), (xm_s + 170.0, ym_s + 170.0 * math.tan(math.radians(a.slope_angle_deg)))], close=True, dxfattribs={"layer": "S-WELD-DIM"})
-    add_text(space, f"SLOPE={a.slope_angle_deg:.1f} DEG (h/b={a.riser_h_cm:.1f}/{a.tread_b_cm:.0f})", xm_s + 210.0, ym_s + 30.0, 22.0, layer="S-TEXT-NOTE")
-
-    # ۵) حباب‌های ارجاع دیتیل روی برش طولی
-    _draw_callout_bubble(space, ox + lf_mm * sc - 90.0, oy - b_off - 140.0, 56.0, "KINK", (ox + lf_mm * sc, oy - b_off))
-    _draw_callout_bubble(space, ox + L_mm * sc - 130.0, oy + h_mid_mm * sc - b_off - 150.0, 56.0, "P6", (ox + L_mm * sc, oy + h_mid_mm * sc - b_off))
-    _draw_callout_bubble(space, ox + 175.0, oy + H_mm * sc - b_off - 135.0, 56.0, "D1", (ox, oy + H_mm * sc - t_off))
+    _draw_callout_bubble(space, xk1_t - 60.0, y_st_low_t - d_str_s - 125.0, 52.0, "KINK", (xk1_t, y_st_low_t - d_str_s))
+    _draw_callout_bubble(space, ox + L_mm * sc - 170.0, y_st_mid_t - d_str_s - 135.0, 52.0, "P6", (ox + L_mm * sc - bf_fl_s * 0.5, y_st_mid_t - d_str_s))
+    _draw_callout_bubble(space, ox + bf_fl_s + 150.0, oy + H_mm * sc - slab_s - d_fl_s - 90.0, 52.0, "D1", (ox + bf_fl_s, oy + H_mm * sc - slab_s - d_str_s * 0.5))
 
     add_detail_title(
         space,
         "LONGITUDINAL SECTION A-A",
-        f"SC. 1:25 | {a.n_risers_total} RISERS ({a.riser_h_cm:.2f}x{a.tread_b_cm:.0f}cm)",
+        f"SC. {sc_lbl} (TRUE ISOTROPIC) | {a.n_risers_total} RISERS ({a.riser_h_cm:.2f}x{a.tread_b_cm:.0f}cm)",
         x_box0 + box_w * 0.50,
         y_box0 + 95.0,
-        width=min(2400.0, box_w * 0.85),
-        title_h=44.0,
+        width=min(2500.0, box_w * 0.88),
+        title_h=42.0,
         right_note=f"2h+b = {a.blondel_2h_plus_b_cm:.1f} cm",
     )
 
@@ -754,30 +827,57 @@ def _draw_detail2_skew_and_iso(
     add_linear_dim(space, (x_face, y_ac - la_sk * 0.5), (x_face, y_ac + la_sk * 0.5), distance=185.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"L={d2.angle_length_skew_mm:.0f}")
     add_leader_callout(space, pt_s(str_l * 0.55, d_str), (x_face + 420.0, y_top_box - bh - 155.0), 310.0, f"{s.profile_name} (theta={d2.slope_angle_deg:.1f} DEG | Vu={d2.vu_kN:.1f}, Nu={d2.nu_axial_kN:.1f}kN)", text_h=21.0)
 
-    # --- نیمه راست: 3D ISOMETRIC DETAIL 2 (پروجکشن واقعی ایزومتریک) ---
-    iox, ioy = x0 + w * 0.77, y0 + h * 0.44
-    def _iso_box_wire(xa, ya, za, dx, dy, dz, layer="S-STEEL-COL"):
-        pts = [
-            iso_pt(xa, ya, za, iox, ioy), iso_pt(xa + dx, ya, za, iox, ioy),
-            iso_pt(xa + dx, ya + dy, za, iox, ioy), iso_pt(xa, ya + dy, za, iox, ioy),
-            iso_pt(xa, ya, za + dz, iox, ioy), iso_pt(xa + dx, ya, za + dz, iox, ioy),
-            iso_pt(xa + dx, ya + dy, za + dz, iox, ioy), iso_pt(xa, ya + dy, za + dz, iox, ioy),
-        ]
-        for a_i, b_i in ((0,1),(1,2),(2,3),(3,0),(4,5),(5,6),(6,7),(7,4),(0,4),(1,5),(2,6),(3,7)):
-            space.add_line(pts[a_i], pts[b_i], dxfattribs={"layer": layer})
+    # --- نیمه راست: 3D ISOMETRIC DETAIL 2 (رو به ناظر روی وجه جلویی y=0 با حذف خطوط مخفی + مقطع I واقعی!) ---
+    iox, ioy = x0 + w * 0.72, y0 + h * 0.50
 
-    _iso_box_wire(-160, -240, -160, 220, 480, 320, "S-STEEL-COL")
-    # نبشی اتصال در ایزومتریک
-    _iso_box_wire(60, -45, -100, 75, 22, 180, "S-PLATE")
-    _iso_box_wire(60, 23, -100, 75, 22, 180, "S-PLATE")
-    # شمشیری مایل در ۳بعدی ایزومتریک
-    p_top1 = [iso_pt(85 + u * c_th, y_o, 65 - u * s_th, iox, ioy) for u, y_o in ((0, -55), (360, -55), (360, 55), (0, 55))]
-    p_bot1 = [iso_pt(85 + u * c_th, y_o, -95 - u * s_th, iox, ioy) for u, y_o in ((0, -55), (360, -55), (360, 55), (0, 55))]
-    space.add_lwpolyline(p_top1, close=True, dxfattribs={"layer": "S-STEEL-MAIN"})
-    space.add_lwpolyline(p_bot1, close=True, dxfattribs={"layer": "S-STEEL-MAIN"})
-    for idx in range(4):
-        space.add_line(p_top1[idx], p_bot1[idx], dxfattribs={"layer": "S-STEEL-MAIN"})
-    add_text(space, "3D ISO DETAIL 2", iox + 40.0, y0 + h - 70.0, 30.0, layer="S-TEXT-SUB", style="STYLE_TITLE", center=True)
+    def _iso_solid_box(xa, xb, ya, yb, za, zb, layer="S-STEEL-COL", show_hollow_t=0.0):
+        """ترسیم مکعب ۳بعدی فقط با ۳ وجه قابل‌دیدن (بالا z=zb، جلوی-چپ x=xa، جلوی-راست y=ya) بدون شلوغی X-Ray."""
+        p = lambda x, y, z: iso_pt(x, y, z, iox, ioy)
+        space.add_lwpolyline([p(xa, ya, zb), p(xb, ya, zb), p(xb, yb, zb), p(xa, yb, zb)], close=True, dxfattribs={"layer": layer})
+        space.add_lwpolyline([p(xa, ya, za), p(xa, yb, za), p(xa, yb, zb), p(xa, ya, zb)], close=True, dxfattribs={"layer": layer})
+        space.add_lwpolyline([p(xa, ya, za), p(xb, ya, za), p(xb, ya, zb), p(xa, ya, zb)], close=True, dxfattribs={"layer": layer})
+        if show_hollow_t > 0:
+            t = show_hollow_t
+            space.add_lwpolyline([p(xa, ya + t, za + t), p(xa, yb - t, za + t), p(xa, yb - t, zb - t), p(xa, ya + t, zb - t)], close=True, dxfattribs={"layer": "S-HIDDEN"})
+
+    _iso_solid_box(-240.0, 240.0, 0.0, 210.0, -175.0, 175.0, layer="S-STEEL-COL", show_hollow_t=22.0)
+
+    ang_h = 170.0
+    for sgn in (-1.0, 1.0):
+        x_web = sgn * 8.0
+        if sgn > 0:
+            _iso_solid_box(x_web, x_web + 62.0, -14.0, 0.0, -ang_h * 0.5, ang_h * 0.5, layer="S-PLATE")
+            _iso_solid_box(x_web, x_web + 14.0, -72.0, 0.0, -ang_h * 0.5, ang_h * 0.5, layer="S-PLATE")
+        else:
+            _iso_solid_box(x_web - 62.0, x_web, -14.0, 0.0, -ang_h * 0.5, ang_h * 0.5, layer="S-PLATE")
+            _iso_solid_box(x_web - 14.0, x_web, -72.0, 0.0, -ang_h * 0.5, ang_h * 0.5, layer="S-PLATE")
+        space.add_line(iso_pt(sgn * 70.0, 0.0, -ang_h * 0.5, iox, ioy), iso_pt(sgn * 70.0, 0.0, ang_h * 0.5, iox, ioy), dxfattribs={"layer": "S-WELD-DIM"})
+
+    L_iso = 390.0
+    bf_i, d_i, tf_i = 96.0, 170.0, 14.0
+
+    def _p_inc(x_val: float, u_val: float, v_val: float) -> Tuple[float, float]:
+        y_w = -u_val * c_th - v_val * s_th
+        z_w = -u_val * s_th + v_val * c_th
+        return iso_pt(x_val, y_w, z_w, iox, ioy)
+
+    tf_top = [_p_inc(-bf_i * 0.5, 16.0, d_i * 0.5), _p_inc(bf_i * 0.5, 16.0, d_i * 0.5), _p_inc(bf_i * 0.5, L_iso, d_i * 0.5), _p_inc(-bf_i * 0.5, L_iso, d_i * 0.5)]
+    tf_side = [_p_inc(-bf_i * 0.5, 16.0, d_i * 0.5), _p_inc(-bf_i * 0.5, L_iso, d_i * 0.5), _p_inc(-bf_i * 0.5, L_iso, d_i * 0.5 - tf_i), _p_inc(-bf_i * 0.5, 16.0, d_i * 0.5 - tf_i)]
+    web_face = [_p_inc(-8.0, 16.0, d_i * 0.5 - tf_i), _p_inc(-8.0, L_iso, d_i * 0.5 - tf_i), _p_inc(-8.0, L_iso, -d_i * 0.5 + tf_i), _p_inc(-8.0, 16.0, -d_i * 0.5 + tf_i)]
+    bf_top_l = [_p_inc(-bf_i * 0.5, 16.0, -d_i * 0.5 + tf_i), _p_inc(-8.0, 16.0, -d_i * 0.5 + tf_i), _p_inc(-8.0, L_iso, -d_i * 0.5 + tf_i), _p_inc(-bf_i * 0.5, L_iso, -d_i * 0.5 + tf_i)]
+    bf_side = [_p_inc(-bf_i * 0.5, 16.0, -d_i * 0.5 + tf_i), _p_inc(-bf_i * 0.5, L_iso, -d_i * 0.5 + tf_i), _p_inc(-bf_i * 0.5, L_iso, -d_i * 0.5), _p_inc(-bf_i * 0.5, 16.0, -d_i * 0.5)]
+    end_i = [
+        _p_inc(-bf_i * 0.5, L_iso,  d_i * 0.5), _p_inc(bf_i * 0.5, L_iso,  d_i * 0.5),
+        _p_inc( bf_i * 0.5, L_iso,  d_i * 0.5 - tf_i), _p_inc( 8.0, L_iso,  d_i * 0.5 - tf_i),
+        _p_inc( 8.0, L_iso, -d_i * 0.5 + tf_i), _p_inc( bf_i * 0.5, L_iso, -d_i * 0.5 + tf_i),
+        _p_inc( bf_i * 0.5, L_iso, -d_i * 0.5), _p_inc(-bf_i * 0.5, L_iso, -d_i * 0.5),
+        _p_inc(-bf_i * 0.5, L_iso, -d_i * 0.5 + tf_i), _p_inc(-8.0, L_iso, -d_i * 0.5 + tf_i),
+        _p_inc(-8.0, L_iso,  d_i * 0.5 - tf_i), _p_inc(-bf_i * 0.5, L_iso,  d_i * 0.5 - tf_i),
+    ]
+    for poly in (tf_top, tf_side, web_face, bf_top_l, bf_side, end_i):
+        space.add_lwpolyline(poly, close=True, dxfattribs={"layer": "S-STEEL-MAIN"})
+
+    add_text(space, "3D ISO DETAIL 2 (FRONT VIEW)", x0 + w * 0.77, y0 + h - 70.0, 28.0, layer="S-TEXT-SUB", style="STYLE_TITLE", center=True)
 
     add_detail_title(
         space,
@@ -907,20 +1007,32 @@ def _draw_detail_zkink_and_tie(
     space.add_lwpolyline([T0i, T1i, T2i], dxfattribs={"layer": "S-STEEL-MAIN"})
     space.add_lwpolyline([B0i, B1i, B2i], dxfattribs={"layer": "S-STEEL-MAIN"})
 
-    # ورق تقویتی دوطرفه جان (کاملاً محصور بین دو بال) + هاشور
-    arm = 240.0
-    kp_pts = [
-        (T1i[0] - arm, T1i[1]), T1i, (T1i[0] + arm * c_th, T1i[1] + arm * s_th),
-        (B1i[0] + arm * c_th, B1i[1] + arm * s_th), B1i, (B1i[0] - arm, B1i[1]),
-    ]
+    # ورق تقویتی دوطرفه کارگاهی با برش کاملاً گونیا (لبه چپ عمودی ۹۰° و لبه راست عمود بر رمپ ۹۰°!)
+    arm_l = 230.0
+    arm_r = 250.0
+    hw_in = d - 2.0 * tf
+    p_lt = (ox - arm_l, oy - tf)
+    p_lb = (ox - arm_l, oy - d + tf)
+    p_rt = (T1i[0] + arm_r * c_th, T1i[1] + arm_r * s_th)
+    p_rb = (p_rt[0] + hw_in * s_th, p_rt[1] - hw_in * c_th)
+    kp_pts = [p_lt, T1i, p_rt, p_rb, B1i, p_lb]
     space.add_lwpolyline(kp_pts, close=True, dxfattribs={"layer": "S-PLATE"})
-    _poly_hatch(space, kp_pts, pattern="ANSI31", scale=18.0, angle=45.0, layer="S-HATCH-STEEL", color=1)
+    _poly_hatch(space, kp_pts, pattern="ANSI31", scale=18.0, angle=0.0, layer="S-HATCH-STEEL", color=1)
 
-    # خط جوش فارسی‌بُر CJP + علائم استاندارد Bevel CJP و Fillet Weld
+    # سخت‌کننده قطری تمام‌ارتفاع روی خط فارسی‌بُر (مقاوم مستقیم در برابر نیروی گریز F_kick!)
+    w_diag = 16.0
+    ang_m = math.atan2(B1i[1] - T1i[1], B1i[0] - T1i[0])
+    nx_m, ny_m = -math.sin(ang_m) * w_diag * 0.5, math.cos(ang_m) * w_diag * 0.5
+    diag_stiff = [
+        (T1i[0] - nx_m, T1i[1] - ny_m), (T1i[0] + nx_m, T1i[1] + ny_m),
+        (B1i[0] + nx_m, B1i[1] + ny_m), (B1i[0] - nx_m, B1i[1] - ny_m),
+    ]
+    space.add_lwpolyline(diag_stiff, close=True, dxfattribs={"layer": "S-STEEL-COL"})
+
     space.add_line(T1, B1, dxfattribs={"layer": "S-WELD-DIM"})
     add_bevel_weld_symbol(space, T1, dir_x=-1.0, dir_y=1.0, scale=1.05)
     add_bevel_weld_symbol(space, B1, dir_x=1.0, dir_y=-1.0, scale=1.05)
-    add_fillet_weld_symbol(space, (T1i[0] - arm * 0.5, T1i[1]), dir_x=-1.0, dir_y=1.0, aw_mm=kp.weld_aw_mm, scale=0.90)
+    add_fillet_weld_symbol(space, (ox - arm_l * 0.5, oy - tf), dir_x=-1.0, dir_y=1.0, aw_mm=kp.weld_aw_mm, scale=0.90)
 
     add_leader_callout(space, (T1[0], T1[1]), (ox - 240.0, oy + 295.0), -250.0, f"CJP MITER WELD (theta/2={a.slope_angle_deg/2:.1f} DEG)", text_h=22.0)
     add_leader_callout(space, (ox + 15.0, oy - d * 0.50), (ox + 340.0, oy - d - 165.0), 310.0, f"2xKINK PL {kp.plate_height_mm:.0f}x{kp.plate_length_mm:.0f}x{kp.plate_thickness_mm:.0f} (F_kick={kp.f_kick_kN:.1f}kN)", text_h=21.0)
@@ -1218,14 +1330,33 @@ def _draw_multistory_elevation_sheets(
     pkg: StaircaseDesignPackage,
     sheet_code_prefix: str = "S-08C",
 ) -> int:
-    """برش ارتفاعی کامل تمام طبقات ETABS (SECTION S2 — Part 1, Part 2, Part 3...) از T.O.F. فونداسیون تا ROOF."""
+    """
+    برش ارتفاعی کامل تمام طبقات ETABS (SECTION S2 — Part 1, Part 2, ...) در مقیاس ۱۰۰٪ واقعی و ایزوتروپیک 1:50:
+      - روی شیت A1 با scale=10.0، مقیاس دقیق 1:50 برابر 200 units به ازای هر متر در هر دو جهت X و Y است!
+      - هر ستون (Part) بر اساس ارتفاع واقعی تجمعی (حداکثر 20.5m واقعی = 4100 units) صفحه‌بندی می‌شود.
+    """
     a = pkg.architecture
     levels = list(a.story_levels or [])
     if not levels:
         return 0
 
-    max_per_part = 11
-    parts: List[List[Any]] = [levels[i:i + max_per_part] for i in range(0, len(levels), max_per_part)]
+    SC_TRUE_1_50 = 200.0
+    MAX_H_PER_PART_M = 20.5
+    parts: List[List[Any]] = []
+    cur_part: List[Any] = []
+    for lv in levels:
+        span_if = lv.z_top_m - (cur_part[0].z_bottom_m if cur_part else lv.z_bottom_m)
+        if cur_part and span_if > MAX_H_PER_PART_M:
+            parts.append(cur_part)
+            cur_part = [lv]
+        else:
+            cur_part.append(lv)
+    if cur_part:
+        parts.append(cur_part)
+
+    L_clear_m = max(2.2, a.used_length_m or a.box_length_clear_m)
+    lf_m = a.landing_floor_len_m
+    rm_m = a.ramp_horiz_len_m
     n_sheets = 0
 
     for sh_idx in range(0, len(parts), 3):
@@ -1234,99 +1365,109 @@ def _draw_multistory_elevation_sheets(
         sb = mgr.add_sheet(
             sheet_title=f"FULL-HEIGHT STAIRCASE ELEVATION — SECTION S2 (PARTS {sh_idx+1}..{sh_idx+len(sh_parts)})",
             sheet_code=code,
-            scale_label="1:50",
+            scale_label="1:50 (TRUE)",
         )
         msp = mgr.msp
         dx0 = sb["sheet_x0"]
         col_w, col_gap = 2480.0, 120.0
-        y_bot_zone, y_top_zone = 980.0, 5560.0
+        y_bot_zone = 1040.0
 
         for p_loc, part_levels in enumerate(sh_parts):
             part_num = sh_idx + p_loc + 1
             px0 = dx0 + 440.0 + p_loc * (col_w + col_gap)
             if p_loc > 0:
-                msp.add_line((px0 - col_gap * 0.5, 320.0), (px0 - col_gap * 0.5, 5660.0), dxfattribs={"layer": "S-GRID"})
+                msp.add_line((px0 - col_gap * 0.5, 820.0), (px0 - col_gap * 0.5, 5660.0), dxfattribs={"layer": "S-GRID"})
 
             z_start = part_levels[0].z_bottom_m
             z_end = part_levels[-1].z_top_m
-            tot_h_m = max(3.0, z_end - z_start)
+            tot_h_m = max(2.5, z_end - z_start)
             y_draw0 = y_bot_zone + (220.0 if part_num == 1 else 60.0)
-            sc_v = min(145.0, (y_top_zone - y_draw0 - 120.0) / tot_h_m)
+            sc = SC_TRUE_1_50
 
-            x_sh0, sh_w, cw_s = px0 + 1080.0, 1120.0, 72.0
+            sh_w = min(1160.0, L_clear_m * sc)
+            sc_x = sh_w / L_clear_m
+            x_sh0 = px0 + 1060.0
             x_sh1 = x_sh0 + sh_w
-            lf_f = max(0.18, min(0.26, a.landing_floor_len_m / max(2.0, a.used_length_m or a.box_length_clear_m)))
-            lm_f = max(0.18, min(0.26, a.landing_mid_len_m / max(2.0, a.used_length_m or a.box_length_clear_m)))
-            x_k1, x_k2 = x_sh0 + sh_w * lf_f, x_sh1 - sh_w * lm_f
+            cw_s = 68.0
+            x_k1 = x_sh0 + lf_m * sc_x
+            x_k2 = x_sh0 + (lf_m + rm_m) * sc_x
 
-            y_top_col = y_draw0 + tot_h_m * sc_v + 90.0
+            y_top_col = y_draw0 + tot_h_m * sc + 100.0
             y_bot_col = y_draw0 - (24.0 if part_num == 1 else 60.0)
-            _rect(msp, x_sh0 - cw_s, y_bot_col, cw_s, y_top_col - y_bot_col, layer="S-STEEL-COL")
-            _rect(msp, x_sh1, y_bot_col, cw_s, y_top_col - y_bot_col, layer="S-STEEL-COL")
+            for c_x0 in (x_sh0 - cw_s, x_sh1):
+                _rect(msp, c_x0, y_bot_col, cw_s, y_top_col - y_bot_col, layer="S-STEEL-COL")
+                msp.add_line((c_x0 + cw_s * 0.5, y_bot_col), (c_x0 + cw_s * 0.5, y_top_col), dxfattribs={"layer": "S-GRID"})
 
             if part_num == 1:
-                _rect(msp, x_sh0 - 190.0, y_draw0 - 210.0, sh_w + 380.0, 210.0, layer="S-STEEL-MAIN")
-                add_rect_hatch(msp, x_sh0 - 190.0, y_draw0 - 210.0, sh_w + 380.0, 210.0, pattern="ANSI31", scale=24.0, layer="S-HATCH-CONC", color=8)
-                add_level_marker(msp, px0 + 910.0, y_draw0, z_start, tag="T.O.F.", scale=0.45)
-                _draw_callout_bubble(msp, x_sh0 + sh_w * 0.65, y_draw0 + 68.0, 46.0, "D-FT", (x_k1, y_draw0))
+                _rect(msp, x_sh0 - 170.0, y_draw0 - 195.0, sh_w + 340.0, 195.0, layer="S-STEEL-MAIN")
+                add_rect_hatch(msp, x_sh0 - 170.0, y_draw0 - 195.0, sh_w + 340.0, 195.0, pattern="ANSI31", scale=22.0, layer="S-HATCH-CONC", color=8)
+                add_level_marker(msp, px0 + 895.0, y_draw0, z_start, tag="T.O.F.", scale=0.45)
+                _draw_callout_bubble(msp, x_sh0 + sh_w * 0.62, y_draw0 + 75.0, 44.0, "D-FT", (x_k1, y_draw0))
 
             for lv in part_levels:
-                y0 = y_draw0 + (lv.z_bottom_m - z_start) * sc_v
-                ym = y_draw0 + (lv.z_mid_landing_m - z_start) * sc_v
-                y1 = y_draw0 + (lv.z_top_m - z_start) * sc_v
+                y0 = y_draw0 + (lv.z_bottom_m - z_start) * sc
+                ym = y_draw0 + (lv.z_mid_landing_m - z_start) * sc
+                y1 = y_draw0 + (lv.z_top_m - z_start) * sc
                 prof_lbl = lv.stringer_profile or pkg.stringer.profile_name
                 det_lbl = lv.detail_code or ("D-P6" if pkg.config.seismic_isolation_p6 else "D-1")
-                str_th = max(24.0, min(42.0, sc_v * 0.22))
+                slab_t_s = 26.0
+                str_th = 36.0
 
                 for y_ref, z_val, st_txt in ((ym, lv.z_mid_landing_m, "MID LAND"), (y1, lv.z_top_m, lv.story_name)):
-                    msp.add_line((px0 + 30.0, y_ref), (x_sh1 + cw_s + 50.0, y_ref), dxfattribs={"layer": "S-GRID"})
-                    add_text(msp, st_txt[:11], px0 + 18.0, y_ref + 22.0, 22.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
-                    add_text(msp, f"{z_val + lv.finish_thick_m:+.2f} AFL", px0 + 365.0, y_ref + 22.0, 20.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
-                    add_text(msp, f"{z_val:+.2f} TOS", px0 + 665.0, y_ref + 22.0, 20.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
+                    msp.add_line((px0 + 25.0, y_ref), (x_sh1 + cw_s + 50.0, y_ref), dxfattribs={"layer": "S-GRID"})
+                    add_text(msp, st_txt[:11], px0 + 18.0, y_ref + 24.0, 22.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
+                    add_text(msp, f"{z_val + lv.finish_thick_m:+.2f} AFL", px0 + 355.0, y_ref + 24.0, 20.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                    add_text(msp, f"{z_val:+.2f} TOS", px0 + 655.0, y_ref + 24.0, 20.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
 
                 x_dim = x_sh0 - cw_s - 48.0
                 msp.add_line((x_dim, y0), (x_dim, y1), dxfattribs={"layer": "S-WELD-DIM"})
                 for yd in (y0, ym, y1):
                     msp.add_line((x_dim - 18.0, yd), (x_dim + 18.0, yd), dxfattribs={"layer": "S-WELD-DIM"})
-                add_text(msp, f"{int(round(lv.height_m*100))}", x_dim - 24.0, 0.5 * (y0 + y1), 19.0, layer="S-TEXT-NOTE", rotation=90.0, center=True)
+                add_text(msp, f"{int(round(lv.height_m*100))}", x_dim - 24.0, 0.5 * (y0 + y1), 20.0, layer="S-TEXT-NOTE", rotation=90.0, center=True)
 
-                # بازوی رفت (سبز + دندانه‌های پله) و بازوی برگشت (زرد + دندانه‌های پله)
-                msp.add_lwpolyline([(x_sh0, y0), (x_k1, y0), (x_k2, ym), (x_sh1, ym)], dxfattribs={"layer": "S-STEEL-MAIN"})
-                msp.add_lwpolyline([(x_sh0, y0 - str_th), (x_k1 + 12.0, y0 - str_th), (x_k2 + 12.0, ym - str_th), (x_sh1, ym - str_th)], dxfattribs={"layer": "S-STEEL-MAIN"})
-                n_s1 = max(4, min(10, (lv.risers_flight1 or 8) - 1))
-                saw1 = [(x_k1, y0)]
+                _rect(msp, x_sh0, y1 - slab_t_s - str_th, 26.0, str_th, layer="S-STEEL-COL")
+                _rect(msp, x_sh1 - 26.0, ym - slab_t_s - str_th, 26.0, str_th, layer="S-PLATE")
+
+                msp.add_lwpolyline([(x_sh0, y0 - slab_t_s), (x_k1, y0 - slab_t_s), (x_k2, ym - slab_t_s), (x_sh1, ym - slab_t_s)], dxfattribs={"layer": "S-STEEL-MAIN"})
+                msp.add_lwpolyline([(x_sh0, y0 - slab_t_s - str_th), (x_k1 + 12.0, y0 - slab_t_s - str_th), (x_k2 + 12.0, ym - slab_t_s - str_th), (x_sh1, ym - slab_t_s - str_th)], dxfattribs={"layer": "S-STEEL-MAIN"})
+                n_s1 = max(5, min(12, (lv.risers_flight1 or 9) - 1))
+                saw1 = [(x_sh0, y0), (x_k1, y0)]
                 for k_i in range(n_s1):
                     xs0 = x_k1 + (x_k2 - x_k1) * (k_i / n_s1)
                     xs1 = x_k1 + (x_k2 - x_k1) * ((k_i + 1) / n_s1)
                     ys1 = y0 + (ym - y0) * ((k_i + 1) / n_s1)
                     saw1.extend([(xs0, ys1), (xs1, ys1)])
+                saw1.append((x_sh1, ym))
                 msp.add_lwpolyline(saw1, dxfattribs={"layer": "S-STEEL-SEC"})
 
-                msp.add_lwpolyline([(x_sh1, ym), (x_k2, ym), (x_k1, y1), (x_sh0, y1)], dxfattribs={"layer": "S-PLATE"})
-                msp.add_lwpolyline([(x_sh1, ym - str_th), (x_k2 - 12.0, ym - str_th), (x_k1 - 12.0, y1 - str_th), (x_sh0, y1 - str_th)], dxfattribs={"layer": "S-PLATE"})
-                n_s2 = max(4, min(10, (lv.risers_flight2 or 8) - 1))
-                saw2 = [(x_k2, ym)]
+                msp.add_lwpolyline([(x_sh1, ym - slab_t_s), (x_k2, ym - slab_t_s), (x_k1, y1 - slab_t_s), (x_sh0, y1 - slab_t_s)], dxfattribs={"layer": "S-PLATE"})
+                msp.add_lwpolyline([(x_sh1, ym - slab_t_s - str_th), (x_k2 - 12.0, ym - slab_t_s - str_th), (x_k1 - 12.0, y1 - slab_t_s - str_th), (x_sh0, y1 - slab_t_s - str_th)], dxfattribs={"layer": "S-PLATE"})
+                n_s2 = max(5, min(12, (lv.risers_flight2 or 9) - 1))
+                saw2 = [(x_sh1, ym), (x_k2, ym)]
                 for k_i in range(n_s2):
                     xs0 = x_k2 + (x_k1 - x_k2) * (k_i / n_s2)
                     xs1 = x_k2 + (x_k1 - x_k2) * ((k_i + 1) / n_s2)
                     ys1 = ym + (y1 - ym) * ((k_i + 1) / n_s2)
                     saw2.extend([(xs0, ys1), (xs1, ys1)])
+                saw2.append((x_sh0, y1))
                 msp.add_lwpolyline(saw2, dxfattribs={"layer": "S-HIDDEN"})
 
                 ang1 = math.degrees(math.atan2(ym - y0, x_k2 - x_k1))
-                add_text(msp, f"{prof_lbl} [{lv.type_id}]", 0.5 * (x_k1 + x_k2), 0.5 * (y0 + ym) - str_th - 18.0, 17.5, layer="S-TEXT-TITLE", rotation=ang1, center=True)
-                msp.add_circle((x_sh1, ym - str_th * 0.5), radius=42.0, dxfattribs={"layer": "S-HIDDEN"})
-                add_text(msp, det_lbl, x_sh1 + cw_s + 22.0, ym + 18.0, 17.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{prof_lbl} [{lv.type_id}]", 0.5 * (x_k1 + x_k2), 0.5 * (y0 + ym) - slab_t_s - str_th - 22.0, 18.0, layer="S-TEXT-TITLE", rotation=ang1, center=True)
+                msp.add_circle((x_sh1, ym - slab_t_s - str_th * 0.5), radius=42.0, dxfattribs={"layer": "S-HIDDEN"})
+                add_text(msp, det_lbl, x_sh1 + cw_s + 22.0, ym + 18.0, 18.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
 
             add_detail_title(
                 msp,
                 f"SECTION S2 — PART {part_num} ({part_levels[0].story_name} TO {part_levels[-1].story_name})",
-                f"SC. 1:50 | ELEV: {z_start:+.2f}m TO {z_end:+.2f}m ({len(part_levels)} STORIES)",
+                f"SC. 1:50 (TRUE) | ELEV: {z_start:+.2f}m TO {z_end:+.2f}m ({len(part_levels)} STORIES)",
                 px0 + col_w * 0.52, 865.0, width=col_w * 0.88, title_h=30.0,
             )
 
         n_sheets += 1
     return n_sheets
+
+
 def build_staircase_dxf_sheets(
     mgr: A1SheetManager,
     pkg: StaircaseDesignPackage,
@@ -1478,6 +1619,10 @@ def export_staircase_dxf(
     doc = create_standard_dxf_doc(units_mm=True)
     mgr = A1SheetManager(doc, scale=10.0, project_name=project_name, consultant_name=consultant_name)
     n_sheets = build_staircase_dxf_sheets(mgr, pkg, sheet_code_prefix="S-08", snap=snap)
+    try:
+        setattr(pkg, "_last_dxf_sheets", n_sheets)
+    except Exception:
+        pass
     doc.saveas(out_path)
     log.info(f"✔ نقشه اجرایی AutoCAD راهپله ({n_sheets} شیت A1: S-08A/B/C) ذخیره شد: {out_path}")
     return out_path

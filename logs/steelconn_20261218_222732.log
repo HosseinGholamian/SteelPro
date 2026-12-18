@@ -1,0 +1,7 @@
+2026-12-18 22:27:32 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_222732.log
+2026-12-18 22:27:32 | INFO    | SteelConnPro.WebAPI:131 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
+2026-12-18 22:28:01 | INFO    | SteelConnPro.WebAPI:438 | Snapshot آفلاین بارگذاری شد: model_snapshot.json
+2026-12-18 22:28:03 | INFO    | SteelConnPro.WebAPI:643 | تأیید مقاطع ثبت شد -> تأییدشده: 1 مقطع | ویرایش هندسی: 0 مقطع
+2026-12-18 22:28:25 | INFO    | SteelConnPro.WebAPI:1389 | باکس راهپله استخراج شد: خالص 6.105×2.6m (34 طبقه)
+2026-12-18 22:28:27 | INFO    | SteelConnPro.WebAPI:1418 | طراحی و تیپ‌بندی راهپله برای 34 طبقه (8 تیپ) کامل شد -> شمشیری مرجع: IPE220 (DCR=0.894) | تیر پاگرد: IPE200 | وضعیت: OK
+2026-12-18 22:28:51 | INFO    | SteelConnPro.StairDXF:1482 | ✔ نقشه اجرایی AutoCAD راهپله (4 شیت A1: S-08A/B/C) ذخیره شد: D:\uni\fooladProject\autocadtest\Untitled_Steel_Project_Staircase_S08.dxf
