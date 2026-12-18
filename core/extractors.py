@@ -182,7 +182,7 @@ def _parse_section_from_name(section_name: str, sec: SectionGeometry) -> bool:
     name = section_name.strip()
     up = name.upper()
 
-    # ۱) الگوی صلیبی: CRS_b200*15_h300*10 یا CRS_300x200x15x10
+    # ۱) الگوی صلیبی: CRS_b250*25_h400*10 یا CRS_450x250x20x15
     m_crs = re.match(r"CRS[_-]?B(\d+(?:\.\d+)?)[*X](\d+(?:\.\d+)?)[_-]H(\d+(?:\.\d+)?)[*X](\d+(?:\.\d+)?)", up)
     if m_crs:
         sec.shape_family = "CRS"
@@ -190,6 +190,17 @@ def _parse_section_from_name(section_name: str, sec: SectionGeometry) -> bool:
         sec.tf = float(m_crs.group(2)) / 1000.0
         sec.d = float(m_crs.group(3)) / 1000.0
         sec.tw = float(m_crs.group(4)) / 1000.0
+        sec.bf_bot, sec.tf_bot = sec.bf, sec.tf
+        sec.source = "NAME_PARSER"
+        return True
+
+    m_crs4 = re.match(r"CRS[_-]?(\d+(?:\.\d+)?)[*X](\d+(?:\.\d+)?)[*X](\d+(?:\.\d+)?)[*X](\d+(?:\.\d+)?)", up)
+    if m_crs4:
+        sec.shape_family = "CRS"
+        sec.d = float(m_crs4.group(1)) / 1000.0
+        sec.bf = float(m_crs4.group(2)) / 1000.0
+        sec.tf = float(m_crs4.group(3)) / 1000.0
+        sec.tw = float(m_crs4.group(4)) / 1000.0
         sec.bf_bot, sec.tf_bot = sec.bf, sec.tf
         sec.source = "NAME_PARSER"
         return True
@@ -308,17 +319,32 @@ class ModelExtractor:
                         pass
             return 0.0
 
-        # حالت الف: مقطع صلیبی یا دوبل I ساخته‌شده از دو مقطع I
+        # حالت الف: مقطع صلیبی (متقارن یا نامتقارن) یا دوبل I ساخته‌شده از دو مقطع I
         if i_shapes:
-            s0 = i_shapes[0]
+            angles = [abs(_flt(s, "Rotation", "Angle")) % 180.0 for s in i_shapes]
+            perp_idx = next((idx for idx, a in enumerate(angles) if abs(a - 90.0) < 10.0), None)
+            main_idx = next((idx for idx, a in enumerate(angles) if abs(a - 90.0) >= 10.0), 0)
+            s0 = i_shapes[main_idx]
             sec.d = _flt(s0, "Height", "t3", "Depth")
             sec.bf = _flt(s0, "Width", "t2", "FlangeWidth")
             sec.tf = _flt(s0, "FlangeThick", "tf")
             sec.tw = _flt(s0, "WebThick", "tw")
             sec.bf_bot, sec.tf_bot = sec.bf, sec.tf
-            angles = [abs(_flt(s, "Rotation", "Angle")) % 180.0 for s in i_shapes]
-            if len(i_shapes) >= 2 and any(abs(a - 90.0) < 10.0 for a in angles):
-                sec.shape_family = "CRS"
+            if len(i_shapes) >= 2 and perp_idx is not None and perp_idx != main_idx:
+                s1 = i_shapes[perp_idx]
+                d2 = _flt(s1, "Height", "t3", "Depth")
+                bf2 = _flt(s1, "Width", "t2", "FlangeWidth")
+                tf2 = _flt(s1, "FlangeThick", "tf")
+                tw2 = _flt(s1, "WebThick", "tw")
+                is_asym = (d2 > 0 and bf2 > 0) and (
+                    abs(d2 - sec.d) > 0.001 or abs(bf2 - sec.bf) > 0.001
+                    or abs(tf2 - sec.tf) > 0.0005 or abs(tw2 - sec.tw) > 0.0005
+                )
+                if is_asym:
+                    sec.d2, sec.bf2, sec.tf2, sec.tw2 = d2, bf2, tf2, tw2
+                    sec.shape_family = "CRS_ASYM"
+                else:
+                    sec.shape_family = "CRS"
             elif len(i_shapes) >= 2:
                 sec.shape_family = "DOUBLE_I"
             else:
@@ -449,7 +475,21 @@ class ModelExtractor:
         except Exception as exc:
             self.log.debug(f"خواندن ابعاد مستقیم OAPI برای '{section_name}' ناموفق: {exc}")
 
-        # ۴) پشتیبان لایه دوم: GetAllFrameProperties_2 (پوشش‌دهنده مقاطع ترکیبی/CoverPlate)
+        # ۴) برای مقاطع Section Designer / General ابتدا جداول زیرشکل‌ها خوانده شود تا Bounding Box جای bf را نگیرد
+        if prop_type in (12, 13) or not sec.is_valid_geometry:
+            self._resolve_sd_section(section_name, sec)
+
+        # ۵) پشتیبان لایه سوم: پارسر هوشمند نام مقطع اگر ابعاد بال/جان هنوز ناقص باشد یا CRS با bf==d باشد
+        needs_name_parse = (
+            not sec.is_valid_geometry
+            or sec.tf <= 1e-4
+            or sec.tw <= 1e-4
+            or (section_name.upper().startswith("CRS") and sec.bf >= sec.d * 0.92)
+        )
+        if needs_name_parse:
+            _parse_section_from_name(section_name, sec)
+
+        # ۶) پشتیبان نهایی: GetAllFrameProperties_2 (فقط اگر لایه‌های قبلی موفق نبودند)
         if not sec.is_valid_geometry:
             bulk = self.client.get_bulk_frame_properties().get(section_name)
             if bulk and bulk["d"] > 0 and bulk["bf"] > 0:
@@ -460,16 +500,6 @@ class ModelExtractor:
                 sec.bf_bot = bulk["bf_bot"]
                 sec.tf_bot = bulk["tf_bot"]
                 sec.source = "OAPI_BULK"
-
-        # ۵) پشتیبان لایه سوم: جداول Section Designer در ETABS
-        if not sec.is_valid_geometry or prop_type == 13:
-            if not sec.is_valid_geometry:
-                self._resolve_sd_section(section_name, sec)
-
-        # ۶) پشتیبان لایه چهارم: پارسر هوشمند نام مقطع (CRS, BOX, PG, 2IPE...)
-        if not sec.is_valid_geometry:
-            _parse_section_from_name(section_name, sec)
-
         # تشخیص دقیق‌تر خانواده مقطع اگر نامش با BOX/CRS باشد ولی نوعش General/SD باشد
         if sec.shape_family in ("UNKNOWN", "GENERAL", "SECTION_DESIGNER", "SD_OTHER"):
             up = section_name.upper()

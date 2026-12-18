@@ -21,6 +21,8 @@ const App = (() => {
     planData: null,
     planBaseVB: null,
     planCurVB: null,
+    sdSections: [],
+    sdActiveName: null,
   };
 
   function setBusy(busy, text = 'آماده به کار') {
@@ -281,6 +283,7 @@ const App = (() => {
     if (!d) return;
     updateSnapshotUI(d.snapshot_summary);
     applyLoadsPayload(d.loads_payload);
+    applySectionsReviewPayload(d.sections_review, true);
     toast('مدل با موفقیت از ETABS استخراج شد.');
   }
 
@@ -290,7 +293,189 @@ const App = (() => {
     $('etabsStatusTxt').textContent = `حالت آفلاین | ${d.snapshot_summary.filename} (ETABS ${d.snapshot_summary.etabs_version})`;
     updateSnapshotUI(d.snapshot_summary);
     applyLoadsPayload(d.loads_payload);
+    applySectionsReviewPayload(d.sections_review, true);
     toast('Snapshot آفلاین بارگذاری شد.');
+  }
+
+
+  // ==================== پنجره بررسی و تأیید مقاطع Section Designer ====================
+  function applySectionsReviewPayload(sr, autoOpen = false) {
+    if (!sr) return;
+    state.sdSections = (sr.sections || []).map((s) => ({ ...s }));
+    const unv = Number(sr.unverified_sd_count || 0);
+    const totSd = Number(sr.sd_count || 0);
+    const cntEl = $('sdBtnCount');
+    if (cntEl) {
+      cntEl.textContent = unv > 0 ? `${unv} نیازمند تأیید` : `${totSd} SD`;
+      cntEl.className = unv > 0 ? 'pill bad' : 'pill ok';
+    }
+    if (autoOpen && unv > 0) {
+      openSectionReview(true);
+      toast(`${unv} مقطع Section Designer / نیازمند بررسی شناسایی شد — لطفاً نوع و ابعاد را تأیید کنید.`, 'ok');
+    }
+  }
+
+  async function openSectionReview(onlyNeedsDefault = true) {
+    if (!state.sdSections || !state.sdSections.length) {
+      const d = await callApi('get_sections_for_review', [], 'بارگذاری لیست مقاطع مدل...');
+      if (!d) return;
+      applySectionsReviewPayload(d, false);
+    }
+    if ($('sdOnlyNeeds')) $('sdOnlyNeeds').checked = Boolean(onlyNeedsDefault && state.sdSections.some((s) => s.needs_review));
+    $('sdReviewModal').classList.add('open');
+    renderSdReviewTable();
+    const first = _getFilteredSdSections()[0] || state.sdSections[0];
+    if (first) requestAnimationFrame(() => selectSdSection(first.name));
+  }
+
+  function closeSectionReview() {
+    $('sdReviewModal').classList.remove('open');
+  }
+
+  function _getFilteredSdSections() {
+    const q = ($('sdSearch') ? $('sdSearch').value : '').toLowerCase();
+    const onlyNeeds = $('sdOnlyNeeds') ? $('sdOnlyNeeds').checked : false;
+    return (state.sdSections || []).filter((s) =>
+      (!onlyNeeds || s.needs_review || (!s.verified && s.is_sd)) &&
+      (!q || s.name.toLowerCase().includes(q) || s.shape_family.toLowerCase().includes(q))
+    );
+  }
+
+  function renderSdReviewTable() {
+    const list = _getFilteredSdSections();
+    const unv = (state.sdSections || []).filter((s) => s.needs_review && !s.verified).length;
+    if ($('sdModalBadge')) {
+      $('sdModalBadge').textContent = unv > 0 ? `${unv} مقطع در انتظار تأیید` : 'همه مقاطع SD تأیید شدند';
+      $('sdModalBadge').className = unv > 0 ? 'pill warn' : 'pill ok';
+    }
+    const body = $('tblSdReviewBody');
+    if (!body) return;
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted)">مقطع نیازمند بررسی یافت نشد (تیک فیلتر را بردارید تا همه مقاطع را ببینید).</td></tr>';
+      return;
+    }
+    body.innerHTML = list.map((s) => {
+      const st = s.verified
+        ? '<span class="pill ok">تأییدشده</span>'
+        : (s.is_incomplete ? '<span class="pill bad">ناقص</span>' : (s.needs_review ? '<span class="pill warn">بررسی SD</span>' : '<span class="pill info">عادی</span>'));
+      const selCls = (state.sdActiveName === s.name) ? 'selected' : '';
+      return `<tr class="${selCls}" onclick="App.selectSdSection('${s.name.replace(/'/g, "\'")}')">
+        <td class="ltr" style="font-weight:700;">${s.name}</td>
+        <td class="ltr">${s.shape_family}</td>
+        <td class="num">${s.d_mm}×${s.bf_mm} (${s.tf_mm}/${s.tw_mm})</td>
+        <td class="num">${s.total_used}</td>
+        <td>${st}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function _renderSdPreview(sec) {
+    const isAsym = sec.shape_family === 'CRS_ASYM';
+    const spec = {
+      name: sec.name,
+      shape: sec.shape_family === 'CRS' ? 'CRS_GENERAL' : sec.shape_family,
+      d_mm: sec.d_mm, bf_mm: sec.bf_mm, tf_mm: sec.tf_mm, tw_mm: sec.tw_mm,
+      d2_mm: isAsym ? (sec.d2_mm || sec.d_mm) : sec.d_mm,
+      bf2_mm: isAsym ? (sec.bf2_mm || sec.bf_mm) : sec.bf_mm,
+      tf2_mm: isAsym ? (sec.tf2_mm || sec.tf_mm) : sec.tf_mm,
+      tw2_mm: isAsym ? (sec.tw2_mm || sec.tw_mm) : sec.tw_mm,
+      back_to_back_mm: 20, weight_kg_m: '-',
+    };
+    if (typeof ThreeViewers !== 'undefined') {
+      ThreeViewers.showSection('sdPreviewBox', spec);
+    } else if ($('sdPreviewBox')) {
+      $('sdPreviewBox').innerHTML = SVGDrawers.drawSection(spec);
+    }
+  }
+
+  function selectSdSection(name) {
+    const sec = (state.sdSections || []).find((s) => s.name === name);
+    if (!sec) return;
+    state.sdActiveName = name;
+    $('sdSelTitle').textContent = `${sec.name}  (ETABS Type=${sec.prop_type_code} | ${sec.source})`;
+    $('sdSelUsage').textContent = `تیر: ${sec.beams_cnt} | ستون: ${sec.cols_cnt} | مهاربند: ${sec.braces_cnt}`;
+
+    const famSel = $('sdEditFam');
+    const validOpts = Array.from(famSel.options).map((o) => o.value);
+    famSel.value = validOpts.includes(sec.shape_family) ? sec.shape_family : 'I';
+    $('sdEditD').value = sec.d_mm;
+    $('sdEditBf').value = sec.bf_mm;
+    $('sdEditTf').value = sec.tf_mm;
+    $('sdEditTw').value = sec.tw_mm;
+    const row2 = $('sdEditRow2');
+    if (row2) {
+      const isAsym = famSel.value === 'CRS_ASYM';
+      row2.style.display = isAsym ? 'flex' : 'none';
+      $('sdEditD2').value = sec.d2_mm || sec.d_mm;
+      $('sdEditBf2').value = sec.bf2_mm || sec.bf_mm;
+      $('sdEditTf2').value = sec.tf2_mm || sec.tf_mm;
+      $('sdEditTw2').value = sec.tw2_mm || sec.tw_mm;
+    }
+
+    _renderSdPreview(sec);
+    renderSdReviewTable();
+  }
+
+  function onSdFieldEdit() {
+    const sec = (state.sdSections || []).find((s) => s.name === state.sdActiveName);
+    if (!sec) return;
+    sec.shape_family = $('sdEditFam').value;
+    sec.d_mm = Number($('sdEditD').value) || 0;
+    sec.bf_mm = Number($('sdEditBf').value) || 0;
+    sec.tf_mm = Number($('sdEditTf').value) || 0;
+    sec.tw_mm = Number($('sdEditTw').value) || 0;
+    const row2 = $('sdEditRow2');
+    if (row2) {
+      const isAsym = sec.shape_family === 'CRS_ASYM';
+      if (isAsym && row2.style.display === 'none') {
+        $('sdEditD2').value = sec.d2_mm || sec.d_mm;
+        $('sdEditBf2').value = sec.bf2_mm || sec.bf_mm;
+        $('sdEditTf2').value = sec.tf2_mm || sec.tf_mm;
+        $('sdEditTw2').value = sec.tw2_mm || sec.tw_mm;
+      }
+      row2.style.display = isAsym ? 'flex' : 'none';
+      if (isAsym) {
+        sec.d2_mm = Number($('sdEditD2').value) || 0;
+        sec.bf2_mm = Number($('sdEditBf2').value) || 0;
+        sec.tf2_mm = Number($('sdEditTf2').value) || 0;
+        sec.tw2_mm = Number($('sdEditTw2').value) || 0;
+      }
+    }
+    sec.is_incomplete = !(sec.d_mm > 0 && sec.bf_mm > 0 && (sec.shape_family === 'RECT' || (sec.tf_mm > 0 && sec.tw_mm > 0)) && (sec.shape_family !== 'CRS_ASYM' || (sec.d2_mm > 0 && sec.bf2_mm > 0 && sec.tf2_mm > 0 && sec.tw2_mm > 0)));
+    sec._dirty = true;
+    _renderSdPreview(sec);
+    renderSdReviewTable();
+  }
+
+  function confirmCurrentSdSection() {
+    const sec = (state.sdSections || []).find((s) => s.name === state.sdActiveName);
+    if (!sec) return;
+    sec.verified = true;
+    sec._dirty = true;
+    renderSdReviewTable();
+    const nextUnv = _getFilteredSdSections().find((s) => !s.verified);
+    if (nextUnv) {
+      selectSdSection(nextUnv.name);
+    } else {
+      toast('همه مقاطع این لیست تأیید شدند؛ برای اعمال نهایی «تأیید و ثبت همه در مدل» را بزنید.');
+    }
+  }
+
+  async function saveAllSdSections() {
+    const toSend = (state.sdSections || [])
+      .filter((s) => s._dirty || s.needs_review || s.verified)
+      .map((s) => ({
+        name: s.name, shape_family: s.shape_family,
+        d_mm: s.d_mm, bf_mm: s.bf_mm, tf_mm: s.tf_mm, tw_mm: s.tw_mm,
+        d2_mm: s.d2_mm || 0, bf2_mm: s.bf2_mm || 0, tf2_mm: s.tf2_mm || 0, tw2_mm: s.tw2_mm || 0,
+        verified: true,
+      }));
+    const d = await callApi('update_sections_geometry', [toSend], 'در حال ثبت نوع و ابعاد تأییدشده مقاطع در مدل...');
+    if (!d) return;
+    updateSnapshotUI(d.snapshot_summary);
+    applySectionsReviewPayload(d.sections_review, false);
+    closeSectionReview();
+    toast(`تأیید شد: ${d.verified_count} مقطع ثبت و ${d.changed_count} مقطع ویرایش شدند. (برای ذخیره دائمی «ذخیره Snapshot» را بزنید)`);
   }
 
   async function saveSnapshot() {
@@ -327,7 +512,7 @@ const App = (() => {
     const it = state.catalog[gIdx].items[iIdx];
     if (state.selectedSections.has(it.name)) state.selectedSections.delete(it.name);
     else state.selectedSections.set(it.name, it);
-    $('secPreviewSvg').innerHTML = SVGDrawers.drawSection(it);
+    ThreeViewers.showSection('secPreviewSvg', it);
     renderCatalogGroup();
   }
 
@@ -354,7 +539,7 @@ const App = (() => {
     };
   }
 
-  function previewCustomSection() { $('secPreviewSvg').innerHTML = SVGDrawers.drawSection(readCustomSpec()); }
+  function previewCustomSection() { ThreeViewers.showSection('secPreviewSvg', readCustomSpec()); }
 
   function addCustomSection() {
     const sp = readCustomSpec();
@@ -490,7 +675,7 @@ const App = (() => {
     const r = grp.design;
     $('selTypeTitle').textContent = `${grp.type_id} — ${grp.conn_type} (${grp.ductility}) | ${grp.beam_section}`;
     $('selTypeMeta').textContent = `${grp.member_count} عضو | حاکم: ${grp.governing_beam_tag} | L_min=${grp.min_length_real_m}m`;
-    $('connSvgBox').innerHTML = SVGDrawers.drawConnection(grp);
+    ThreeViewers.showConnection('connSvgBox', grp);
 
     $('tblChecksBody').innerHTML = (r.checks || []).map((c) => `<tr>
       <td>${c.name}</td><td class="ltr">${c.clause}</td>
@@ -545,19 +730,14 @@ const App = (() => {
     const res = SVGDrawers.drawFloorPlan(state.planData, mode);
     state.planBaseVB = { ...res.viewBox };
     state.planCurVB = { ...res.viewBox };
-    const host = $('floorPlanSvg');
-    host.innerHTML = res.html;
-    bindTooltips(host);
-    attachPlanPanZoom(host);
+    ThreeViewers.show2DZoomable('floorPlanSvg', res.html, (el) => bindTooltips(el));
 
     const nTyp = state.planData.beams.filter((b) => b.type_id).length;
     $('planLegendStats').textContent = `طبقه ${state.planData.story} | تیرها: ${state.planData.beams.length} (تیپ‌بندی‌شده: ${nTyp}) | گره‌ها: ${state.planData.joints.length}`;
   }
 
   function resetPlanZoom() {
-    if (!state.planBaseVB) return;
-    state.planCurVB = { ...state.planBaseVB };
-    applyPlanVB();
+    ThreeViewers.resetView('floorPlanSvg');
   }
 
   function applyPlanVB() {
@@ -626,7 +806,7 @@ const App = (() => {
     document.querySelectorAll('#tblScwbBody tr').forEach((tr) => tr.classList.remove('selected'));
     const el = $('tr-scwb-' + jname); if (el) el.classList.add('selected');
     $('scwbDetailTitle').textContent = `گره ${row.joint_name} | طبقه ${row.story} | ستون ${row.bottom_col_section}`;
-    $('scwbSvgBox').innerHTML = SVGDrawers.drawSCWB(row);
+    ThreeViewers.showSCWB('scwbSvgBox', row);
     const dx = row.dir_x || {}, dy = row.dir_y || {};
     $('scwbDetailBox').innerHTML =
       `<div><b>جهت X:</b> Pu بالا/پایین = <span class="ltr">${dx.pu_above_kN || 0} / ${dx.pu_below_kN || 0} kN</span> | ΣM*pc = <b>${dx.sum_mpc_star_kNm || 0}</b> | ΣM*pb = <b>${dx.sum_mpb_star_kNm || 0} kN·m</b> ${dx.note ? `(${dx.note})` : ''}</div>` +
@@ -668,7 +848,7 @@ const App = (() => {
     document.querySelectorAll('#tblPzBody tr').forEach((tr) => tr.classList.remove('selected'));
     const el = $('tr-pz-' + jname); if (el) el.classList.add('selected');
     $('pzDetailTitle').textContent = `چشمه اتصال گره ${row.joint_name} | ${row.bottom_col_section} (${row.story})`;
-    $('pzSvgBox').innerHTML = SVGDrawers.drawPanelZone(row);
+    ThreeViewers.showPanelZone('pzSvgBox', row);
 
     const chks = [];
     if (row.dir_x && row.dir_x.has_beams) for (const c of row.dir_x.checks) chks.push({ dir: 'X', ...c });
@@ -708,7 +888,7 @@ const App = (() => {
     document.querySelectorAll('#tblGussetBody tr').forEach((tr) => tr.classList.remove('selected'));
     const rowEl = $('tr-gus-' + idx); if (rowEl) rowEl.classList.add('selected');
     $('gussetViewTitle').textContent = `ورق گاست مهاربند ${g.brace_label} (${g.brace_section}) — طبقه ${g.story}`;
-    if ($('gussetSvgBox')) $('gussetSvgBox').innerHTML = SVGDrawers.drawGussetPlate(g);
+    if ($('gussetSvgBox')) ThreeViewers.showGusset('gussetSvgBox', g);
   }
 
   async function calcEbfQuick() {
@@ -718,7 +898,7 @@ const App = (() => {
     };
     const d = await callApi('calc_ebf_link_quick', [req], 'محاسبه تیر پیوند EBF...');
     if (!d) return;
-    if ($('ebfSvgBox')) $('ebfSvgBox').innerHTML = SVGDrawers.drawEBFLink(d, req);
+    if ($('ebfSvgBox')) ThreeViewers.showEBFLink('ebfSvgBox', d, req);
     $('ebfResultBox').innerHTML = `
       <div><b>کلاس تیر پیوند:</b> <span class="pill info">${d.link_class}</span> (ρ = ${d.rho_e} | γp_max = ${d.gamma_p_limit_rad} rad)</div>
       <div><b>ظرفیت طراحی:</b> φVn = <b>${d.phi_vn_design_kN} kN</b> (Vp=${d.vp_kN}, Mp=${d.mp_kNm} kN·m)</div>
@@ -795,9 +975,7 @@ const App = (() => {
     const d = await callApi('get_sheet_cutmap', [t, s], 'رسم نقشه برش شیت...');
     if (!d) return;
     $('cutMapMeta').textContent = `پرشدگی: ${d.utilization_pct}% | پرت: ${d.waste_pct}% | ${d.placements.length} قطعه`;
-    const host = $('cutMapSvg');
-    host.innerHTML = SVGDrawers.drawCutMap(d);
-    bindTooltips(host);
+    ThreeViewers.show2DZoomable('cutMapSvg', SVGDrawers.drawCutMap(d), (el) => bindTooltips(el));
   }
 
   async function exportExcel() {
@@ -832,6 +1010,7 @@ const App = (() => {
   return {
     switchSubtab, toggleTheme, toggleLogDock, clearLogs, showDiagnostics, saveConfig, loadConfig,
     connectEtabs, saveLoadMapping, browseTashdid, extractEtabs, loadSnapshot, saveSnapshot,
+    openSectionReview, closeSectionReview, renderSdReviewTable, selectSdSection, onSdFieldEdit, confirmCurrentSdSection, saveAllSdSections,
     renderGravityTable, renderComboTable, setCaseRole, setComboRole,
     loadPreprocessorCatalog, renderCatalogGroup, clickCatalogItem, toggleGroupAll,
     previewCustomSection, addCustomSection, clearSelectedSections, injectSections,

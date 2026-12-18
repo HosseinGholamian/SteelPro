@@ -294,11 +294,12 @@ def _draw_column_on_plan(
     bf_cm = max(emphasize_min_cm, (sec.bf * 100.0) if (sec and sec.bf > 0) else 40.0)
     fam = sec.shape_family if sec else "BOX"
 
-    if fam == "CRS":
-        tf_c = max(8.0, bf_cm * 0.35)
+    if fam in ("CRS", "CRS_ASYM"):
+        d2_cm = max(emphasize_min_cm, (sec.d_sec2 * 100.0) if sec else d_cm)
+        bf2_cm = max(8.0, (sec.bf_sec2 * 100.0) if sec else bf_cm * 0.35)
         for pts in [
             [(-bf_cm / 2.0, -d_cm / 2.0), (bf_cm / 2.0, -d_cm / 2.0), (bf_cm / 2.0, d_cm / 2.0), (-bf_cm / 2.0, d_cm / 2.0)],
-            [(-d_cm / 2.0, -tf_c / 2.0), (d_cm / 2.0, -tf_c / 2.0), (d_cm / 2.0, tf_c / 2.0), (-d_cm / 2.0, tf_c / 2.0)],
+            [(-d2_cm / 2.0, -bf2_cm / 2.0), (d2_cm / 2.0, -bf2_cm / 2.0), (d2_cm / 2.0, bf2_cm / 2.0), (-d2_cm / 2.0, bf2_cm / 2.0)],
         ]:
             rpts = [_rot_pt(cx + px, cy + py, cx, cy, angle_deg) for px, py in pts]
             msp.add_lwpolyline(rpts, close=True, dxfattribs={"layer": layer})

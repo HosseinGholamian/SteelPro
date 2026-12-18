@@ -470,6 +470,36 @@ def _upgrade_plate_thickness_in_result(res: ConnectionDesignResult, t_from_mm: f
             wb["col_shear_tab_thickness_mm"] = t_to_mm
             changed = True
 
+    # همگام‌سازی فوری توزیع نیرو و ظرفیت CheckItemها با ضخامت جدید (رفع تناقض گام ۳ و ۴ در Word)
+    if changed and res.conn_type == "TREE_SPLICE":
+        tp_t = float(fl.get("tp_top_mm", 0.0))
+        tp_b = float(fl.get("tp_bottom_mm", 0.0))
+        w_t = float(fl.get("width_top_mm", 0.0))
+        w_b = float(fl.get("width_bottom_each_mm", 0.0))
+        f_fl = float(fl.get("F_flange_kN", 0.0))
+        dh = float(fl.get("bolt_hole_mm", 24.0))
+        is_52 = "ST52" in str(fl.get("plate_steel", ""))
+        fy_m, fu_m = (360.0, 520.0) if is_52 else (240.0, 370.0)
+        if tp_t > 0 and tp_b > 0 and w_t > 0 and w_b > 0 and f_fl > 0:
+            a_t, a_b = tp_t * w_t, tp_b * w_b
+            f_top_new = round((a_t / (a_t + 2.0 * a_b)) * f_fl, 2)
+            f_bot_new = round((a_b / (a_t + 2.0 * a_b)) * f_fl, 2)
+            fl["F_top_kN"] = f_top_new
+            fl["F_bottom_each_kN"] = f_bot_new
+            for ck in res.checks:
+                if "تسلیم کششی ورق بال بالا" in ck.name:
+                    ck.demand, ck.capacity = f_top_new, round(fy_m * w_t * tp_t / 1000.0, 2)
+                elif "تسلیم کششی ورق بال پایین" in ck.name:
+                    ck.demand, ck.capacity = f_bot_new, round(fy_m * w_b * tp_b / 1000.0, 2)
+                elif "گسیختگی کششی ورق بال بالا" in ck.name:
+                    ck.demand, ck.capacity = f_top_new, round(0.9 * fu_m * max(1.0, w_t - 2.0 * dh) * tp_t / 1000.0, 2)
+                elif "گسیختگی کششی ورق بال پایین" in ck.name:
+                    ck.demand, ck.capacity = f_bot_new, round(0.9 * fu_m * max(1.0, w_b - dh) * tp_b / 1000.0, 2)
+                elif "لغزش بحرانی پیچ‌های بال" in ck.name:
+                    ck.demand = f_top_new
+                ck.dcr = round(ck.demand / ck.capacity, 3) if ck.capacity > 1e-6 else 999.0
+                ck.is_ok = ck.demand <= ck.capacity + 1e-6
+
     if changed:
         res.warnings.append(
             f"[بهینه‌ساز پرت] ضخامت ورق {t_from_mm:.0f}mm به {t_to_mm:.0f}mm تجمیع شد (حداقل بعد جوش aw_min کنترل شود)."

@@ -178,18 +178,24 @@ def draw_single_section_detail(
     is_builtup = any(sec.name.upper().startswith(p) for p in ("PG", "PLG", "CRS", "J", "H")) or fam == "CRS"
     aw = _weld_size_for_flange(tf, tw)
 
-    if fam == "CRS":
+    if fam in ("CRS", "CRS_ASYM"):
+        d2 = max(60.0, sec.d_sec2 * 1000.0)
+        bf2 = max(40.0, sec.bf_sec2 * 1000.0)
+        tf2 = max(4.0, sec.tf_sec2 * 1000.0)
+        tw2 = max(4.0, sec.tw_sec2 * 1000.0)
+        hw2 = max(10.0, d2 - 2.0 * tf2)
         _draw_rect_poly(space, cx - bf / 2.0, cy + d / 2.0 - tf, bf, tf, layer=layer_steel)
         _draw_rect_poly(space, cx - bf / 2.0, cy - d / 2.0, bf, tf, layer=layer_steel)
         _draw_rect_poly(space, cx - tw / 2.0, cy - d / 2.0 + tf, tw, hw, layer=layer_steel)
-        _draw_rect_poly(space, cx - d / 2.0, cy - bf / 2.0, tf, bf, layer=layer_steel)
-        _draw_rect_poly(space, cx + d / 2.0 - tf, cy - bf / 2.0, tf, bf, layer=layer_steel)
-        _draw_rect_poly(space, cx - d / 2.0 + tf, cy - tw / 2.0, hw, tw, layer=layer_steel)
-        add_linear_dim(space, (cx - d / 2.0, cy + d / 2.0), (cx + d / 2.0, cy + d / 2.0), distance=75.0, angle=0.0, dimstyle=dimstyle)
-        add_linear_dim(space, (cx - d / 2.0, cy - d / 2.0), (cx - d / 2.0, cy + d / 2.0), distance=-95.0, angle=90.0, dimstyle=dimstyle)
-        add_leader_callout(space, (cx + tw / 2.0, cy + d * 0.25), (cx + d / 2.0 + 50.0, cy + d * 0.25), 230.0, f"WEB: PL{hw:.0f}x{tw:.0f}")
-        add_leader_callout(space, (cx + bf / 2.0, cy + d / 2.0 - tf / 2.0), (cx + d / 2.0 + 50.0, cy + d / 2.0 - tf / 2.0), 230.0, f"4FL: PL{bf:.0f}x{tf:.0f}")
-        add_section_circle_title(space, sec.name, steel_grade, "SC. 1:10", cx, cy - d / 2.0 - 170.0, max(540.0, d * 0.9), 42.0)
+        _draw_rect_poly(space, cx - d2 / 2.0, cy - bf2 / 2.0, tf2, bf2, layer=layer_steel)
+        _draw_rect_poly(space, cx + d2 / 2.0 - tf2, cy - bf2 / 2.0, tf2, bf2, layer=layer_steel)
+        _draw_rect_poly(space, cx - d2 / 2.0 + tf2, cy - tw2 / 2.0, hw2, tw2, layer=layer_steel)
+        add_linear_dim(space, (cx - d2 / 2.0, cy + d / 2.0), (cx + d2 / 2.0, cy + d / 2.0), distance=75.0, angle=0.0, dimstyle=dimstyle)
+        add_linear_dim(space, (cx - d2 / 2.0, cy - d / 2.0), (cx - d2 / 2.0, cy + d / 2.0), distance=-95.0, angle=90.0, dimstyle=dimstyle)
+        x_r = cx + max(d2, bf) / 2.0 + 50.0
+        add_leader_callout(space, (cx + bf / 2.0, cy + d / 2.0 - tf / 2.0), (x_r, cy + d / 2.0 - tf / 2.0), 250.0, f"I1: {d:.0f}x{bf:.0f} ({tf:.0f}/{tw:.0f})")
+        add_leader_callout(space, (cx + d2 / 2.0, cy), (x_r, cy - d * 0.12), 250.0, f"I2: {d2:.0f}x{bf2:.0f} ({tf2:.0f}/{tw2:.0f})")
+        add_section_circle_title(space, sec.name, steel_grade, "SC. 1:10", cx, cy - d / 2.0 - 170.0, max(540.0, max(d, d2) * 0.9), 42.0)
 
     elif fam == "DOUBLE_I":
         gap = 20.0

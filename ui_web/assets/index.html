@@ -56,6 +56,7 @@
             <button class="btn btn-success" onclick="App.extractEtabs()">۲. استخراج کامل مدل</button>
             <button class="btn" onclick="App.loadSnapshot()">بارگذاری Snapshot آفلاین</button>
             <button class="btn" onclick="App.saveSnapshot()">ذخیره Snapshot</button>
+            <button class="btn btn-warn" id="btnOpenSdReview" onclick="App.openSectionReview()">🔍 بررسی مقاطع (SD) <span id="sdBtnCount" class="pill info" style="margin-right:4px;">0</span></button>
           </div>
         </div>
 
@@ -178,7 +179,7 @@
               </div>
 
               <div style="display:flex;flex-direction:column;gap:8px;">
-                <div style="font-weight:700;font-size:12.5px;">پیش‌نمایش ۲بعدی برش عرضی مقطع (کلیک روی هر مقطع برای نمایش)</div>
+                <div style="font-weight:700;font-size:12.5px;">پیش‌نمایش ۳بعدی / ۲بعدی مقطع (کلیک روی هر مقطع برای نمایش)</div>
                 <div id="secPreviewSvg" class="svg-box" style="height:380px;"></div>
               </div>
             </div>
@@ -284,7 +285,7 @@
           </div>
 
           <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-            <div class="card-title"><span id="selTypeTitle">شماتیک ۲بعدی و جزئیات کنترل‌های تیپ</span><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span></div>
+            <div class="card-title"><span id="selTypeTitle">نمای ۳بعدی / ۲بعدی و جزئیات کنترل‌های تیپ</span><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span></div>
             <div id="connSvgBox" class="svg-box" style="height:350px;"><span style="color:var(--muted)">روی یکی از تیپ‌های جدول کلیک کنید</span></div>
             <div class="table-wrap" style="max-height:210px;">
               <table>
@@ -582,6 +583,85 @@
 <div id="floatingTip" class="floating-tip"></div>
 <div id="toastBox" class="toast"></div>
 
+
+<!-- پنجره مودال بررسی و تأیید مقاطع Section Designer و سفارشی -->
+<div id="sdReviewModal" class="modal-bg" onclick="if(event.target===this)App.closeSectionReview()">
+  <div class="modal-box" style="width:1060px;max-width:95vw;max-height:90vh;gap:10px;">
+    <div class="card-title" style="margin-bottom:0;border-bottom:1px solid var(--border);padding-bottom:8px;">
+      <div>
+        <span style="font-size:15px;color:var(--accent);">🔍 بررسی و تأیید مقاطع Section Designer و سفارشی مدل</span>
+        <div style="font-size:11px;color:var(--muted);font-weight:400;margin-top:2px;">
+          برای جلوگیری از خطای تشخیص شکل/ابعاد در طراحی اتصالات، SCWB و چشمه اتصال، نوع و ابعاد مقاطع غیر استاندارد را کنترل و تأیید کنید.
+        </div>
+      </div>
+      <div class="toolbar">
+        <span id="sdModalBadge" class="pill warn">-</span>
+        <button class="btn btn-sm" onclick="App.closeSectionReview()">بستن</button>
+      </div>
+    </div>
+
+    <div class="grid-5-7" style="flex:1;min-height:0;overflow:hidden;">
+      <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
+        <div class="toolbar">
+          <input type="text" id="sdSearch" placeholder="جستجوی نام مقطع..." oninput="App.renderSdReviewTable()" style="flex:1;min-width:130px;" />
+          <label class="chk"><input type="checkbox" id="sdOnlyNeeds" checked onchange="App.renderSdReviewTable()" /> فقط SD / نیازمند بررسی</label>
+        </div>
+        <div class="table-wrap" style="flex:1;max-height:430px;">
+          <table>
+            <thead><tr><th>نام مقطع</th><th>نوع</th><th>ابعاد (mm)</th><th>اعضا</th><th>وضعیت</th></tr></thead>
+            <tbody id="tblSdReviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;min-height:0;">
+        <div class="toolbar" style="justify-content:space-between;">
+          <strong id="sdSelTitle" class="ltr" style="color:var(--accent);font-size:13px;">یک مقطع را از جدول انتخاب کنید</strong>
+          <span id="sdSelUsage" style="font-size:11px;color:var(--muted);"></span>
+        </div>
+
+        <div id="sdPreviewBox" class="svg-box" style="height:265px;min-height:265px;">
+          <span style="color:var(--muted)">پیش‌نمایش زنده مقطع</span>
+        </div>
+
+        <div class="card" style="background:var(--bg-elev);padding:10px;display:flex;flex-direction:column;gap:8px;">
+          <div class="toolbar">
+            <div class="field" style="flex:1;"><label>نوع مقطع (Shape):</label>
+              <select id="sdEditFam" onchange="App.onSdFieldEdit()" style="flex:1;">
+                <option value="BOX">BOX (ستون/تیر قوطی باکس)</option>
+                <option value="CRS">CRS (ستون صلیبی متقارن)</option>
+                <option value="CRS_ASYM">CRS_ASYM (ستون صلیبی نامتقارن — ۲ مقطع I متفاوت)</option>
+                <option value="I">I (تیرورق PG / IPE / IPB)</option>
+                <option value="DOUBLE_I">DOUBLE_I (دوبل IPE / 2IPB)</option>
+                <option value="DOUBLE_CHANNEL">DOUBLE_CHANNEL (دوبل ناودانی 2UNP)</option>
+                <option value="PIPE">PIPE (لوله / پروفیل دایره‌ای)</option>
+                <option value="RECT">RECT (مستطیلی / بتنی — غیرفولادی)</option>
+              </select>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="field"><label>d (mm):</label><input type="number" step="1" id="sdEditD" class="ltr" style="width:76px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>bf (mm):</label><input type="number" step="1" id="sdEditBf" class="ltr" style="width:76px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tf (mm):</label><input type="number" step="0.5" id="sdEditTf" class="ltr" style="width:68px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tw (mm):</label><input type="number" step="0.5" id="sdEditTw" class="ltr" style="width:68px;" oninput="App.onSdFieldEdit()" /></div>
+          </div>
+          <div class="toolbar" id="sdEditRow2" style="display:none;background:rgba(56,189,248,0.08);border:1px dashed var(--accent);border-radius:7px;padding:6px 8px;">
+            <span style="font-size:11px;font-weight:700;color:var(--accent);width:100%;">مقطع I دوم (عمود بر مقطع اول — جهت Y):</span>
+            <div class="field"><label>d2 (mm):</label><input type="number" step="1" id="sdEditD2" class="ltr" style="width:74px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>bf2 (mm):</label><input type="number" step="1" id="sdEditBf2" class="ltr" style="width:74px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tf2 (mm):</label><input type="number" step="0.5" id="sdEditTf2" class="ltr" style="width:66px;" oninput="App.onSdFieldEdit()" /></div>
+            <div class="field"><label>tw2 (mm):</label><input type="number" step="0.5" id="sdEditTw2" class="ltr" style="width:66px;" oninput="App.onSdFieldEdit()" /></div>
+          </div>
+          <div class="toolbar" style="justify-content:space-between;padding-top:4px;border-top:1px solid var(--border);">
+            <button class="btn btn-primary btn-sm" onclick="App.confirmCurrentSdSection()">✔ تأیید این مقطع و رفتن به بعدی</button>
+            <button class="btn btn-success btn-sm" onclick="App.saveAllSdSections()">✔ تأیید و ثبت همه در مدل</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- پنجره مودال دیباگ -->
 <div id="diagModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-box">
@@ -590,7 +670,9 @@
   </div>
 </div>
 
+<script src="vendor/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.134.0/build/three.min.js';document.head.appendChild(s);"></script>
 <script src="svg_drawers.js"></script>
+<script src="three_viewers.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

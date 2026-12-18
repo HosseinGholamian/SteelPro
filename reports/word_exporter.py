@@ -360,9 +360,15 @@ def _build_connection_mathcad_sections(
     b.add_mathcad_block([
         (
             "ضریب سخت‌شوندگی کرنشی (Cpr)",
-            _mv("C", "pr") + _mr(" = ") + _mfrac(_mv("F", "y") + _mr(" + ") + _mv("F", "u"), _mr("2") + _mv("F", "y"))
-            + _mr(" = ") + _mfrac(_mr(f"{fy_mpa:.0f} + {fu_mpa:.0f}"), _mr(f"2×{fy_mpa:.0f}"))
-            + _mr(f" → min(…, 1.20) = {cpr:.2f}"),
+            (_mv("C", "pr") + _mr(f" = {cpr:.2f}  (مقدار ثابت آیین‌نامه‌ای برای قاب خمشی متوسط IMF)"))
+            if r.ductility == "IMF" else (
+                (_mv("C", "pr") + _mr(f" = {cpr:.2f}  (اتصال جوشی تقویت‌نشده ویژه WUF-W)"))
+                if (r.conn_type == "TREE_SPLICE" and abs(cpr - 1.40) < 0.05) else (
+                    _mv("C", "pr") + _mr(" = ") + _mfrac(_mv("F", "y") + _mr(" + ") + _mv("F", "u"), _mr("2") + _mv("F", "y"))
+                    + _mr(" = ") + _mfrac(_mr(f"{fy_mpa:.0f} + {fu_mpa:.0f}"), _mr(f"2×{fy_mpa:.0f}"))
+                    + _mr(f" → min(…, 1.20) = {cpr:.2f}")
+                )
+            ),
             "بند ۱۰-۳-۷", None,
         ),
         (
@@ -603,6 +609,124 @@ def _build_connection_mathcad_sections(
 # ==============================================================================
 # ۴. فصل ۳: محاسبات تشریحی کنترل ستون قوی – تیر ضعیف (SCWB — بند ۱۰-۳-۳-۳-۳)
 # ==============================================================================
+
+def _draw_scwb_mechanism_png(out_path: Path) -> Path:
+    """ترسیم شماتیک آموزشی-مهندسی مکانیزم انتقال نیروها و لنگرها در کنترل ستون قوی – تیر ضعیف (SCWB)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.patches as patches
+
+    fig, ax = plt.subplots(figsize=(8.6, 5.4), dpi=180)
+    ax.set_xlim(-5.2, 5.2)
+    ax.set_ylim(-3.6, 3.6)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.patch.set_facecolor("#FFFFFF")
+    ax.set_facecolor("#FFFFFF")
+
+    dc, db, sh, Lb, Hc = 0.90, 0.80, 1.15, 3.45, 2.65
+
+    # بدنه ستون بالا/پایین، تیرهای چپ/راست و چشمه اتصال مرکزی
+    ax.add_patch(patches.Rectangle((-dc/2, -Hc), dc, 2*Hc, facecolor="#E2E8F0", edgecolor="#1E293B", lw=1.6, zorder=2))
+    ax.add_patch(patches.Rectangle((-Lb, -db/2), Lb - dc/2, db, facecolor="#DBEAFE", edgecolor="#1D4ED8", lw=1.5, zorder=2))
+    ax.add_patch(patches.Rectangle((dc/2, -db/2), Lb - dc/2, db, facecolor="#DBEAFE", edgecolor="#1D4ED8", lw=1.5, zorder=2))
+    ax.add_patch(patches.Rectangle((-dc/2, -db/2), dc, db, facecolor="#FEF3C7", edgecolor="#D97706", lw=1.6, ls="--", zorder=3))
+
+    # محورهای تقارن و مرکز گره
+    ax.plot([0, 0], [-Hc - 0.35, Hc + 0.35], color="#64748B", ls="-.", lw=0.9, zorder=4)
+    ax.plot([-Lb - 0.25, Lb + 0.25], [0, 0], color="#64748B", ls="-.", lw=0.9, zorder=4)
+    ax.plot(0, 0, "o", color="#DC2626", ms=5.5, zorder=6)
+
+    # نقاط عطف میانه ارتفاع ستون بالا و پایین + نیروهای محوری و برشی ستون
+    for y_inf, lbl in [(Hc, "Inflection Pt. (H_top / 2)"), (-Hc, "Inflection Pt. (H_bot / 2)")]:
+        ax.plot(0, y_inf, "o", mfc="#FFFFFF", mec="#0F172A", mew=1.8, ms=7.5, zorder=6)
+        ax.text(0.55, y_inf + (0.12 if y_inf > 0 else -0.18), lbl, fontsize=8.2, color="#334155", fontweight="bold", va="center")
+
+    ax.annotate("", xy=(0, Hc + 0.08), xytext=(0, Hc + 0.72), arrowprops=dict(arrowstyle="-|>", color="#DC2626", lw=2.0))
+    ax.text(-0.18, Hc + 0.45, r"$P_{uc,top}$", fontsize=10, color="#DC2626", ha="right", fontweight="bold")
+    ax.annotate("", xy=(0, -Hc - 0.08), xytext=(0, -Hc - 0.72), arrowprops=dict(arrowstyle="-|>", color="#DC2626", lw=2.0))
+    ax.text(-0.18, -Hc - 0.48, r"$P_{uc,bot}$", fontsize=10, color="#DC2626", ha="right", fontweight="bold")
+
+    ax.annotate("", xy=(0.85, Hc), xytext=(0.08, Hc), arrowprops=dict(arrowstyle="-|>", color="#0F766E", lw=1.8))
+    ax.text(0.92, Hc - 0.16, r"$V_{col}$", fontsize=9.5, color="#0F766E", fontweight="bold")
+    ax.annotate("", xy=(-0.85, -Hc), xytext=(-0.08, -Hc), arrowprops=dict(arrowstyle="-|>", color="#0F766E", lw=1.8))
+    ax.text(-0.92, -Hc + 0.14, r"$V_{col}$", fontsize=9.5, color="#0F766E", ha="right", fontweight="bold")
+
+    # مفاصل پلاستیک تیرها در فاصله sh از بر ستون + Mpr، Vh و qu
+    xh = dc / 2.0 + sh
+    for sx, side_lbl in [(-1, "L"), (1, "R")]:
+        ax.plot([sx * xh, sx * xh], [-db/2 - 0.22, db/2 + 0.22], color="#DC2626", ls="--", lw=1.3, zorder=5)
+        ax.add_patch(patches.Circle((sx * xh, 0), 0.16, facecolor="#FCA5A5", edgecolor="#DC2626", lw=1.8, zorder=6))
+        ax.text(sx * xh, -db/2 - 0.36, f"Plastic Hinge ({side_lbl})", fontsize=8, color="#B91C1C", ha="center", fontweight="bold")
+
+        rad_arc = patches.FancyArrowPatch(
+            (sx * (xh + 0.35), -0.30 if sx > 0 else 0.30),
+            (sx * (xh + 0.35), 0.30 if sx > 0 else -0.30),
+            connectionstyle=f"arc3,rad={0.55 if sx > 0 else -0.55}",
+            arrowstyle="-|>", mutation_scale=12, color="#B91C1C", lw=1.8, zorder=7,
+        )
+        ax.add_patch(rad_arc)
+        ax.text(sx * (xh + 0.78), 0.05, rf"$M_{{pr,{side_lbl}}}$", fontsize=10, color="#B91C1C", ha="center", fontweight="bold")
+
+        y_arr1, y_arr2 = (0.15, 0.92) if sx > 0 else (-0.15, -0.92)
+        ax.annotate("", xy=(sx * xh, y_arr2), xytext=(sx * xh, y_arr1), arrowprops=dict(arrowstyle="-|>", color="#1D4ED8", lw=1.9), zorder=7)
+        ax.text(sx * (xh + 0.14), y_arr2 + (0.08 if sx > 0 else -0.14), rf"$V_{{h,{side_lbl}}}$", fontsize=9.5, color="#1D4ED8", ha="left" if sx > 0 else "right", fontweight="bold")
+
+        x_q0, x_q1 = (dc/2 + 0.12, xh - 0.12) if sx > 0 else (-xh + 0.12, -dc/2 - 0.12)
+        ax.plot([x_q0, x_q1], [db/2 + 0.45, db/2 + 0.45], color="#7C3AED", lw=1.3)
+        for k in range(4):
+            xq = x_q0 + (x_q1 - x_q0) * (k / 3.0)
+            ax.annotate("", xy=(xq, db/2 + 0.03), xytext=(xq, db/2 + 0.45), arrowprops=dict(arrowstyle="-|>", color="#7C3AED", lw=1.0))
+        ax.text((x_q0 + x_q1)/2, db/2 + 0.56, r"$q_u$", fontsize=9.2, color="#7C3AED", ha="center", fontweight="bold")
+
+    # لنگرهای ستون در تراز بال بالا و پایین تیر
+    ax.annotate("", xy=(dc/2 + 0.12, db/2 + 0.15), xytext=(-dc/2 - 0.12, db/2 + 0.15),
+                arrowprops=dict(arrowstyle="-|>", connectionstyle="arc3,rad=-0.25", color="#0F766E", lw=1.8), zorder=7)
+    ax.text(-dc/2 - 0.18, db/2 + 0.34, r"$M_{pc,top}$", fontsize=9.8, color="#0F766E", ha="right", fontweight="bold")
+
+    ax.annotate("", xy=(-dc/2 - 0.12, -db/2 - 0.15), xytext=(dc/2 + 0.12, -db/2 - 0.15),
+                arrowprops=dict(arrowstyle="-|>", connectionstyle="arc3,rad=-0.25", color="#0F766E", lw=1.8), zorder=7)
+    ax.text(dc/2 + 0.18, -db/2 - 0.34, r"$M_{pc,bot}$", fontsize=9.8, color="#0F766E", ha="left", fontweight="bold")
+
+    # خطوط اندازه‌گذاری کلیدی
+    def _dim_h(x1, x2, y, txt, col="#334155"):
+        ax.annotate("", xy=(x1, y), xytext=(x2, y), arrowprops=dict(arrowstyle="<->", color=col, lw=1.1))
+        ax.plot([x1, x1], [y - 0.08, y + 0.08], color=col, lw=0.9)
+        ax.plot([x2, x2], [y - 0.08, y + 0.08], color=col, lw=0.9)
+        ax.text((x1 + x2)/2, y - 0.14, txt, fontsize=8.8, color=col, ha="center", va="top", fontweight="bold")
+
+    def _dim_v(x, y1, y2, txt, col="#334155"):
+        ax.annotate("", xy=(x, y1), xytext=(x, y2), arrowprops=dict(arrowstyle="<->", color=col, lw=1.1))
+        ax.plot([x - 0.08, x + 0.08], [y1, y1], color=col, lw=0.9)
+        ax.plot([x - 0.08, x + 0.08], [y2, y2], color=col, lw=0.9)
+        ax.text(x + 0.12, (y1 + y2)/2, txt, fontsize=8.8, color=col, ha="left", va="center", fontweight="bold")
+
+    _dim_h(0, dc/2, -1.35, r"$d_c/2$", "#0F172A")
+    _dim_h(dc/2, xh, -1.35, r"$s_h$", "#B91C1C")
+    _dim_h(0, xh, -1.92, r"$s_h + d_c/2$", "#1D4ED8")
+    _dim_v(Lb + 0.30, -db/2, db/2, r"$d_b$", "#1D4ED8")
+    _dim_v(-Lb - 0.65, -Hc, Hc, r"$H_{avg}$", "#0F766E")
+    _dim_v(-Lb - 1.25, db/2, Hc, r"$\frac{H_{top}-d_b}{2}$", "#334155")
+
+    box_txt = (
+        "Moment Transfer to Joint Centerline (Clause 10-3-3-3-3):\n"
+        r"$\Sigma M^*_{pc} = (M_{pc,top} + M_{pc,bot}) \cdot \frac{H_{avg}}{H_{avg} - d_b}$" + "\n"
+        r"$\Sigma M^*_{pb} = \Sigma M_{pr} + \Sigma V_h (s_h + d_c/2) + \Delta M_q$" + "\n"
+        r"Check: $\Sigma M^*_{pc} / \Sigma M^*_{pb} \geq 1.0$"
+    )
+    ax.text(
+        2.95, -2.55, box_txt, fontsize=8.3, color="#0F172A", ha="center", va="center",
+        bbox=dict(boxstyle="round,pad=0.45", facecolor="#F8FAFC", edgecolor="#1B365D", lw=1.2),
+    )
+
+    ax.set_title("Strong-Column / Weak-Beam (SCWB) Free-Body & Moment Transfer Schematic", fontsize=10.5, fontweight="bold", color="#1B365D", pad=8)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+    return out_path
+
+
 def _add_scwb_chapter(
     b: _CalcDocBuilder,
     scwb_results: List[JointSCWBResult],
@@ -622,6 +746,16 @@ def _add_scwb_chapter(
         f"نتیجه اسکن کل سازه ({n_tot} گره): {n_ok} گره قبول و {n_ng} گره ردشده.",
         bold=True,
     )
+
+    # درج شماتیک مکانیزم انتقال نیروها و لنگرها به مرکز گره
+    try:
+        with tempfile.TemporaryDirectory() as _sc_tmp:
+            img_scwb = _draw_scwb_mechanism_png(Path(_sc_tmp) / "scwb_mechanism.png")
+            p_sc = b.doc.add_paragraph()
+            p_sc.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p_sc.add_run().add_picture(str(img_scwb), width=Inches(5.8))
+    except Exception:
+        pass
 
     b.add_step_banner("روابط مبنای آیین‌نامه‌ای کنترل ستون قوی – تیر ضعیف", "بند ۱۰-۳-۳-۳-۳ مبحث دهم")
     b.add_mathcad_block([
@@ -671,11 +805,16 @@ def _add_scwb_chapter(
     )
 
     b.add_h(f"۳-۲. حل تشریحی گام‌به‌گام کنترل SCWB برای {min(max_detailed, len(ordered))} گره شاخص و بحرانی", level=2, size=12)
-    detailed_joints = ordered[:max_detailed]
-    if detailed_joints and all(not j.overall_ok for j in detailed_joints):
-        first_ok = next((j for j in ordered if j.overall_ok), None)
-        if first_ok is not None:
-            detailed_joints = detailed_joints[:-1] + [first_ok]
+    # انتخاب گره‌های شاخص غیرتکراری (بر اساس طبقه، مقطع ستون پایین/بالا و وضعیت)
+    detailed_joints = []
+    _seen_sc = set()
+    for _j in ordered:
+        _sig = (_j.story, _j.bottom_col_section, _j.above_col_section, _j.overall_ok)
+        if _sig not in _seen_sc:
+            _seen_sc.add(_sig)
+            detailed_joints.append(_j)
+        if len(detailed_joints) >= max_detailed:
+            break
     for j in detailed_joints:
         b.add_step_banner(
             f"گره {j.joint_name} — طبقه {j.story} | ستون پایین: {j.bottom_col_section} | ستون بالا: {j.above_col_section}",
@@ -744,11 +883,13 @@ def _add_scwb_chapter(
 
             ok_d = bool(d_res.is_ok)
             ratio_v = d_res.ratio if d_res.ratio is not None else 0.0
+            num_pass = ratio_v >= params.scwb_min_ratio - 1e-6
+            exempt_tag = "  (معاف بام)" if (ok_d and not num_pass) else ""
             steps.append((
                 f"جهت {gdir} — کنترل نسبت نهایی SCWB",
                 _mfrac(_mr("Σ") + _mv("M", "pc", "*"), _mr("Σ") + _mv("M", "pb", "*"))
                 + _mr(" = ") + _mfrac(_mr(f"{d_res.sum_mpc_star_kNm:.2f}"), _mr(f"{d_res.sum_mpb_star_kNm:.2f}"))
-                + _mr(f" = {ratio_v:.3f} {'≥' if ok_d else '<'} {params.scwb_min_ratio:.2f}"),
+                + _mr(f" = {ratio_v:.3f} {'≥' if num_pass else '<'} {params.scwb_min_ratio:.2f}{exempt_tag}"),
                 f"{'قبول (OK)' if ok_d else 'رد (NG)'}" + (f" — {d_res.note}" if d_res.note else ""),
                 ok_d,
             ))
@@ -789,14 +930,14 @@ def _add_panel_zone_chapter(
         ),
         (
             "ضابطه فشردگی جان چشمه اتصال و ضخامت ورق مضاعف",
-            _mv("t", "pz") + _mr(" ≥ ") + _mfrac(_mv("d", "z") + _mv("w", "z"), _mr("90")) + _mr("   |   ")
+            _mv("t", "pz") + _mr(" ≥ ") + _mfrac(_mv("d", "z") + _mr(" + ") + _mv("w", "z"), _mr("90")) + _mr("   |   ")
             + _mv("t", "dp,tot") + _mr(" = ") + _mfrac(_mv("V", "up") + _mr(" - ") + _mv("R", "n,PZ"), _mr("0.6") + _mv("F", "yp") + _mv("d", "c")),
             "کنترل کمانش برشی", None,
         ),
         (
             "خمش موضعی بال (Rn1) و تسلیم موضعی جان (Rn2)",
             _mv("R", "n1") + _mr(" = 6.25") + _mv("F", "yc") + _mv("t", "cf", "2") + _mr("   |   ")
-            + _mv("R", "n2") + _mr(" = ") + _mv("F", "yc") + _mv("t", "w,eff") + _mparen(_mr("5") + _mv("k", "c") + _mv("l", "b")),
+            + _mv("R", "n2") + _mr(" = ") + _mv("F", "yc") + _mv("t", "w,eff") + _mparen(_mr("5") + _mv("k", "c") + _mr(" + ") + _mv("l", "b")),
             "بند ۱۰-۲-۹-۱۰-۱ و ۲", None,
         ),
         (
@@ -847,8 +988,17 @@ def _add_panel_zone_chapter(
         p_rows, status_col=6,
     )
 
-    b.add_h(f"۴-۲. حل تشریحی گام‌به‌گام چشمه اتصال برای {min(max_detailed, len(ordered))} گره شاخص", level=2, size=12)
-    for j in ordered[:max_detailed]:
+    detailed_pz = []
+    _seen_pz = set()
+    for _j in ordered:
+        _sig = (_j.story, _j.bottom_col_section, round(_j.max_t_doubler_x_mm, 0), round(_j.max_t_doubler_y_mm, 0), round(_j.max_t_continuity_mm, 0))
+        if _sig not in _seen_pz:
+            _seen_pz.add(_sig)
+            detailed_pz.append(_j)
+        if len(detailed_pz) >= max_detailed:
+            break
+    b.add_h(f"۴-۲. حل تشریحی گام‌به‌گام چشمه اتصال برای {len(detailed_pz)} تیپ گره شاخص", level=2, size=12)
+    for j in detailed_pz:
         col_bot: Optional[ColumnData] = snap.columns.get(j.bottom_col_name) if snap else None
         fam = col_bot.section.shape_family if (col_bot and col_bot.section) else "BOX"
         b.add_step_banner(
@@ -870,10 +1020,17 @@ def _add_panel_zone_chapter(
                 twe_mm = ax["tw_eff"] * 1000.0
                 kc_mm = ax["k_col"] * 1000.0
                 hc_mm = ax["h_clear"] * 1000.0
-                fy_c_mpa, e_c_mpa = mc.fy_mpa, mc.e_modulus / 1000.0
+                fy_c_mpa, e_c_mpa = mc.fy_mpa, mc.e / 1000.0
             if snap and d_res.critical_beam in snap.beams and snap.beams[d_res.critical_beam].section:
                 bs = snap.beams[d_res.critical_beam].section
                 lb_mm, db_mm = bs.tf * 1000.0, bs.d * 1000.0
+            if getattr(d_res, "crit_lb_mm", 0.0) > 1e-3:
+                lb_mm = float(d_res.crit_lb_mm)
+            elif len(d_res.checks) >= 3 and fy_c_mpa > 0 and twe_mm > 0:
+                k_f_num = 2.5 if j.is_roof else 5.0
+                lb_est = (d_res.checks[2].capacity * 1000.0) / (fy_c_mpa * twe_mm) - k_f_num * kc_mm
+                if lb_est > 1.0:
+                    lb_mm = round(lb_est, 1)
 
             ok_pz = not d_res.doubler_plate_needed
             steps.append((

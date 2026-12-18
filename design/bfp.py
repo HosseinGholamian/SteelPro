@@ -217,8 +217,9 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
             bfn = max(0.02, bfa - 2.0 * d_h)
             tp_yield = tu / (fy_p * bfa)
             tp_rupt = tu / (0.9 * fu_p * bfn)
+            st52_trigger_mm = min(params.max_plate_thickness_mm, max(30.0, 1.8 * tf * 1000.0))
             if (
-                max(tp_yield, tp_rupt) * 1000.0 > params.max_plate_thickness_mm
+                max(tp_yield, tp_rupt) * 1000.0 > st52_trigger_mm
                 and getattr(params, "auto_upgrade_plate_to_st52", True)
                 and fy_p < 350_000.0
             ):
@@ -228,7 +229,7 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
                 if not st52_upgraded:
                     st52_upgraded = True
                     warnings.append(
-                        f"برای رعایت سقف ضخامت ورق ({params.max_plate_thickness_mm:.0f}mm)، ورق‌های بال BFP به ST52 ارتقا یافتند."
+                        f"برای جلوگیری از ضخامت بیش‌ازحد ورق بال (>{st52_trigger_mm:.0f}mm)، ورق‌های بال BFP به ST52 ارتقا یافتند."
                     )
             t_plate = snap_plate_thickness_m(
                 max(tp_yield, tp_rupt, tf),
@@ -312,6 +313,7 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
             "edge_long_mm": round(le_long * 1000.0, 1),
             "edge_trans_mm": round(le_trans * 1000.0, 1),
             "sh_mm": round(sh_final * 1000.0, 1),
+            "plate_steel": "ST52 (ارتقای خودکار)" if st52_upgraded else params.plate_material_name,
             "plate_weld_to_col": "CJP (جوش شیاری با نفوذ کامل)",
         }
 

@@ -410,6 +410,7 @@ class SteelConnBridgeAPI:
             return _ok({
                 "snapshot_summary": self._get_snapshot_summary(),
                 "loads_payload": self._build_loads_payload(),
+                "sections_review": self._build_sections_review_payload(),
             })
         except Exception as exc:
             self.log.error(f"خطا در استخراج مدل: {exc}")
@@ -427,6 +428,7 @@ class SteelConnBridgeAPI:
             return _ok({
                 "snapshot_summary": self._get_snapshot_summary(),
                 "loads_payload": self._build_loads_payload(),
+                "sections_review": self._build_sections_review_payload(),
                 "path": fpath,
             })
         except Exception as exc:
@@ -447,7 +449,205 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
+
+    def _build_sections_review_payload(self) -> Dict[str, Any]:
+        """تولید لیست ساختاریافته مقاطع مدل همراه با تشخیص خودکار مقاطع Section Designer / نیازمند بررسی."""
+        if self.snapshot is None:
+            return {"sections": [], "sd_count": 0, "unverified_sd_count": 0}
+
+        usage: Dict[str, List[int]] = {}
+        for bm in self.snapshot.beams.values():
+            usage.setdefault(bm.section_name, [0, 0, 0])[0] += 1
+        for col in self.snapshot.columns.values():
+            usage.setdefault(col.section_name, [0, 0, 0])[1] += 1
+        for br in self.snapshot.braces.values():
+            usage.setdefault(br.section_name, [0, 0, 0])[2] += 1
+
+        rows: List[Dict[str, Any]] = []
+        sd_cnt = 0
+        unverified_sd_cnt = 0
+
+        for sname, sec in sorted(self.snapshot.sections.items(), key=lambda kv: kv[0]):
+            u = usage.get(sname, [0, 0, 0])
+            total_used = u[0] + u[1] + u[2]
+            pt = int(getattr(sec, "prop_type_code", 0) or 0)
+            fam = str(sec.shape_family or "UNKNOWN")
+            src = str(sec.source or "OAPI")
+            verified = (src == "MANUAL_VERIFIED")
+            up = sname.upper().strip()
+
+            is_sd = (
+                pt in (12, 13)
+                or src in ("SD_SHAPE_API", "NAME_PARSER")
+                or fam in ("CRS", "CRS_ASYM", "DOUBLE_I", "SD_OTHER", "SECTION_DESIGNER", "GENERAL", "UNKNOWN")
+                or up.startswith(("CRS", "2IPE", "2IPB", "2UNP"))
+            )
+            is_incomplete = (
+                (not sec.is_valid_geometry)
+                or (fam != "RECT" and (sec.tf <= 1e-4 or sec.tw <= 1e-4))
+                or (fam == "CRS" and sec.d > 0 and sec.bf >= sec.d * 0.92)
+            )
+            needs_review = (is_sd or is_incomplete) and (total_used > 0 or pt in (12, 13))
+            if needs_review:
+                sd_cnt += 1
+                if not verified:
+                    unverified_sd_cnt += 1
+
+            rows.append({
+                "name": sname,
+                "prop_type_code": pt,
+                "shape_family": fam,
+                "source": src,
+                "d_mm": round(sec.d * 1000.0, 1),
+                "bf_mm": round(sec.bf * 1000.0, 1),
+                "tf_mm": round(sec.tf * 1000.0, 1),
+                "tw_mm": round(sec.tw * 1000.0, 1),
+                "d2_mm": round(sec.d_sec2 * 1000.0, 1),
+                "bf2_mm": round(sec.bf_sec2 * 1000.0, 1),
+                "tf2_mm": round(sec.tf_sec2 * 1000.0, 1),
+                "tw2_mm": round(sec.tw_sec2 * 1000.0, 1),
+                "beams_cnt": u[0],
+                "cols_cnt": u[1],
+                "braces_cnt": u[2],
+                "total_used": total_used,
+                "is_sd": is_sd,
+                "is_incomplete": is_incomplete,
+                "needs_review": needs_review,
+                "verified": verified,
+            })
+
+        rows.sort(key=lambda r: (not (r["needs_review"] and not r["verified"]), not r["needs_review"], -r["total_used"], r["name"]))
+        return {
+            "sections": rows,
+            "sd_count": sd_cnt,
+            "unverified_sd_count": unverified_sd_cnt,
+        }
+
+    def get_sections_for_review(self) -> Dict[str, Any]:
+        if self.snapshot is None:
+            return _err("ابتدا مدل را از ETABS استخراج یا یک Snapshot بارگذاری کنید.")
+        return _ok(self._build_sections_review_payload())
+
+    def update_sections_geometry(self, updates: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """اعمال نوع و ابعاد تأییدشده توسط کاربر روی مقاطع مدل (Snapshot) و بازلینک کردن اعضا."""
+        try:
+            if self.snapshot is None:
+                return _err("هیچ مدلی بارگذاری نشده است.")
+            if not isinstance(updates, list):
+                return _err("ساختار داده مقاطع نامعتبر است.")
+
+            changed_count = 0
+            verified_count = 0
+
+            for item in updates:
+                sname = str(item.get("name", ""))
+                sec = self.snapshot.sections.get(sname)
+                if sec is None:
+                    continue
+
+                new_fam = str(item.get("shape_family", sec.shape_family)).upper().strip()
+                new_d = max(0.0, float(item.get("d_mm", sec.d * 1000.0))) / 1000.0
+                new_bf = max(0.0, float(item.get("bf_mm", sec.bf * 1000.0))) / 1000.0
+                new_tf = max(0.0, float(item.get("tf_mm", sec.tf * 1000.0))) / 1000.0
+                new_tw = max(0.0, float(item.get("tw_mm", sec.tw * 1000.0))) / 1000.0
+                if new_fam == "CRS_ASYM":
+                    new_d2 = max(0.0, float(item.get("d2_mm", sec.d_sec2 * 1000.0))) / 1000.0
+                    new_bf2 = max(0.0, float(item.get("bf2_mm", sec.bf_sec2 * 1000.0))) / 1000.0
+                    new_tf2 = max(0.0, float(item.get("tf2_mm", sec.tf_sec2 * 1000.0))) / 1000.0
+                    new_tw2 = max(0.0, float(item.get("tw2_mm", sec.tw_sec2 * 1000.0))) / 1000.0
+                else:
+                    new_d2 = new_bf2 = new_tf2 = new_tw2 = 0.0
+                is_ver = bool(item.get("verified", True))
+
+                geom_changed = (
+                    new_fam != sec.shape_family
+                    or abs(new_d - sec.d) > 1e-5
+                    or abs(new_bf - sec.bf) > 1e-5
+                    or abs(new_tf - sec.tf) > 1e-5
+                    or abs(new_tw - sec.tw) > 1e-5
+                    or abs(new_d2 - sec.d2) > 1e-5
+                    or abs(new_bf2 - sec.bf2) > 1e-5
+                    or abs(new_tf2 - sec.tf2) > 1e-5
+                    or abs(new_tw2 - sec.tw2) > 1e-5
+                )
+
+                sec.shape_family = new_fam
+                sec.d = new_d
+                sec.bf = new_bf
+                sec.tf = new_tf
+                sec.tw = new_tw
+                sec.d2 = new_d2
+                sec.bf2 = new_bf2
+                sec.tf2 = new_tf2
+                sec.tw2 = new_tw2
+                sec.bf_bot = new_bf
+                sec.tf_bot = new_tf
+
+                # اگر مساحت یا اساس مقطع پلاستیک در Snapshot صفر بوده، از ابعاد تأییدشده برآورد ایمن بزن
+                if sec.d > 0 and sec.bf > 0 and (sec.area <= 1e-9 or sec.z33 <= 1e-9):
+                    hw = max(0.0, sec.d - 2.0 * sec.tf)
+                    if new_fam == "BOX":
+                        sec.area = max(sec.area, 2.0 * sec.bf * sec.tf + 2.0 * hw * sec.tw)
+                        z_est = sec.bf * sec.tf * (sec.d - sec.tf) + 0.5 * sec.tw * (hw ** 2)
+                        sec.z33 = max(sec.z33, z_est)
+                        sec.z22 = max(sec.z22, z_est)
+                    elif new_fam in ("CRS", "CRS_ASYM"):
+                        d2_, bf2_, tf2_, tw2_ = sec.d_sec2, sec.bf_sec2, sec.tf_sec2, sec.tw_sec2
+                        hw2 = max(0.0, d2_ - 2.0 * tf2_)
+                        a1 = 2.0 * sec.bf * sec.tf + hw * sec.tw
+                        a2 = 2.0 * bf2_ * tf2_ + hw2 * tw2_
+                        sec.area = max(sec.area, a1 + a2 - sec.tw * tw2_)
+                        z33_est = (sec.bf * sec.tf * (sec.d - sec.tf) + 0.25 * sec.tw * (hw ** 2)) + (0.5 * tf2_ * (bf2_ ** 2) + 0.25 * hw2 * (tw2_ ** 2))
+                        z22_est = (bf2_ * tf2_ * (d2_ - tf2_) + 0.25 * tw2_ * (hw2 ** 2)) + (0.5 * sec.tf * (sec.bf ** 2) + 0.25 * hw * (sec.tw ** 2))
+                        sec.z33 = max(sec.z33, z33_est)
+                        sec.z22 = max(sec.z22, z22_est)
+                    elif new_fam == "DOUBLE_I":
+                        sec.area = max(sec.area, 2.0 * (2.0 * sec.bf * sec.tf + hw * sec.tw))
+                        sec.z33 = max(sec.z33, 2.0 * (sec.bf * sec.tf * (sec.d - sec.tf) + 0.25 * sec.tw * (hw ** 2)))
+                    elif new_fam == "PIPE":
+                        r_o = sec.d / 2.0
+                        r_i = max(0.0, r_o - sec.tw)
+                        sec.area = max(sec.area, 3.14159265 * (r_o ** 2 - r_i ** 2))
+                        z_p = (4.0 / 3.0) * (r_o ** 3 - r_i ** 3)
+                        sec.z33 = max(sec.z33, z_p)
+                        sec.z22 = max(sec.z22, z_p)
+                    else:
+                        sec.area = max(sec.area, 2.0 * sec.bf * sec.tf + hw * sec.tw)
+                        sec.z33 = max(sec.z33, sec.bf * sec.tf * (sec.d - sec.tf) + 0.25 * sec.tw * (hw ** 2))
+
+                if is_ver:
+                    sec.source = "MANUAL_VERIFIED"
+                    verified_count += 1
+                if geom_changed:
+                    changed_count += 1
+
+            self.snapshot.link_references()
+            if changed_count > 0:
+                self.typ_summary = None
+                self.pz_results = []
+                self.scwb_results = []
+                self.stiffener_results = []
+                self.bom_report = None
+
+            self.log.info(f"تأیید مقاطع ثبت شد -> تأییدشده: {verified_count} مقطع | ویرایش هندسی: {changed_count} مقطع")
+            return _ok({
+                "changed_count": changed_count,
+                "verified_count": verified_count,
+                "snapshot_summary": self._get_snapshot_summary(),
+                "sections_review": self._build_sections_review_payload(),
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در ثبت تغییرات مقاطع: {exc}")
+            return _err(exc)
+
     def _set_loaded_snapshot(self, snap: StructuralModelSnapshot) -> None:
+        # ترمیم خودکار مقاطع CRS/SD که قبلاً با Bounding Box (bf==d یا tf=0) ذخیره شده‌اند
+        from core.extractors import _parse_section_from_name
+        for sname, sec in snap.sections.items():
+            if sec.shape_family == "CRS" or sname.upper().startswith("CRS"):
+                if sec.tf <= 1e-4 or sec.tw <= 1e-4 or sec.bf >= sec.d * 0.92:
+                    _parse_section_from_name(sname, sec)
+
         self.snapshot = snap
         self.config.load_mapping = snap.load_mapping
         self._available_patterns = snap.available_load_patterns
@@ -718,6 +918,32 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در بهینه‌ساز پرت: {exc}")
             return _err(exc)
 
+    @staticmethod
+    def _sec_to_col_dims(c_sec: Optional[SectionGeometry]) -> Dict[str, Any]:
+        if c_sec is None or not c_sec.is_valid_geometry:
+            return {"family": "BOX", "d_mm": 400.0, "bf_mm": 400.0, "tf_mm": 20.0, "tw_mm": 20.0}
+        return {
+            "family": c_sec.shape_family or "BOX",
+            "d_mm": round(c_sec.d * 1000.0, 1),
+            "bf_mm": round(c_sec.bf * 1000.0, 1),
+            "tf_mm": round(c_sec.tf * 1000.0, 1),
+            "tw_mm": round(c_sec.tw * 1000.0, 1),
+            "d2_mm": round(c_sec.d_sec2 * 1000.0, 1),
+            "bf2_mm": round(c_sec.bf_sec2 * 1000.0, 1),
+            "tf2_mm": round(c_sec.tf_sec2 * 1000.0, 1),
+            "tw2_mm": round(c_sec.tw_sec2 * 1000.0, 1),
+        }
+
+    def _find_col_dims_for_beam(self, beam_name: str) -> Dict[str, Any]:
+        if self.snapshot is None:
+            return self._sec_to_col_dims(None)
+        for j in self.snapshot.joints.values():
+            if beam_name in j.x_beams or beam_name in j.y_beams:
+                cb = self.snapshot.columns.get(j.column_below) if j.column_below else None
+                if cb and cb.section and cb.section.is_valid_geometry:
+                    return self._sec_to_col_dims(cb.section)
+        return self._sec_to_col_dims(None)
+
     def _serialize_typification_summary(self) -> Dict[str, Any]:
         s = self.typ_summary
         if s is None:
@@ -735,8 +961,10 @@ class SteelConnBridgeAPI:
                 "tw_mm": round(b_sec.tw * 1000.0, 1),
             } if b_sec else {"d_mm": 400.0, "bf_mm": 200.0, "tf_mm": 15.0, "tw_mm": 10.0}
 
+            col_dims = self._find_col_dims_for_beam(grp.governing_beam_name)
             d = grp.to_dict()
             d["beam_dims"] = sec_dims
+            d["col_dims"] = col_dims
             d["member_tags_preview"] = grp.member_tags[:40]
             del d["member_names"]
             del d["member_tags"]
@@ -845,6 +1073,8 @@ class SteelConnBridgeAPI:
 
             rows = []
             for s in self.scwb_results:
+                cb = self.snapshot.columns.get(s.bottom_col_name)
+                ct = self.snapshot.columns.get(s.above_col_name) if s.above_col_name in self.snapshot.columns else None
                 rows.append({
                     "joint_name": s.joint_name,
                     "story": s.story,
@@ -852,6 +1082,8 @@ class SteelConnBridgeAPI:
                     "bottom_col_label": s.bottom_col_label,
                     "bottom_col_section": s.bottom_col_section,
                     "above_col_section": s.above_col_section,
+                    "col_dims": self._sec_to_col_dims(cb.section if cb else None),
+                    "above_col_dims": self._sec_to_col_dims(ct.section if ct else None) if ct else None,
                     "overall_ok": s.overall_ok,
                     "dir_x": s.dir_x.to_dict() if s.dir_x else None,
                     "dir_y": s.dir_y.to_dict() if s.dir_y else None,
@@ -894,6 +1126,10 @@ class SteelConnBridgeAPI:
                     "bf_mm": round(c_sec.bf * 1000.0, 1) if c_sec else 350.0,
                     "tf_mm": round(c_sec.tf * 1000.0, 1) if c_sec else 15.0,
                     "tw_mm": round(c_sec.tw * 1000.0, 1) if c_sec else 12.0,
+                    "d2_mm": round(c_sec.d_sec2 * 1000.0, 1) if c_sec else 350.0,
+                    "bf2_mm": round(c_sec.bf_sec2 * 1000.0, 1) if c_sec else 350.0,
+                    "tf2_mm": round(c_sec.tf_sec2 * 1000.0, 1) if c_sec else 15.0,
+                    "tw2_mm": round(c_sec.tw_sec2 * 1000.0, 1) if c_sec else 12.0,
                     "beam_d_mm": d_bm_mm,
                 }
                 rows.append(item)

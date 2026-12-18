@@ -122,6 +122,11 @@ class SectionGeometry:
     bf_bot: float = 0.0              # عرض بال پایینی (در مقاطع نامتقارن)
     tf_bot: float = 0.0              # ضخامت بال پایینی
     r_fillet: float = 0.0            # شعاع ماهیچه (در صورت وجود)
+    # ابعاد مقطع I دوم در ستون صلیبی نامتقارن (CRS_ASYM) — در صورت صفر بودن برابر مقطع اول فرض می‌شود
+    d2: float = 0.0
+    bf2: float = 0.0
+    tf2: float = 0.0
+    tw2: float = 0.0
 
     # مشخصات مقطعی (متر، متر مربع، متر مکعب، متر به توان چهار)
     area: float = 0.0
@@ -150,12 +155,30 @@ class SectionGeometry:
         """فاصله k برای کنترل‌های جان (در نبود ماهیچه برابر tf)."""
         return self.tf + self.r_fillet if self.r_fillet > 0 else self.tf
 
+    @property
+    def d_sec2(self) -> float:
+        return self.d2 if self.d2 > 1e-6 else self.d
+
+    @property
+    def bf_sec2(self) -> float:
+        return self.bf2 if self.bf2 > 1e-6 else self.bf
+
+    @property
+    def tf_sec2(self) -> float:
+        return self.tf2 if self.tf2 > 1e-6 else self.tf
+
+    @property
+    def tw_sec2(self) -> float:
+        return self.tw2 if self.tw2 > 1e-6 else self.tw
+
     def effective_shear_area(self, local_axis: str = "V2") -> float:
-        """مساحت موثر برشی چشمه اتصال برای هر نوع مقطع (دیگر وابسته به نام BOX/CRS نیست)."""
+        """مساحت موثر برشی چشمه اتصال برای هر نوع مقطع (شامل صلیبی متقارن و نامتقارن)."""
         if self.shape_family == "BOX":
             return 2.0 * self.d * self.tw
-        if self.shape_family == "CRS":
-            return self.d * self.tw + 2.0 * self.bf * self.tf
+        if self.shape_family in ("CRS", "CRS_ASYM"):
+            if local_axis == "V2":
+                return self.d * self.tw + 2.0 * self.bf_sec2 * self.tf_sec2
+            return self.d_sec2 * self.tw_sec2 + 2.0 * self.bf * self.tf
         if self.shape_family == "DOUBLE_I":
             return 2.0 * self.d * self.tw
         if self.shape_family in ("I", "CHANNEL", "TEE"):

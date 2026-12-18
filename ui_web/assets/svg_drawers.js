@@ -79,9 +79,14 @@ const SVGDrawers = (() => {
       const ro = d / 2, ri = Math.max(0, ro - tw);
       shapes += `<circle cx="${cx}" cy="${cy}" r="${ro}" fill="#38bdf8" fill-opacity="0.85" stroke="#0284c7" stroke-width="${(maxDim * 0.008).toFixed(1)}"/>`;
       if (ri > 0) shapes += `<circle cx="${cx}" cy="${cy}" r="${ri}" fill="var(--canvas-bg)" stroke="#0284c7" stroke-width="${(maxDim * 0.006).toFixed(1)}"/>`;
-    } else if (shape === 'CRS_GENERAL') {
+    } else if (shape === 'CRS_GENERAL' || shape === 'CRS' || shape === 'CRS_ASYM') {
+      const d2 = (shape === 'CRS_ASYM' && Number(spec.d2_mm) > 0) ? Number(spec.d2_mm) : d;
+      const bf2 = (shape === 'CRS_ASYM' && Number(spec.bf2_mm) > 0) ? Number(spec.bf2_mm) : bf;
+      const tf2 = (shape === 'CRS_ASYM' && Number(spec.tf2_mm) > 0) ? Number(spec.tf2_mm) : tf;
+      const tw2 = (shape === 'CRS_ASYM' && Number(spec.tw2_mm) > 0) ? Number(spec.tw2_mm) : tw;
+      const hw2 = Math.max(4, d2 - 2 * tf2);
       shapes += r(-bf / 2, -d / 2, bf, tf) + r(-bf / 2, d / 2 - tf, bf, tf) + r(-tw / 2, -d / 2 + tf, tw, hw);
-      shapes += r(-d / 2, -bf / 2, tf, bf) + r(d / 2 - tf, -bf / 2, tf, bf) + r(-d / 2 + tf, -tw / 2, hw, tw);
+      shapes += r(-d2 / 2, -bf2 / 2, tf2, bf2) + r(d2 / 2 - tf2, -bf2 / 2, tf2, bf2) + r(-d2 / 2 + tf2, -tw2 / 2, hw2, tw2);
     } else if (shape === 'DOUBLE_I') {
       for (const ox of [-(gap / 2 + bf), gap / 2]) {
         shapes += r(ox, -d / 2, bf, tf) + r(ox, d / 2 - tf, bf, tf) + r(ox + bf / 2 - tw / 2, -d / 2 + tf, tw, hw);

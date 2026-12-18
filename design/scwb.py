@@ -182,11 +182,16 @@ def _check_scwb_direction(
         denom = max(0.2 * h_avg, h_avg - mean_d_beam)
         sum_mpc_star = (mpc_top + mpc_bot) * (h_avg / denom)
     else:
-        # گره بام: فقط ستون پایینی وجود دارد (مطابق مبحث ۱۰ گره بام در شرایطی از این کنترل معاف است)
+        # گره بام: مطابق بند 10-3-3-3-3 اگر Pu < 0.3*Ag*Fy باشد از کنترل ستون قوی معاف است
         sum_mpc_star = mpc_bot
-        res.note = "گره بام (بررسی معافیت بند 10-3-3-3-3)"
+        roof_exempt = pu_bot < 0.30 * py_bot - 1e-6
+        if roof_exempt:
+            res.note = "معاف — گره بام با Pu < 0.3·Ag·Fy (بند 10-3-3-3-3)"
+        else:
+            res.note = "گره بام با Pu ≥ 0.3·Ag·Fy (مشمول کنترل SCWB)"
 
     ratio = (sum_mpc_star / sum_mpb_star) if sum_mpb_star > 1e-6 else 99.0
+    is_exempt_roof = (col_top is None) and (pu_bot < 0.30 * py_bot - 1e-6)
 
     res.pu_above_kN = round(pu_top, 2)
     res.pu_below_kN = round(pu_bot, 2)
@@ -197,7 +202,7 @@ def _check_scwb_direction(
     res.sum_mpc_star_kNm = round(sum_mpc_star, 2)
     res.sum_mpb_star_kNm = round(sum_mpb_star, 2)
     res.ratio = round(ratio, 3)
-    res.is_ok = ratio >= params.scwb_min_ratio - 1e-6
+    res.is_ok = True if is_exempt_roof else (ratio >= params.scwb_min_ratio - 1e-6)
     return res
 
 

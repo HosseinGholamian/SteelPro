@@ -39,6 +39,7 @@ class PanelZoneDirectionResult:
     sum_T_kN: float = 0.0
     max_T_kN: float = 0.0
     critical_beam: str = ""
+    crit_lb_mm: float = 0.0
     col_shear_kN: float = 0.0
     vup_kN: float = 0.0
     pu_col_kN: float = 0.0
@@ -125,7 +126,8 @@ class JointPanelZoneResult:
 # ==============================================================================
 def get_column_axis_mapping(col: ColumnData, global_dir: str) -> Dict[str, Any]:
     """
-    نگاشت دقیق جهت سراسری X یا Y به محورهای محلی 2 و 3 ستون با لحاظ زاویه چرخش ستون.
+    نگاشت دقیق جهت سراسری X یا Y به محورهای محلی 2 و 3 ستون با لحاظ زاویه چرخش ستون
+    و پشتیبانی کامل از ستون صلیبی متقارن (CRS) و نامتقارن (CRS_ASYM).
     """
     sec = col.section
     if sec is None or not sec.is_valid_geometry:
@@ -134,46 +136,60 @@ def get_column_axis_mapping(col: ColumnData, global_dir: str) -> Dict[str, Any]:
     ang = abs(col.local_angle_deg) % 180.0
     is_rot_90 = 45.0 <= ang <= 135.0
     uses_strong_33 = (global_dir == "X" and not is_rot_90) or (global_dir == "Y" and is_rot_90)
+    is_crs = sec.shape_family in ("CRS", "CRS_ASYM")
 
     if uses_strong_33:
         d_in_plane = sec.d
         b_face = sec.bf
+        tf_active = sec.tf if sec.tf > 0 else sec.tw
+        tw_active = sec.tw if sec.tw > 0 else sec.tf
+        tw_other = sec.tw_sec2 if sec.tw_sec2 > 0 else tw_active
         z_in_plane = sec.z33
         z_ortho = sec.z22
         shear_comp = "V2"
         ortho_m_comp = "M2"
         local_shear_axis = "V2"
     else:
-        d_in_plane = sec.bf
-        b_face = sec.d
+        if is_crs:
+            d_in_plane = sec.d_sec2
+            b_face = sec.bf_sec2
+            tf_active = sec.tf_sec2 if sec.tf_sec2 > 0 else sec.tw_sec2
+            tw_active = sec.tw_sec2 if sec.tw_sec2 > 0 else sec.tf_sec2
+            tw_other = sec.tw if sec.tw > 0 else tw_active
+        else:
+            d_in_plane = sec.bf
+            b_face = sec.d
+            tf_active = sec.tf if sec.tf > 0 else sec.tw
+            tw_active = sec.tw if sec.tw > 0 else sec.tf
+            tw_other = tw_active
         z_in_plane = sec.z22
         z_ortho = sec.z33
         shear_comp = "V3"
         ortho_m_comp = "M3"
         local_shear_axis = "V3"
 
-    # ضخامت موثر جان ستون و ارتفاع خالص جان
     if sec.shape_family in ("BOX", "DOUBLE_I"):
-        tw_eff = 2.0 * sec.tw
-        h_clear = max(0.02, d_in_plane - 2.0 * sec.tf)
+        tw_eff = 2.0 * tw_active
+        h_clear = max(0.02, d_in_plane - 2.0 * tf_active)
         n_doubler_sides = 2
-    elif sec.shape_family == "CRS":
-        tw_eff = sec.tw
-        h_clear = max(0.02, (d_in_plane - 2.0 * sec.tf) / 2.0 - sec.tw / 2.0)
+    elif is_crs:
+        tw_eff = tw_active
+        h_clear = max(0.02, (d_in_plane - 2.0 * tf_active) / 2.0 - tw_other / 2.0)
         n_doubler_sides = 2
     else:
-        tw_eff = sec.tw if sec.tw > 0 else sec.tf
-        h_clear = max(0.02, d_in_plane - 2.0 * sec.tf)
+        tw_eff = tw_active
+        h_clear = max(0.02, d_in_plane - 2.0 * tf_active)
         n_doubler_sides = 2
 
+    k_val = (tf_active + sec.r_fillet) if sec.r_fillet > 0 else tf_active
     return {
         "uses_strong_33": uses_strong_33,
         "d_in_plane": d_in_plane,
         "b_face": b_face,
-        "tf_col": sec.tf if sec.tf > 0 else sec.tw,
-        "tw_col": sec.tw if sec.tw > 0 else sec.tf,
+        "tf_col": tf_active,
+        "tw_col": tw_active,
         "tw_eff": max(1e-4, tw_eff),
-        "k_col": sec.k_fillet if sec.k_fillet > 0 else (sec.tf if sec.tf > 0 else sec.tw),
+        "k_col": k_val,
         "h_clear": h_clear,
         "z_in_plane": z_in_plane,
         "z_ortho": z_ortho,
@@ -266,21 +282,23 @@ def _evaluate_panel_zone_direction(
 
         d_eff = max(0.05, bm.section.d - bm.section.tf)
         t_force = mf / d_eff
-        beam_forces_t.append((bname, t_force, d_eff, lb))
+        beam_forces_t.append((bname, t_force, d_eff, lb, mf))
 
     if not beam_forces_t:
         res.has_beams = False
         return res
 
     total_t = sum(x[1] for x in beam_forces_t)
-    crit_name, max_t, crit_deff, crit_lb = max(beam_forces_t, key=lambda x: x[1])
+    sum_mf = sum(x[4] for x in beam_forces_t)
+    crit_name, max_t, crit_deff, crit_lb, _ = max(beam_forces_t, key=lambda x: x[1])
     avg_deff = sum(x[2] for x in beam_forces_t) / len(beam_forces_t)
 
-    # ۲) برش ستون (مخالف جهت کوپل تیرها) و برش طراحی چشمه اتصال Vup
+    # ۲) برش ظرفیتی ستون (مخالف جهت کوپل تیرها مطابق بند 10-3-3-3-9: V_col = ΣMf / H_avg در گره میانی؛ 0 در بام)
     if col_top is not None:
-        v_col = get_column_gravity_component(col_top, lm, ax["shear_comp"], "start")
+        h_avg_col = max(1.0, 0.5 * (col_top.length_real + col_bot.length_real))
+        v_col = sum_mf / h_avg_col
     else:
-        v_col = get_column_gravity_component(col_bot, lm, ax["shear_comp"], "end")
+        v_col = 0.0
 
     vup = max(0.0, total_t - abs(v_col))
 
@@ -411,6 +429,7 @@ def _evaluate_panel_zone_direction(
     res.sum_T_kN = round(total_t, 2)
     res.max_T_kN = round(max_t, 2)
     res.critical_beam = crit_name
+    res.crit_lb_mm = round(crit_lb * 1000.0, 1)
     res.col_shear_kN = round(v_col, 2)
     res.vup_kN = round(vup, 2)
     res.pu_col_kN = round(pu_col, 2)
