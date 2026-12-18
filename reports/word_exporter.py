@@ -17,7 +17,7 @@ from __future__ import annotations
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 from xml.sax.saxutils import escape as xml_escape
 
 from docx import Document
@@ -1097,6 +1097,119 @@ def _add_panel_zone_chapter(
 # ==============================================================================
 # ۶. نقطه ورود اصلی تولید دفترچه محاسبات Word
 # ==============================================================================
+
+def _add_beam_bracing_chapter(
+    b: _CalcDocBuilder,
+    bracing_results: List[Any],
+    max_detailed: int = 5,
+) -> None:
+    need_list = [r for r in bracing_results if getattr(r, "bracing_needed", False)]
+    b.doc.add_page_break()
+    b.add_h("۶. طراحی مهار جانبی و پیچشی تیرهای فولادی (Beam Bracing / Fly-Brace)", level=1, size=14.5)
+    b.add_p(
+        f"مطابق بندهای ۱۰-۳-۲-۸-۱ (IMF) و ۱۰-۳-۲-۸-۲ (SMF) مبحث دهم و پیوست ۶ آیین‌نامه AISC 360، "
+        f"تعداد {len(bracing_results)} تیر قاب خمشی کنترل شد که از این میان {len(need_list)} تیر دارای دهانه بیشتر از "
+        f"حداکثر فاصله مجاز (Lb,max) بوده و در مجموع نیازمند {sum(r.n_braces for r in need_list)} نقطه مهار جانبی/پیچشی هستند.",
+        bold=True,
+    )
+
+    b.add_step_banner("روابط مبنای آیین‌نامه‌ای مهار پیچشی نقطه‌ای (Fly-Brace به دال بتنی)", "مبحث ۱۰ / AISC 360 App.6")
+    b.add_mathcad_block([
+        (
+            "حداکثر فاصله مجاز مهار جانبی لرزه‌ای (Lb,max)",
+            _mv("L", "b,max") + _mr(" = ") + _mv("k", "b") + _mv("r", "y") + _mfrac(_mv("E"), _mv("R", "y") + _mv("F", "y"))
+            + _mr("    (IMF: k_b = 0.19  |  SMF: k_b = 0.095)"),
+            "بند ۱۰-۳-۲-۸", None,
+        ),
+        (
+            "لنگر مهاربندی و سختی ایده‌آل سیستم (βT)",
+            _mv("M", "br") + _mr(" = 0.02") + _mv("M", "r") + _mr("   |   ")
+            + _mv("β", "T") + _mr(" = ") + _mfrac(_mr("1"), _mr("φ")) + _mfrac(_mr("2.4") + _mv("L") + _mv("M", "r", "2"), _mv("n") + _mv("E") + _mv("I", "y,eff") + _mv("C", "b", "2")),
+            "φ = 0.75", None,
+        ),
+        (
+            "سختی اعوجاجی جان با سخت‌کننده و سختی مورد نیاز مهاربند",
+            _mv("β", "sec") + _mr(" = ") + _mfrac(_mr("3.3") + _mv("E"), _mv("h", "0"))
+            + _mparen(_mfrac(_mr("1.5") + _mv("h", "0") + _mv("t", "w", "3"), _mr("12")) + _mr(" + ") + _mfrac(_mv("t", "st") + _mv("b", "s", "3"), _mr("12")))
+            + _mr("   ⇒   ") + _mv("β", "br") + _mr(" = ") + _mfrac(_mv("β", "T"), _mr("1 - ") + _mfrac(_mv("β", "T"), _mv("β", "sec"))),
+            "AISC 360 App.6", None,
+        ),
+        (
+            "نیروی محوری عضو مایل (Fly-Brace) و سختی تأمین‌شده",
+            _mv("P", "u") + _mr(" = ") + _mfrac(_mv("M", "br"), _mv("h", "0") + _mr("·cosθ")) + _mr("   |   ")
+            + _mv("β", "br,prov") + _mr(" = ") + _mfrac(_mv("E") + _mv("A", "g") + _mv("h", "0", "2") + _mr("cos²θ"), _mv("L", "brace")),
+            "کنترل مقاومت + سختی", None,
+        ),
+    ])
+
+    if not need_list:
+        b.add_p("تمامی تیرهای مدل دارای طول آزاد کمتر از حد مجاز Lb,max هستند و نیازی به مهار میانی ندارند.", bold=True)
+        return
+
+    b.add_h("۶-۱. جدول خلاصه طراحی مهار جانبی تیرهای نیازمند مهار", level=2, size=12)
+    rows = [
+        [
+            r.story, r.beam_label, r.beam_section, f"{r.span_L_m:.2f} / {r.lb_max_m:.2f}",
+            f"{r.n_braces} ({', '.join(str(p) for p in r.brace_positions_m[:3])})", r.selected_profile,
+            f"2×{r.stiffener_width_each_mm:.0f}×{r.stiffener_thickness_mm:.0f}" if r.stiffener_needed else "-",
+            f"PL{r.embed_plate_l_mm:.0f}×{r.embed_plate_t_mm:.0f} ({r.stud_count}×Ø{r.stud_diam_mm:.0f})",
+            "قبول (OK)" if r.is_ok else "رد (NG)",
+        ]
+        for r in need_list[:35]
+    ]
+    b.make_table(
+        ["طبقه", "تیر", "مقطع", "L / Lb,max (m)", "n (محل نصب m)", "نبشی مایل", "سخت‌کننده جان", "صفحه مدفون / گل‌میخ", "وضعیت"],
+        rows, status_col=8,
+    )
+
+    detailed = []
+    seen = set()
+    for r in need_list:
+        sig = (r.beam_section, r.ductility, r.n_braces, r.selected_profile)
+        if sig not in seen:
+            seen.add(sig)
+            detailed.append(r)
+        if len(detailed) >= max_detailed:
+            break
+
+    b.add_h(f"۶-۲. حل تشریحی گام‌به‌گام برای {len(detailed)} تیپ شاخص مهار جانبی تیر", level=2, size=12)
+    for r in detailed:
+        b.add_step_banner(
+            f"تیر {r.beam_label} ({r.beam_section} — {r.ductility}) | طبقه {r.story} | L = {r.span_L_m} m",
+            f"نبشی {r.selected_profile} | n={r.n_braces} | Max D/C = {r.max_dcr:.3f}",
+        )
+        steps = [
+            (
+                "کنترل طول مهارنشده و تعیین تعداد مهار (n)",
+                _mv("L", "b,max") + _mr(f" = {r.lb_max_m:.2f} m < L = {r.span_L_m:.2f} m  ⇒  n = {r.n_braces}  ⇒  ")
+                + _mv("L", "b,act") + _mr(f" = {r.actual_lb_m:.2f} m ≤ {r.lb_max_m:.2f} m"),
+                "بند ۱۰-۳-۲-۸", r.actual_lb_m <= r.lb_max_m + 1e-3,
+            ),
+            (
+                "لنگر و نیروی مهاربندی بال فشاری",
+                _mv("M", "r") + _mr(f" = {r.mr_kNm:.1f} kN·m  ⇒  ") + _mv("M", "br") + _mr(f" = {r.mbr_kNm:.2f} kN·m  ⇒  ")
+                + _mv("P", "u") + _mr(" = ") + _mfrac(_mr(f"{r.mbr_kNm:.2f}"), _mr(f"{r.h0_mm/1000:.3f}×cos{r.brace_angle_deg:.0f}°"))
+                + _mr(f" = {r.pu_axial_kN:.2f} kN"),
+                f"Fh = {r.pbr_horiz_kN:.2f} kN", None,
+            ),
+            (
+                "سختی سیستم (βT)، جان با سخت‌کننده (βsec) و سختی مهاربند (βbr)",
+                _mv("β", "T") + _mr(f" = {r.beta_t_kNm_rad:.1f} ,  ") + _mv("β", "sec")
+                + _mr(f" = {r.beta_sec_unstiff_kNm_rad:.1f} → {r.beta_sec_final_kNm_rad:.1f}  ⇒  ")
+                + _mv("β", "br,req") + _mr(f" = {r.beta_br_req_kNm_rad:.1f} ≤ {r.beta_br_prov_kNm_rad:.1f} kN·m/rad"),
+                f"سخت‌کننده: 2×{r.stiffener_width_each_mm:.0f}×{r.stiffener_thickness_mm:.0f}" if r.stiffener_needed else "بدون سخت‌کننده",
+                r.beta_br_prov_kNm_rad >= r.beta_br_req_kNm_rad,
+            ),
+            (
+                "کنترل عضو مهاربند، جوش و گل‌میخ‌های صفحه مدفون",
+                _mr(f"{r.selected_profile} (L={r.brace_length_mm:.0f}mm, KL/r={r.slenderness_klr:.1f}, φPc={r.phi_pn_comp_kN:.1f}kN)  |  "
+                    f"Weld aw={r.weld_aw_mm:.0f}/L={r.weld_length_sel_mm:.0f}mm  |  {r.stud_count}×Ø{r.stud_diam_mm:.0f} (Inter={r.stud_interaction_dcr:.3f})"),
+                "قبول (OK)" if r.is_ok else "رد (NG)", r.is_ok,
+            ),
+        ]
+        b.add_mathcad_block(steps)
+
+
 def export_calculation_book_docx(
     filepath: str | Path,
     project_name: str,
@@ -1105,6 +1218,7 @@ def export_calculation_book_docx(
     pz_results: Optional[List[JointPanelZoneResult]] = None,
     scwb_results: Optional[List[JointSCWBResult]] = None,
     bom_report: Optional[ProjectBOMReport] = None,
+    beam_bracing_results: Optional[List[Any]] = None,
     embed_schematics: bool = True,
     params: Optional[DesignParameters] = None,
     max_detailed_scwb: int = 6,
@@ -1243,6 +1357,9 @@ def export_calculation_book_docx(
                 b.add_p("پیشنهادهای اقتصادی تجمیع ضخامت ورق برای کاهش پرت:", bold=True)
                 for s in bom_report.consolidation_suggestions:
                     b.add_p(f"• {s.note}")
+
+        if beam_bracing_results:
+            _add_beam_bracing_chapter(b, beam_bracing_results)
 
         doc.save(out_path)
         log.info(f"✔ دفترچه محاسبات تشریحی Word ذخیره شد: {out_path}")

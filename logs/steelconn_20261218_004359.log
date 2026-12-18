@@ -1,9 +1,0 @@
-2026-12-18 00:43:59 | INFO    | SteelConnPro:178 | سیستم لاگ و دیباگ فعال شد. فایل لاگ: D:\uni\fooladProject\SteelConnPro\logs\steelconn_20261218_004359.log
-2026-12-18 00:43:59 | INFO    | SteelConnPro.WebAPI:112 | هسته دسکتاپ SteelConnPro v2 آماده به کار است.
-2026-12-18 00:44:00 | INFO    | SteelConnPro.WebAPI:409 | Snapshot آفلاین بارگذاری شد: snapshot_phase1_test.json
-2026-12-18 00:44:00 | INFO    | SteelConnPro.Typifier:228 | ▶ شروع مرحله: اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات
-2026-12-18 00:44:00 | INFO    | SteelConnPro.Typifier:360 | تیپ‌بندی کامل شد: 150 تیر گیردار -> 10 تیپ نهایی (کاهش 93.3% تنوع اجرایی)
-2026-12-18 00:44:00 | INFO    | SteelConnPro.Typifier:232 | ✔ پایان مرحله 'اجرای موتور طراحی و تیپ‌بندی خودکار اتصالات' (0.03s)
-2026-12-18 00:44:00 | INFO    | SteelConnPro.Nesting:228 | ▶ شروع مرحله: تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)
-2026-12-18 00:44:00 | INFO    | SteelConnPro.Nesting:696 | چیدمان شیت کامل شد -> 71 شیت (6000x1500mm) | وزن خالص: 111,599 kg | وزن خرید: 158,538 kg | پرت کل: 29.6% | پیشنهاد تجمیع: 1
-2026-12-18 00:44:00 | INFO    | SteelConnPro.Nesting:232 | ✔ پایان مرحله 'تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)' (0.10s)

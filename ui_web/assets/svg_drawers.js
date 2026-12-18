@@ -479,5 +479,60 @@ const SVGDrawers = (() => {
     </svg>`;
   }
 
-  return { drawSection, drawConnection, drawSCWB, drawPanelZone, drawCutMap, drawFloorPlan, drawGussetPlate, drawEBFLink };
+
+  function drawBeamBracing(it) {
+    const okCol = it.is_ok ? '#10b981' : '#ef4444';
+    const positions = it.brace_positions_m || [];
+    const L = Math.max(1, it.span_L_m || 6);
+    const xL = 365, xR = 655, wSpan = xR - xL;
+    let ptsSvg = '';
+    for (const sm of (it.secondary_brace_positions_m || [])) {
+      const sx = xL + (sm / L) * wSpan;
+      ptsSvg += `<line x1="${sx.toFixed(1)}" y1="104" x2="${sx.toFixed(1)}" y2="172" stroke="#10b981" stroke-width="2" stroke-dasharray="3,2"/>
+        <rect x="${(sx - 4).toFixed(1)}" y="110" width="8" height="8" fill="#10b981"/><text x="${sx.toFixed(1)}" y="190" text-anchor="middle" fill="#10b981" font-size="8.5" font-family="Consolas">${sm}m</text>`;
+    }
+    for (const pm of positions) {
+      const px = xL + (pm / L) * wSpan;
+      ptsSvg += `<line x1="${px.toFixed(1)}" y1="100" x2="${px.toFixed(1)}" y2="178" stroke="#f97316" stroke-width="2.5" stroke-dasharray="5,3"/>
+        <circle cx="${px.toFixed(1)}" cy="166" r="5" fill="#f97316" stroke="#fff" stroke-width="1.2"/><text x="${px.toFixed(1)}" y="188" text-anchor="middle" fill="#f97316" font-size="9" font-weight="800" font-family="Consolas">${pm}m</text>`;
+    }
+    return `<svg viewBox="0 0 690 285">
+      ${_gridPattern('gFb', 26)}
+      <rect width="690" height="285" fill="url(#gFb)"/>
+      <text x="165" y="20" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="800" font-family="Consolas">Cross-Section Detail (${it.beam_section})</text>
+      <rect x="28" y="42" width="285" height="36" fill="#64748b" fill-opacity="0.32" stroke="#94a3b8" stroke-width="1.6"/>
+      <text x="170" y="63" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas">Concrete Slab / Composite Deck (Top Braced)</text>
+      <rect x="65" y="78" width="84" height="11" fill="#38bdf8" stroke="#0284c7"/>
+      <rect x="65" y="205" width="84" height="11" fill="#38bdf8" stroke="#0284c7"/>
+      <rect x="102" y="89" width="10" height="116" fill="#38bdf8" stroke="#0284c7"/>
+      ${it.stiffener_needed ? `<rect x="70" y="90" width="32" height="114" fill="#f97316" fill-opacity="0.45" stroke="#f97316" stroke-width="1.4"/><rect x="112" y="90" width="32" height="114" fill="#f97316" fill-opacity="0.45" stroke="#f97316" stroke-width="1.4"/>` : ''}
+      ${it.bracing_type === 'NODAL_TORSIONAL' && it.n_braces > 0 ? `
+        <rect x="218" y="78" width="56" height="8" fill="#eab308" stroke="#fff" stroke-width="1"/>
+        <line x1="232" y1="78" x2="232" y2="54" stroke="#f8fafc" stroke-width="2.5"/><circle cx="232" cy="54" r="3" fill="#f8fafc"/>
+        <line x1="260" y1="78" x2="260" y2="54" stroke="#f8fafc" stroke-width="2.5"/><circle cx="260" cy="54" r="3" fill="#f8fafc"/>
+        <line x1="138" y1="205" x2="246" y2="86" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
+        <line x1="138" y1="205" x2="160" y2="181" stroke="#ef4444" stroke-width="4"/>
+        <line x1="224" y1="110" x2="246" y2="86" stroke="#ef4444" stroke-width="4"/>
+        <text x="212" y="168" fill="#38bdf8" font-size="10.5" font-weight="800" font-family="Consolas">${it.selected_profile}</text>
+        <text x="212" y="183" fill="#f59e0b" font-size="9.5" font-weight="700" font-family="Consolas">Pu=${it.pu_axial_kN} kN (θ=${it.brace_angle_deg}°)</text>
+        <text x="212" y="197" fill="#ef4444" font-size="9.2" font-family="Consolas">Weld: aw=${it.weld_aw_mm}, L=${it.weld_length_sel_mm}mm</text>
+        <text x="165" y="246" text-anchor="middle" fill="#eab308" font-size="10" font-weight="700" font-family="Consolas">Embed: PL${it.embed_plate_l_mm}×${it.embed_plate_w_mm}×${it.embed_plate_t_mm} | ${it.stud_count}×Ø${it.stud_diam_mm} (Vu=${it.stud_vu_kN}, Tu=${it.stud_tu_kN}kN)</text>
+      ` : `<text x="170" y="248" text-anchor="middle" fill="${okCol}" font-size="10.5" font-weight="700" font-family="Consolas">${it.n_braces > 0 ? `${it.bracing_type}: ${it.selected_profile} | Pbr=${it.pbr_horiz_kN} kN` : 'تیر بدون نیاز به مهار میانی (L ≤ Lb,max)'}</text>`}
+      ${it.stiffener_needed ? `<text x="165" y="264" text-anchor="middle" fill="#fb923c" font-size="10" font-weight="700" font-family="Consolas">Web Stiffener: 2×(${it.stiffener_width_each_mm}×${it.stiffener_thickness_mm}mm) | bs=${it.stiffener_bs_total_mm}mm</text>` : ''}
+      <line x1="335" y1="16" x2="335" y2="270" stroke="var(--border)" stroke-dasharray="4,4"/>
+      <text x="510" y="20" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="800" font-family="Consolas">Beam Elevation & Brace Spacing (${it.ductility})</text>
+      <rect x="${xL - 16}" y="82" width="16" height="118" fill="#475569" stroke="#94a3b8"/>
+      <rect x="${xR}" y="82" width="16" height="118" fill="#475569" stroke="#94a3b8"/>
+      <rect x="${xL}" y="114" width="${wSpan}" height="52" fill="#1e3a5f" fill-opacity="0.6" stroke="#38bdf8" stroke-width="1.8"/>
+      <rect x="${xL}" y="114" width="${wSpan}" height="7" fill="#38bdf8"/>
+      <rect x="${xL}" y="159" width="${wSpan}" height="7" fill="#38bdf8"/>
+      ${ptsSvg}
+      ${_dimH(xL, xR, 92, `Span L = ${it.span_L_m} m`, 10.5, '#38bdf8')}
+      <text x="510" y="210" text-anchor="middle" fill="${okCol}" font-size="11" font-weight="800" font-family="Consolas">Lb,actual = ${it.actual_lb_m} m  ${it.actual_lb_m <= it.lb_max_m + 1e-3 ? '≤' : '>'}  Lb,max = ${it.lb_max_m} m  (n = ${it.n_braces})</text>
+      <text x="510" y="232" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="Consolas">Mr = ${it.mr_kNm} kN·m | Mbr = ${it.mbr_kNm} kN·m | βbr = ${it.beta_br_req_kNm_rad} / ${it.beta_br_prov_kNm_rad}</text>
+      <text x="510" y="252" text-anchor="middle" fill="var(--text)" font-size="10" font-family="Consolas">Max DCR = ${it.max_dcr}  |  Status: ${it.is_ok ? 'PASS (OK)' : 'CHECK (NG)'}</text>
+    </svg>`;
+  }
+
+  return { drawSection, drawConnection, drawSCWB, drawPanelZone, drawCutMap, drawFloorPlan, drawGussetPlate, drawEBFLink, drawBeamBracing };
 })();

@@ -17,6 +17,7 @@ const App = (() => {
     scwbRows: [],
     pzRows: [],
     gussetsData: [],
+    fbRows: [],
     bomData: null,
     planData: null,
     planBaseVB: null,
@@ -89,6 +90,7 @@ const App = (() => {
         document.querySelectorAll('.page').forEach((p) => p.classList.remove('active'));
         $('page-' + key).classList.add('active');
         if (key === 'floorplan' && !state.planData && state.hasSnap) loadFloorPlan();
+        if (key === 'staircase' && window.StairUI) StairUI.onPageOpen();
       });
     });
   }
@@ -197,6 +199,7 @@ const App = (() => {
 
     const sel = $('selPlanStory');
     sel.innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
+    if ($('stPlanStory')) $('stPlanStory').innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     state.planData = null;
   }
 
@@ -908,6 +911,106 @@ const App = (() => {
       <div style="margin-top:6px;color:var(--warn);font-size:11px;">${(d.notes || []).join('<br>')}</div>`;
   }
 
+
+  // ==================== منوی ۸: مهار جانبی و پیچشی تیرها (Fly-Brace) ====================
+  async function runBeamBracingScan() {
+    const req = {
+      bracing_type: $('fbType').value,
+      brace_angle_deg: Number($('fbAngle').value) || 45,
+      fc_slab_mpa: Number($('fbFc').value) || 25,
+      at_plastic_hinge: $('fbHinge').checked,
+      consider_secondary_beams: $('fbUseSec') ? $('fbUseSec').checked : true,
+      fixed_only: true,
+    };
+    const d = await callApi('run_beam_bracing_scan', [req], 'در حال اسکن و طراحی مهار جانبی کل تیرهای مدل...');
+    if (!d) return;
+    state.fbRows = d.rows || [];
+    $('kpiFbTot').textContent = d.total;
+    $('kpiFbNeed').textContent = d.need_count;
+    $('kpiFbQty').textContent = d.total_braces_qty;
+    $('kpiFbOk').textContent = d.passed;
+    $('kpiFbNg').textContent = d.failed;
+    renderBeamBracingTable();
+    if (state.fbRows.length) selectBeamBracingRow(0);
+    toast(`کنترل مهار جانبی ${d.total} تیر کامل شد (${d.need_count} تیر نیازمند ${d.total_braces_qty} نقطه مهار).`);
+  }
+
+  async function calcBeamBracingQuick() {
+    const req = {
+      d_mm: Number($('fbQD').value) || 400,
+      bf_mm: Number($('fbQBf').value) || 180,
+      tf_mm: Number($('fbQTf').value) || 13.5,
+      tw_mm: Number($('fbQTw').value) || 8.6,
+      span_L_m: Number($('fbQL').value) || 7.5,
+      fy_mpa: Number($('fbQFy').value) || 240,
+      ductility: $('fbQDuc').value,
+      n_braces: Number($('fbQN').value) || 0,
+      bracing_type: $('fbType').value,
+      brace_angle_deg: Number($('fbAngle').value) || 45,
+      fc_slab_mpa: Number($('fbFc').value) || 25,
+      at_plastic_hinge: $('fbHinge').checked,
+    };
+    const item = await callApi('calc_beam_bracing_quick', [req], 'در حال طراحی مهار جانبی تک‌تیر...');
+    if (!item) return;
+    renderBeamBracingDetail(item);
+    toast(`طراحی تک‌تیر انجام شد: ${item.selected_profile} | n=${item.n_braces} | Max DCR=${item.max_dcr}`);
+  }
+
+  function renderBeamBracingTable() {
+    const q = ($('searchFb') ? $('searchFb').value : '').toLowerCase();
+    const onlyNeed = $('chkFbOnlyNeed') ? $('chkFbOnlyNeed').checked : false;
+    const list = (state.fbRows || []).map((r, i) => ({ r, i })).filter(({ r }) =>
+      (!onlyNeed || r.bracing_needed) &&
+      (!q || r.beam_label.toLowerCase().includes(q) || r.beam_section.toLowerCase().includes(q) || r.story.toLowerCase().includes(q))
+    );
+    const body = $('tblFbBody');
+    if (!body) return;
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted)">موردی برای نمایش وجود ندارد.</td></tr>';
+      return;
+    }
+    body.innerHTML = list.slice(0, 250).map(({ r, i }) => `<tr onclick="App.selectBeamBracingRow(${i})" id="tr-fb-${i}">
+      <td class="ltr">${r.story}</td>
+      <td class="ltr" style="font-weight:700;">${r.beam_label}</td>
+      <td class="ltr">${r.beam_section}</td>
+      <td class="num">${r.span_L_m} / ${r.lb_max_m}m</td>
+      <td class="num">${r.n_braces}</td>
+      <td class="ltr">${r.selected_profile}</td>
+      <td class="ltr">${r.stiffener_needed ? `2×${r.stiffener_width_each_mm}×${r.stiffener_thickness_mm}` : '-'}</td>
+      <td>${!r.bracing_needed ? '<span class="pill info">بی‌نیاز</span>' : (r.is_ok ? '<span class="pill ok">OK</span>' : '<span class="pill bad">NG</span>')}</td>
+    </tr>`).join('');
+  }
+
+  function selectBeamBracingRow(idx) {
+    const item = (state.fbRows || [])[idx];
+    if (!item) return;
+    document.querySelectorAll('#tblFbBody tr').forEach((tr) => tr.classList.remove('selected'));
+    const el = $('tr-fb-' + idx);
+    if (el) el.classList.add('selected');
+    renderBeamBracingDetail(item);
+  }
+
+  function renderBeamBracingDetail(it) {
+    $('fbDetailTitle').textContent = `مهار جانبی تیر ${it.beam_label} (${it.beam_section} — ${it.ductility}) | ${it.story}`;
+    $('fbDetailMeta').textContent = `L=${it.span_L_m}m | Lb,max=${it.lb_max_m}m | n=${it.n_braces} | Max DCR=${it.max_dcr}`;
+    if (typeof ThreeViewers !== 'undefined') ThreeViewers.showBeamBracing('fbViewBox', it);
+    else if ($('fbViewBox')) $('fbViewBox').innerHTML = SVGDrawers.drawBeamBracing(it);
+
+    $('fbSummaryStrip').innerHTML =
+      `<div><b>نیاز مهاربندی:</b> Mr = <span class="ltr">${it.mr_kNm} kN·m</span> | Mbr = <span class="ltr">${it.mbr_kNm} kN·m</span> | نیروی افقی Fh = <b>${it.pbr_horiz_kN} kN</b> | نیروی محوری عضو مایل Pu = <b>${it.pu_axial_kN} kN</b></div>` +
+      `<div><b>سختی و سخت‌کننده:</b> βT = <span class="ltr">${it.beta_t_kNm_rad}</span> | βsec = <span class="ltr">${it.beta_sec_unstiff_kNm_rad} → ${it.beta_sec_final_kNm_rad}</span> | βbr = <b>${it.beta_br_req_kNm_rad}</b> (تأمین‌شده: <b>${it.beta_br_prov_kNm_rad}</b>) | سخت‌کننده: <b>${it.stiffener_needed ? `2×(${it.stiffener_width_each_mm}×${it.stiffener_thickness_mm}mm)` : 'نیاز ندارد'}</b></div>` +
+      `<div><b>عضو و صفحه مدفون:</b> نبشی <b>${it.selected_profile}</b> (L=${it.brace_length_mm}mm، جوش aw=${it.weld_aw_mm}/L=${it.weld_length_sel_mm}mm) | صفحه مدفون <b>PL${it.embed_plate_l_mm}×${it.embed_plate_w_mm}×${it.embed_plate_t_mm}</b> با <b>${it.stud_count}×Ø${it.stud_diam_mm}</b> (Vu=${it.stud_vu_kN}, Tu=${it.stud_tu_kN} kN)</div>` +
+      `<div><b>محل نصب روی دهانه (از بر ستون ابتدا):</b> <span class="ltr" style="color:var(--accent);font-weight:700;">${(it.brace_positions_m && it.brace_positions_m.length) ? it.brace_positions_m.map((p) => p + 'm').join(' , ') : 'نیاز به نصب ندارد'}</span>` +
+      `${(it.secondary_brace_positions_m && it.secondary_brace_positions_m.length) ? ` | <span style="color:var(--ok)">مهار طبیعی توسط تیرهای فرعی در: <span class="ltr">${it.secondary_brace_positions_m.map((p) => p + 'm').join(', ')}</span></span>` : ''}</div>`;
+
+    $('tblFbChecksBody').innerHTML = (it.checks || []).map((c) => `<tr>
+      <td>${c.name}</td><td class="ltr">${c.clause}</td>
+      <td class="num">${c.demand}</td><td class="num">${c.capacity} ${c.unit}</td>
+      <td class="num">${c.dcr}</td>
+      <td>${c.is_ok ? '<span class="pill ok">OK</span>' : '<span class="pill bad">NG</span>'}</td>
+    </tr>`).join('');
+  }
+
   // ==================== منوی ۸: BOM، نقشه برش و گزارش‌ها ====================
   async function runBOM() {
     const d = await callApi('run_bom_and_nesting', [$('selSheetSize').value, $('chkBomIncludePz').checked], 'در حال تولید BOM و چیدمان ۲بعدی شیت‌ها...');
@@ -994,6 +1097,7 @@ const App = (() => {
       include_plans: $('dxfPlans') ? $('dxfPlans').checked : true,
       include_connections: $('dxfConn') ? $('dxfConn').checked : true,
       include_panel_zone: $('dxfPz') ? $('dxfPz').checked : true,
+      include_beam_bracing: $('dxfFb') ? $('dxfFb').checked : true,
       include_cnc: $('dxfCnc') ? $('dxfCnc').checked : true,
       group_typical_stories: $('dxfGrpTyp') ? $('dxfGrpTyp').checked : true,
       max_framing_sheets: 0,
@@ -1020,6 +1124,7 @@ const App = (() => {
     runSCWB, renderScwbTable, selectScwbRow,
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
+    runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
     runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage,
   };
 })();

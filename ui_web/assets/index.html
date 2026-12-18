@@ -28,7 +28,9 @@
       <button class="nav-btn" data-page="scwb"><span class="nav-num">۵</span>ستون قوی – تیر ضعیف (SCWB)</button>
       <button class="nav-btn" data-page="panelzone"><span class="nav-num">۶</span>چشمه اتصال و سخت‌کننده ستون</button>
       <button class="nav-btn" data-page="bracing"><span class="nav-num">۷</span>مهاربندها و سخت‌کننده تیر</button>
-      <button class="nav-btn" data-page="bom"><span class="nav-num">۸</span>لیستوفر (BOM)، شیت و گزارش</button>
+      <button class="nav-btn" data-page="beambracing"><span class="nav-num">۸</span>مهار جانبی تیرها (Fly-Brace)</button>
+      <button class="nav-btn" data-page="staircase"><span class="nav-num">۹</span>طراحی راهپله فولادی</button>
+      <button class="nav-btn" data-page="bom"><span class="nav-num">۱۰</span>لیستوفر (BOM)، شیت و گزارش</button>
     </nav>
 
     <div class="sidebar-foot">
@@ -483,6 +485,355 @@
         </div>
       </section>
 
+
+      <!-- ==================== صفحه ۸: مهار جانبی و پیچشی تیرها (Fly-Brace) ==================== -->
+      <section id="page-beambracing" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی مهار جانبی و پیچشی تیرهای فولادی (Beam Bracing / Fly-Brace)</div>
+            <div class="page-sub">کنترل Lb لرزه‌ای (بندهای ۱۰-۳-۲-۸-۱ و ۲ مبحث ۱۰) + سختی اعوجاجی جان و سخت‌کننده + نبشی مایل + جوش + صفحه مدفون و گل‌میخ (AISC 360 App.6 & ACI 318)</div>
+          </div>
+          <div class="toolbar">
+            <select id="fbType">
+              <option value="NODAL_TORSIONAL">مهار پیچشی نقطه‌ای (Fly-Brace به دال + سخت‌کننده)</option>
+              <option value="POINT_LATERAL">مهار جانبی نقطه‌ای (Point Lateral Brace)</option>
+              <option value="PANEL_LATERAL">مهار جانبی پانلی / نسبی (Panel Brace)</option>
+            </select>
+            <div class="field"><label>زاویه (°):</label><input type="number" id="fbAngle" value="45" min="25" max="65" class="ltr" style="width:52px;" /></div>
+            <div class="field"><label>f'c دال:</label><input type="number" id="fbFc" value="25" class="ltr" style="width:52px;" /></div>
+            <label class="chk"><input type="checkbox" id="fbUseSec" checked /> لحاظ تیرهای فرعی به عنوان مهار</label>
+            <label class="chk"><input type="checkbox" id="fbHinge" /> محل مفصل پلاستیک (0.06Mr)</label>
+            <button class="btn btn-success" onclick="App.runBeamBracingScan()">▶ اسکن و طراحی کل تیرهای مدل</button>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi"><div class="k-lbl">کل تیرهای بررسی‌شده</div><div class="k-val" id="kpiFbTot">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">تیرهای نیازمند مهار (L > Lb)</div><div class="k-val" id="kpiFbNeed">-</div></div>
+          <div class="kpi info"><div class="k-lbl">تعداد کل نقاط مهار (Fly-Brace)</div><div class="k-val" id="kpiFbQty">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">تیرهای قبول (OK)</div><div class="k-val" id="kpiFbOk">-</div></div>
+          <div class="kpi bad"><div class="k-lbl">نیازمند بازنگری (NG)</div><div class="k-val" id="kpiFbNg">-</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>ماشین‌حساب سریع طراحی مهار جانبی تک‌تیر (تست آزاد هر مقطع — پیش‌فرض: IPE400 دهانه 7.5m)</span>
+            <button class="btn btn-primary btn-sm" onclick="App.calcBeamBracingQuick()">▶ محاسبه و نمایش ۳بعدی تک‌تیر</button>
+          </div>
+          <div class="toolbar">
+            <div class="field"><label>d(mm):</label><input type="number" id="fbQD" value="400" class="ltr" style="width:62px;" /></div>
+            <div class="field"><label>bf:</label><input type="number" id="fbQBf" value="180" class="ltr" style="width:58px;" /></div>
+            <div class="field"><label>tf:</label><input type="number" step="0.5" id="fbQTf" value="13.5" class="ltr" style="width:56px;" /></div>
+            <div class="field"><label>tw:</label><input type="number" step="0.2" id="fbQTw" value="8.6" class="ltr" style="width:54px;" /></div>
+            <div class="field"><label>دهانه L(m):</label><input type="number" step="0.1" id="fbQL" value="7.5" class="ltr" style="width:58px;" /></div>
+            <div class="field"><label>Fy:</label><input type="number" id="fbQFy" value="240" class="ltr" style="width:56px;" /></div>
+            <div class="field"><label>شکل‌پذیری:</label>
+              <select id="fbQDuc"><option value="IMF">IMF (متوسط)</option><option value="SMF">SMF (ویژه)</option></select>
+            </div>
+            <div class="field"><label>تعداد مهار n (0=خودکار):</label><input type="number" id="fbQN" value="2" min="0" max="10" class="ltr" style="width:52px;" /></div>
+          </div>
+        </div>
+
+        <div class="grid-5-7">
+          <div class="card">
+            <div class="card-title">
+              <span>جدول مهار جانبی تیرهای مدل</span>
+              <div class="toolbar">
+                <input type="text" id="searchFb" placeholder="جستجو..." oninput="App.renderBeamBracingTable()" style="width:120px;" />
+                <label class="chk"><input type="checkbox" id="chkFbOnlyNeed" checked onchange="App.renderBeamBracingTable()" /> فقط نیازمند مهار</label>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:480px;">
+              <table>
+                <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع</th><th>L / Lb,max</th><th>n</th><th>نبشی</th><th>سخت‌کننده</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblFbBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «اسکن کل تیرهای مدل» یا «محاسبه تک‌تیر» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="card-title">
+              <span id="fbDetailTitle">نمای ۳بعدی / ۲بعدی مهار جانبی (Fly-Brace) و جزئیات صفحه مدفون</span>
+              <span id="fbDetailMeta" style="font-size:11px;color:var(--muted);"></span>
+            </div>
+            <div id="fbViewBox" class="svg-box" style="height:335px;"><span style="color:var(--muted)">روی یکی از تیرهای جدول کلیک کنید یا محاسبه تک‌تیر را بزنید</span></div>
+            <div id="fbSummaryStrip" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.75;color:var(--text);"></div>
+            <div class="table-wrap" style="max-height:200px;">
+              <table>
+                <thead><tr><th>عنوان کنترل آیین‌نامه‌ای</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblFbChecksBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ==================== صفحه ۹: طراحی جامع راهپله فولادی ==================== -->
+      <section id="page-staircase" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی جامع راهپله فولادی (انتخاب روی پلان، معماری، بارگذاری لایه‌ای، شمشیری Z و ۵ تیپ اتصال)</div>
+            <div class="page-sub">منطبق با مباحث ۳، ۴، ۶ و ۱۰ مقررات ملی ساختمان، پیوست ۶ استاندارد ۲۸۰۰ و ACI 318</div>
+          </div>
+          <div class="toolbar">
+            <span id="stOverallBadge" class="pill info">در انتظار تأیید ابعاد</span>
+            <button class="btn btn-primary" onclick="StairUI.previewArchitecture(true)">↻ به‌روزرسانی پیش‌نمایش</button>
+            <button class="btn btn-success" onclick="StairUI.confirmAndRunFullDesign()">✔ تأیید ابعاد و اجرای طراحی کامل</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'st-plan')">۱. انتخاب باکس روی پلان و تأیید معماری</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'st-loads')">۲. ویرایش لایه‌های دیتیل و بارگذاری ETABS</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'st-struct')">۳. طراحی شمشیری Z، تیر پاگرد و نمودارها</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'st-conns')">۴. نمای ۳بعدی/۲بعدی دستگاه پله و ۵ تیپ اتصال</button>
+          </div>
+
+          <div id="st-plan" class="subtab-pane active">
+            <div class="toolbar" style="justify-content:space-between;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:8px 12px;margin-bottom:10px;">
+              <div class="toolbar">
+                <button class="btn btn-primary" onclick="StairUI.openPlanModal()">🗺 انتخاب باکس پله روی پلان ETABS (تمام‌صفحه + زوم + اسنپ)</button>
+                <span id="stExtractInfo" style="font-size:11.5px;color:var(--accent);">می‌توانید روی پلان انتخاب کنید یا ابعاد را مستقیم زیر وارد کنید.</span>
+              </div>
+              <span id="stArchBadge" class="pill info">-</span>
+            </div>
+
+            <div class="grid-5-7">
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <div class="card" style="background:var(--bg);padding:10px;display:flex;flex-direction:column;gap:8px;">
+                  <div style="font-size:12px;font-weight:800;color:var(--accent);">۱) ابعاد باکس و نوع راهپله</div>
+                  <div class="toolbar">
+                    <div class="field" style="flex:1;"><label>چیدمان:</label>
+                      <select id="stLayout" onchange="StairUI.onParamChanged('reset')" style="flex:1;">
+                        <option value="TWO_FLIGHT">دورمپه (رفت و برگشت)</option>
+                        <option value="ONE_FLIGHT">یک‌رمپه مستقیم</option>
+                        <option value="THREE_FLIGHT">سه‌رمپه (U-شکل با ۲ پاگرد گوشه)</option>
+                      </select>
+                    </div>
+                    <div class="field" style="flex:1;"><label>جانمایی در باکس:</label>
+                      <select id="stFitMode" onchange="StairUI.onParamChanged('reset')" style="flex:1;">
+                        <option value="OPTIMAL">بهینه استاندارد (پیشنهادی)</option>
+                        <option value="FILL_BOX">استفاده کامل از کل فضا</option>
+                      </select>
+                    </div>
+                    <div class="field" style="flex:1;"><label>سقف پله:</label>
+                      <select id="stDeckSys" onchange="StairUI.loadDefaultLayers(true)" style="flex:1;">
+                        <option value="METAL_DECK">عرشه فولادی</option>
+                        <option value="COMPOSITE">کامپوزیت بتنی</option>
+                        <option value="JACK_ARCH">طاق ضربی</option>
+                        <option value="LIGHT_STEEL">فلزی سبک / فرار</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="toolbar">
+                    <div class="field"><label>طول خالص L (m):</label><input type="number" step="0.05" id="stBoxL" value="4.80" class="ltr" style="width:72px;" onchange="StairUI.onParamChanged('reset')" /></div>
+                    <div class="field"><label>عرض خالص W (m):</label><input type="number" step="0.05" id="stBoxW" value="2.50" class="ltr" style="width:72px;" onchange="StairUI.onParamChanged('reset')" /></div>
+                    <div class="field"><label>ارتفاع طبقه H (m):</label><input type="number" step="0.05" id="stStoryH" value="3.20" class="ltr" style="width:72px;" onchange="StairUI.onParamChanged('reset')" /></div>
+                  </div>
+                </div>
+
+                <div class="card" style="background:var(--bg);padding:10px;display:flex;flex-direction:column;gap:8px;">
+                  <div class="toolbar" style="justify-content:space-between;">
+                    <span style="font-size:12px;font-weight:800;color:var(--accent);">۲) ویرایش هوشمند ابعاد (خودتنظیم)</span>
+                    <button class="btn btn-sm" onclick="StairUI.resetAutoDims()">↺ محاسبه خودکار بهینه</button>
+                  </div>
+                  <div class="toolbar">
+                    <div class="field"><label>طول افقی رمپ (m):</label><input type="number" step="0.05" id="stEdRampL" value="2.24" class="ltr" style="width:68px;" onchange="StairUI.onParamChanged('rampL')" /></div>
+                    <div class="field"><label>عرض هر بازو (m):</label><input type="number" step="0.05" id="stEdFlightW" value="1.18" class="ltr" style="width:68px;" onchange="StairUI.onParamChanged('flightW')" /></div>
+                    <div class="field"><label>تعداد کل پله:</label><input type="number" step="1" id="stEdNRisers" value="18" class="ltr" style="width:58px;" onchange="StairUI.onParamChanged('nRisers')" /></div>
+                    <div class="field"><label>کف پله b (cm):</label><input type="number" step="0.5" id="stEdTreadB" value="28.0" class="ltr" style="width:60px;" onchange="StairUI.onParamChanged('treadB')" /></div>
+                  </div>
+                  <div class="toolbar">
+                    <label class="chk"><input type="checkbox" id="stAutoBalance" checked onchange="StairUI.onParamChanged('rampL')" /> محاسبه خودکار پاگردها از باقیمانده باکس</label>
+                    <label class="chk" title="اگر باکس انتخابی فقط بازشوی پله است و پاگرد طبقه روی دال راهرو قرار دارد، این تیک را بزنید تا کل فضای باقیمانده به پاگرد میانی برسد."><input type="checkbox" id="stFloorOutside1" onchange="StairUI.syncFloorLandingFlag(this.checked)" /> پاگرد طبقه خارج از بازشو (روی دال راهرو)</label>
+                    <div class="field"><label>پاگرد طبقه (m):</label><input type="number" step="0.05" id="stEdLandF" value="1.28" class="ltr" style="width:64px;" onchange="document.getElementById('stAutoBalance').checked=false;StairUI.onParamChanged('landF')" /></div>
+                    <div class="field"><label>پاگرد میانی (m):</label><input type="number" step="0.05" id="stEdLandM" value="1.28" class="ltr" style="width:64px;" onchange="document.getElementById('stAutoBalance').checked=false;StairUI.onParamChanged('landM')" /></div>
+                  </div>
+                  <details style="font-size:11px;color:var(--muted);padding-top:4px;border-top:1px solid var(--border);">
+                    <summary style="cursor:pointer;font-weight:700;color:var(--text);">تنظیمات پیشرفته (کاربری، عمق تیر سرگیری، کفسازی)</summary>
+                    <div class="toolbar" style="margin-top:6px;">
+                      <div class="field"><label>کاربری:</label>
+                        <select id="stOccupancy" onchange="StairUI.previewArchitecture(false)">
+                          <option value="RESIDENTIAL">مسکونی</option><option value="COMMERCIAL">تجاری/اداری</option>
+                          <option value="HOSPITAL">درمانی</option><option value="EDUCATIONAL">آموزشی</option>
+                        </select>
+                      </div>
+                      <div class="field"><label>عمق تیر بالا (m):</label><input type="number" step="0.05" id="stTopBmD" value="0.40" class="ltr" style="width:60px;" onchange="StairUI.previewArchitecture(false)" /></div>
+                      <div class="field"><label>کفسازی (m):</label><input type="number" step="0.01" id="stFinishT" value="0.10" class="ltr" style="width:56px;" onchange="StairUI.previewArchitecture(false)" /></div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="toolbar" style="justify-content:space-between;">
+                  <div class="toolbar">
+                    <button class="btn btn-sm" onclick="StairUI.rotateStair()">↻ چرخش ۹۰° (افقی / عمودی)</button>
+                    <button class="btn btn-sm" onclick="StairUI.flipStair()">⇄ معکوس کردن جهت شروع پله</button>
+                  </div>
+                  <span id="stOrientBadge" style="font-size:11px;color:var(--muted);">زاویه: 0° | جهت استاندارد</span>
+                </div>
+                <div id="stArchPreviewSvg" class="svg-box" style="height:245px;"></div>
+                <div id="stArchSummary" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.7;"></div>
+                <div class="table-wrap" style="max-height:185px;">
+                  <table>
+                    <thead><tr><th>کنترل معماری و ایمنی (مباحث ۳ و ۴)</th><th>بند</th><th>مقدار محاسبه‌شده</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblStArchChecks"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="st-loads" class="subtab-pane">
+            <div class="kpi-row" style="margin-bottom:10px;">
+              <div class="kpi info"><div class="k-lbl">بار مرده رمپ شیبدار (با شمشیری)</div><div class="k-val" id="kpiStRampD">-</div></div>
+              <div class="kpi"><div class="k-lbl">بار مرده پاگرد افقی</div><div class="k-val" id="kpiStLandD">-</div></div>
+              <div class="kpi warn"><div class="k-lbl">بار زنده مبحث ۶ (قابل کاهش)</div><div class="k-val" id="kpiStLive">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">بار ضریب‌دار هر شمشیری (رمپ)</div><div class="k-val" id="kpiStQuStr">-</div></div>
+            </div>
+
+            <div class="toolbar" style="justify-content:space-between;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:7px 11px;margin-bottom:10px;">
+              <div class="toolbar">
+                <div class="field"><label>بار زنده (kN/m²):</label><input type="number" step="0.5" id="stLiveLoad" value="5.0" class="ltr" style="width:62px;" onchange="StairUI.previewArchitecture(false)" /></div>
+                <label class="chk"><input type="checkbox" id="stLandWithSlab" onchange="StairUI.syncFloorLandingFlag(this.checked)" /> پاگرد طبقه روی دال راهرو</label>
+                <label class="chk"><input type="checkbox" id="stIncludeEye" checked onchange="StairUI.previewArchitecture(false)" /> لحاظ چشم پله جهت اطمینان</label>
+                <label class="chk"><input type="checkbox" id="stSameLoad" onchange="StairUI.previewArchitecture(false)" /> اعمال بار رمپ برای پاگرد</label>
+              </div>
+              <div class="toolbar">
+                <button class="btn btn-sm btn-primary" onclick="StairUI.addCustomLayer()">+ افزودن لایه مصالح</button>
+                <button class="btn btn-sm" onclick="StairUI.loadDefaultLayers(true)">↺ پیش‌فرض سیستم سقف</button>
+              </div>
+            </div>
+
+            <div class="grid-5-7" style="margin-bottom:10px;">
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:12px;color:var(--accent);">شماتیک زنده نیمرخ دیتیل لایه‌های پله</strong>
+                  <span id="stDetailDeckBadge" class="pill info">عرشه فولادی</span>
+                </div>
+                <div id="stDetailSectionSvg" class="svg-box" style="height:260px;"></div>
+                <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+                  <div style="font-size:11px;color:var(--muted);margin-bottom:5px;display:flex;justify-content:space-between;">
+                    <span>توزیع درصدی بار مرده رمپ شیبدار:</span>
+                    <span id="stDeadTotalMini" class="ltr" style="color:var(--accent);font-weight:800;">-</span>
+                  </div>
+                  <div id="stLoadStackedBar" style="height:14px;border-radius:6px;overflow:hidden;display:flex;background:var(--bg-elev);"></div>
+                  <div id="stLoadLegend" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:10.5px;color:var(--muted);"></div>
+                </div>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                <div style="font-size:12px;font-weight:700;color:var(--text);">جدول یکپارچه ویرایش لایه‌ها و محاسبه آنی بار مرده</div>
+                <div class="table-wrap" style="max-height:345px;">
+                  <table style="font-size:11.5px;">
+                    <thead>
+                      <tr>
+                        <th style="width:26px;">#</th>
+                        <th style="width:32px;">فعال</th>
+                        <th>نام لایه مصالح</th>
+                        <th style="width:76px;">نقش لایه</th>
+                        <th style="width:66px;">ضخامت cm</th>
+                        <th style="width:70px;">γ یا kg/m²</th>
+                        <th style="width:52px;">ضریب</th>
+                        <th style="width:68px;">رمپ kg/m²</th>
+                        <th style="width:32px;"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="tblStLayersBody"></tbody>
+                  </table>
+                </div>
+                <div style="font-size:10.8px;color:var(--muted);" id="stSteelWeightNote"></div>
+              </div>
+            </div>
+
+            <div class="card" style="background:var(--bg);padding:10px;">
+              <div style="font-weight:800;font-size:12px;margin-bottom:8px;color:var(--accent);">خروجی آماده اعمال مستقیم در ETABS (سطوح بارگیر، بار نقطه‌ای و خطی تکیه‌گاه‌ها)</div>
+              <div class="grid-5-7">
+                <div id="stEtabsTribSvg" class="svg-box" style="height:150px;"></div>
+                <div class="table-wrap" style="max-height:150px;">
+                  <table>
+                    <thead><tr><th>شناسه</th><th>تکیه‌گاه</th><th>مساحت</th><th>نقطه‌ای D/L (kN)</th><th>خطی D/L (kN/m)</th><th>توضیح ETABS</th></tr></thead>
+                    <tbody id="tblStSupportsEtabs"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="st-struct" class="subtab-pane">
+            <div class="toolbar" style="margin-bottom:10px;">
+              <div class="field"><label>شمشیری/بازو:</label><input type="number" id="stStrCount" value="2" min="2" max="4" class="ltr" style="width:50px;" /></div>
+              <div class="field"><label>مقطع شمشیری:</label>
+                <select id="stStrProf">
+                  <option value="AUTO">انتخاب خودکار بهینه (AUTO)</option>
+                  <option value="IPE140">IPE140</option><option value="IPE160">IPE160</option><option value="IPE180">IPE180</option>
+                  <option value="IPE200">IPE200</option><option value="IPE220">IPE220</option><option value="IPE240">IPE240</option>
+                  <option value="IPE270">IPE270</option><option value="IPE300">IPE300</option>
+                  <option value="UNP180">UNP180</option><option value="UNP200">UNP200</option><option value="UNP220">UNP220</option><option value="UNP240">UNP240</option>
+                </select>
+              </div>
+              <div class="field"><label>مقطع تیر پاگرد:</label>
+                <select id="stLandProf">
+                  <option value="AUTO">خودکار (AUTO)</option>
+                  <option value="IPE160">IPE160</option><option value="IPE180">IPE180</option><option value="IPE200">IPE200</option>
+                  <option value="IPE220">IPE220</option><option value="IPE240">IPE240</option><option value="IPE270">IPE270</option><option value="IPE300">IPE300</option>
+                </select>
+              </div>
+              <div class="field"><label>فولاد:</label><select id="stSteel"><option value="ST37">ST37</option><option value="ST52">ST52</option></select></div>
+              <div class="field"><label>الکترود:</label><select id="stWeld"><option value="E70">E70</option><option value="E60">E60</option></select></div>
+              <div class="field"><label>بازرسی جوش:</label><select id="stWeldInsp"><option value="SHOP_VISUAL">چشمی (β=0.75)</option><option value="SHOP_NDT">NDT (β=1.0)</option></select></div>
+              <div class="field"><label>بار دیوار پاگرد(kN/m):</label><input type="number" step="0.5" id="stWallOnLand" value="4.5" class="ltr" style="width:56px;" /></div>
+              <div class="field"><label>f'c بتن:</label><input type="number" id="stFc" value="25" class="ltr" style="width:52px;" /></div>
+              <label class="chk"><input type="checkbox" id="stKinkBrace" /> مهار جانبی دو سر رمپ</label>
+              <label class="chk"><input type="checkbox" id="stIsoP6" checked /> جداسازی پیوست ۶</label>
+              <select id="stConnType" style="display:none;"><option value="STEEL_BEAM_DOUBLE_ANGLE">D1</option></select>
+            </div>
+            <div class="kpi-row" style="margin-bottom:10px;">
+              <div class="kpi info"><div class="k-lbl">مقطع شمشیری نهایی</div><div class="k-val" id="kpiStProf">-</div></div>
+              <div class="kpi"><div class="k-lbl">لنگر حداکثر Mu</div><div class="k-val" id="kpiStMu">-</div></div>
+              <div class="kpi"><div class="k-lbl">برش تکیه‌گاه Vu</div><div class="k-val" id="kpiStVu">-</div></div>
+              <div class="kpi info"><div class="k-lbl">مقطع تیر نیم‌طبقه</div><div class="k-val" id="kpiStLandProf">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">Max DCR شمشیری</div><div class="k-val" id="kpiStMaxDcr">-</div></div>
+            </div>
+            <div id="stLtbCompareBox" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font-size:11.8px;line-height:1.8;margin-bottom:10px;">
+              ابتدا دکمه «✔ تأیید ابعاد و اجرای طراحی کامل» را بزنید.
+            </div>
+            <div id="stDiagramsSvg" class="svg-box" style="height:220px;margin-bottom:10px;"></div>
+            <div class="table-wrap" style="max-height:220px;">
+              <table>
+                <thead><tr><th>عنوان کنترل آیین‌نامه‌ای (شمشیری و تیر پاگرد)</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblStStructChecks"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="st-conns" class="subtab-pane">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <button class="btn btn-sm btn-primary" onclick="StairUI.selectConnView('FULL', this)">🏗 کل دستگاه پله</button>
+              <button class="btn btn-sm" onclick="StairUI.selectConnView('D1', this)">DETAIL 1: دو نبشی جان (تیر)</button>
+              <button class="btn btn-sm" onclick="StairUI.selectConnView('D2', this)">DETAIL 2: مایل به تیر باکس</button>
+              <button class="btn btn-sm" onclick="StairUI.selectConnView('D4', this)">DETAIL 4/7: دیوار برشی و انکر</button>
+              <button class="btn btn-sm" onclick="StairUI.selectConnView('FOOT', this)">پای رمپ روی فونداسیون</button>
+              <button class="btn btn-sm" onclick="StairUI.selectConnView('P6', this)">اتصال لغزشی پیوست ۶</button>
+              <label class="chk" style="margin-right:auto;"><input type="checkbox" checked onchange="if(window.Stair3D) Stair3D.setShowFinish(this.checked)" /> نمایش نازک‌کاری (سنگ/نرده/قرنیز)</label>
+            </div>
+            <div id="stairViewBox" class="svg-box" style="height:365px;margin-bottom:10px;">
+              <span style="color:var(--muted)">ابتدا دکمه «✔ تأیید ابعاد و اجرای طراحی کامل» را بزنید</span>
+            </div>
+            <div id="stConnSummaryBox" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font-size:11.8px;line-height:1.8;margin-bottom:8px;"></div>
+            <div class="table-wrap" style="max-height:190px;">
+              <table>
+                <thead><tr><th>کنترل اتصال</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                <tbody id="tblStConnChecks"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ==================== صفحه ۸: لیستوفر (BOM)، شیت و گزارش‌ها ==================== -->
       <section id="page-bom" class="page">
         <div class="page-header">
@@ -507,6 +858,7 @@
             <label class="chk"><input type="checkbox" id="dxfPlans" checked /> پلان ستون‌گذاری و تیرریزی (همه طبقات)</label>
             <label class="chk"><input type="checkbox" id="dxfConn" checked /> دیتیل ۳بعدی/۲بعدی اتصالات + Schedule</label>
             <label class="chk"><input type="checkbox" id="dxfPz" checked /> چشمه اتصال</label>
+            <label class="chk"><input type="checkbox" id="dxfFb" checked /> مهار جانبی تیر (Fly-Brace)</label>
             <label class="chk"><input type="checkbox" id="dxfCnc" checked /> نقشه برش CNC (1:1)</label>
           </div>
           <div class="field"><label>ادغام طبقات تیپ:</label><input type="checkbox" id="dxfGrpTyp" checked /></div>
@@ -662,6 +1014,30 @@
   </div>
 </div>
 
+
+<!-- پنجره تمام‌صفحه انتخاب باکس راهپله روی پلان ETABS (زوم + پَن + اسنپ مغناطیسی) -->
+<div id="stPlanModal" class="modal-bg" onclick="if(event.target===this)StairUI.closePlanModal()">
+  <div class="modal-box" style="width:94vw;height:90vh;max-width:96vw;max-height:92vh;gap:8px;padding:12px;">
+    <div class="toolbar" style="justify-content:space-between;border-bottom:1px solid var(--border);padding-bottom:8px;">
+      <div class="toolbar">
+        <strong style="color:var(--accent);font-size:14px;">🗺 انتخاب باکس راهپله روی پلان ETABS</strong>
+        <div class="field"><label>طبقه:</label><select id="stPlanStory" onchange="StairUI.loadPlan(false)"></select></div>
+        <button class="btn btn-sm btn-primary" id="btnStToolBox" onclick="StairUI.setPickTool('BOX')">⬚ ابزار انتخاب باکس (درگ چپ)</button>
+        <button class="btn btn-sm" id="btnStToolPan" onclick="StairUI.setPickTool('PAN')">✋ جابجایی پلان (یا راست‌کلیک)</button>
+        <button class="btn btn-sm" onclick="StairUI.zoomPlanModal(0.75)">+ زوم</button>
+        <button class="btn btn-sm" onclick="StairUI.zoomPlanModal(1.30)">− زوم</button>
+        <button class="btn btn-sm" onclick="StairUI.resetPlanModal()">⟲ نمای کل پلان</button>
+      </div>
+      <button class="btn btn-sm btn-danger" onclick="StairUI.closePlanModal()">✕ بستن</button>
+    </div>
+    <div id="stModalPlanHost" class="svg-box" style="flex:1;min-height:0;width:100%;"></div>
+    <div class="toolbar" style="justify-content:space-between;font-size:11.5px;color:var(--muted);">
+      <span id="stModalLiveCoords" class="ltr" style="color:var(--accent);font-weight:700;">اسکرول ماوس = زوم دقیق | راست‌کلیک = جابجایی (Pan) | درگ چپ = رسم باکس پله (اسنپ مغناطیسی به ستون‌ها و گره‌های تیر)</span>
+      <span>نقطه سبز = اسنپ قفل‌شده | مربع نارنجی = ستون | خط آبی = تیر گیردار</span>
+    </div>
+  </div>
+</div>
+
 <!-- پنجره مودال دیباگ -->
 <div id="diagModal" class="modal-bg" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-box">
@@ -673,6 +1049,8 @@
 <script src="vendor/three.min.js" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/three@0.134.0/build/three.min.js';document.head.appendChild(s);"></script>
 <script src="svg_drawers.js"></script>
 <script src="three_viewers.js"></script>
+<script src="stair_3d.js"></script>
+<script src="stair_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

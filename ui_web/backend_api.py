@@ -30,6 +30,7 @@ from core.logger import (
 from core.model_cloner import SeismicModelCloner, SubModelConfig
 from core.models import LoadMapping, MaterialProps, SectionGeometry, StructuralModelSnapshot
 from design.beam_stiffeners import BeamWebReinforcementResult, analyze_beam_stiffeners_all
+from design.beam_bracing import BeamBracingResult, design_beam_bracing_all, design_beam_bracing_single
 from design.bracing import (
     DetectedBracedNode,
     GussetPlateDesignResult,
@@ -39,6 +40,11 @@ from design.bracing import (
 )
 from design.panel_zone import JointPanelZoneResult, design_panel_zone_all_joints
 from design.scwb import JointSCWBResult, check_scwb_all_joints
+from design.staircase import (
+    StairBoxExtraction, StairConfigInput, StairMaterialLayer, StaircaseDesignPackage,
+    compute_stair_architecture, compute_stair_loading, extract_stair_box_from_plan,
+    get_default_material_layers, run_full_staircase_design,
+)
 from grouping.nesting_optimizer import NestingOptimizer, ProjectBOMReport
 from grouping.typifier import (
     ConnectionTypifier,
@@ -105,7 +111,10 @@ class SteelConnBridgeAPI:
         self.stiffener_results: List[BeamWebReinforcementResult] = []
         self.braced_nodes: List[DetectedBracedNode] = []
         self.gusset_results: List[GussetPlateDesignResult] = []
+        self.beam_bracing_results: List[BeamBracingResult] = []
         self.bom_report: Optional[ProjectBOMReport] = None
+        self.stair_extraction: Optional[StairBoxExtraction] = None
+        self.stair_package: Optional[StaircaseDesignPackage] = None
 
         # داده‌های موقت صفحه اتصال (پیش از استخراج کامل)
         self._etabs_info: Dict[str, Any] = {}
@@ -659,7 +668,10 @@ class SteelConnBridgeAPI:
         self.stiffener_results = []
         self.braced_nodes = []
         self.gusset_results = []
+        self.beam_bracing_results = []
         self.bom_report = None
+        self.stair_extraction = None
+        self.stair_package = None
 
     # ==========================================================================
     # ۳. منوی ۲: Pre-Processor کاتالوگ کامل ایرانی + ترکیب‌بار + کلونر ۲۸۰۰
@@ -1204,9 +1216,212 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
+
+    # ==========================================================================
+    # ۷-ب. منوی ۸: مهار جانبی و پیچشی تیرها (Beam Bracing / Fly-Brace — AISC App.6)
+    # ==========================================================================
+    def run_beam_bracing_scan(self, req: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا Snapshot بارگذاری کنید.")
+            od = req or {}
+            btype = str(od.get("bracing_type", "NODAL_TORSIONAL"))
+            angle = float(od.get("brace_angle_deg", 45.0))
+            at_hinge = bool(od.get("at_plastic_hinge", False))
+            fc_mpa = float(od.get("fc_slab_mpa", 25.0))
+            fixed_only = bool(od.get("fixed_only", True))
+            consider_sec = bool(od.get("consider_secondary_beams", True))
+
+            self.beam_bracing_results = design_beam_bracing_all(
+                self.snapshot,
+                self.config.design,
+                bracing_type=btype,
+                brace_angle_deg=angle,
+                at_plastic_hinge=at_hinge,
+                fc_slab_mpa=fc_mpa,
+                fixed_only=fixed_only,
+                consider_secondary_beams=consider_sec,
+            )
+            need_list = [r for r in self.beam_bracing_results if r.bracing_needed]
+            tot_braces = sum(r.n_braces for r in need_list)
+            ok_cnt = sum(1 for r in self.beam_bracing_results if r.is_ok)
+
+            return _ok({
+                "total": len(self.beam_bracing_results),
+                "need_count": len(need_list),
+                "total_braces_qty": tot_braces,
+                "passed": ok_cnt,
+                "failed": len(self.beam_bracing_results) - ok_cnt,
+                "rows": [r.to_dict() for r in self.beam_bracing_results[:300]],
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در اسکن مهار جانبی تیرها: {exc}")
+            return _err(exc)
+
+    def calc_beam_bracing_quick(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            d = float(req.get("d_mm", 400.0)) / 1000.0
+            bf = float(req.get("bf_mm", 180.0)) / 1000.0
+            tf = float(req.get("tf_mm", 13.5)) / 1000.0
+            tw = float(req.get("tw_mm", 8.6)) / 1000.0
+            L_m = float(req.get("span_L_m", 7.5))
+            fy_mpa = float(req.get("fy_mpa", 240.0))
+            duc = str(req.get("ductility", "IMF")).upper()
+            btype = str(req.get("bracing_type", "NODAL_TORSIONAL")).upper()
+            n_ov = int(req.get("n_braces", 0) or 0)
+            angle = float(req.get("brace_angle_deg", 45.0))
+            cb = float(req.get("cb", 1.0))
+            at_hinge = bool(req.get("at_plastic_hinge", False))
+            fc_mpa = float(req.get("fc_slab_mpa", 25.0))
+
+            hw = max(0.02, d - 2.0 * tf)
+            area = 2.0 * bf * tf + hw * tw
+            i22 = 2.0 * tf * (bf ** 3) / 12.0 + hw * (tw ** 3) / 12.0
+            r22 = (i22 / area) ** 0.5 if area > 0 else 0.03
+            z33 = bf * tf * (d - tf) + 0.25 * tw * (hw ** 2)
+
+            sec = SectionGeometry(
+                name=str(req.get("name", f"B{int(d*1000)}x{int(bf*1000)}")),
+                shape_family="I", d=d, bf=bf, tf=tf, tw=tw,
+                area=area, i22=i22, r22=r22, z33=z33,
+            )
+            fu_mpa = 370.0 if fy_mpa <= 260.0 else 520.0
+            mat = MaterialProps(name="Steel", fy=fy_mpa * 1000.0, fu=fu_mpa * 1000.0, efy=fy_mpa * 1150.0, e=200_000_000.0)
+            res = design_beam_bracing_single(
+                beam_name="QUICK", beam_label="QUICK", story="Custom",
+                sec=sec, mat=mat, span_L_m=L_m, params=self.config.design,
+                ductility=duc, bracing_type=btype, n_braces_override=n_ov,
+                brace_angle_deg=angle, cb=cb, at_plastic_hinge=at_hinge, fc_slab_mpa=fc_mpa,
+            )
+            return _ok(res.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
     # ==========================================================================
     # ۸. منوی ۸: لیستوفر شفاف (BOM)، چیدمان ۲بعدی شیت و خروجی Excel / Word
     # ==========================================================================
+
+    # ==========================================================================
+    # ۹. منوی ۹: طراحی جامع راهپله فولادی (انتخاب روی پلان + معماری + بارگذاری + اتصالات)
+    # ==========================================================================
+    @staticmethod
+    def _dict_to_stair_config(req: Dict[str, Any]) -> StairConfigInput:
+        raw_layers = req.get("custom_layers")
+        layers = [StairMaterialLayer.from_dict(x) for x in raw_layers] if isinstance(raw_layers, list) and raw_layers else None
+        return StairConfigInput(
+            stair_layout=str(req.get("stair_layout", "TWO_FLIGHT")),
+            fit_mode=str(req.get("fit_mode", "OPTIMAL")),
+            deck_system=str(req.get("deck_system", "METAL_DECK")),
+            occupancy=str(req.get("occupancy", "RESIDENTIAL")),
+            box_length_clear_m=float(req.get("box_length_clear_m", 4.80)),
+            box_width_clear_m=float(req.get("box_width_clear_m", 2.50)),
+            story_height_m=float(req.get("story_height_m", 3.20)),
+            top_beam_depth_m=float(req.get("top_beam_depth_m", 0.40)),
+            finish_thick_m=float(req.get("finish_thick_m", 0.10)),
+            flight_width_override_m=float(req.get("flight_width_override_m", 0.0) or 0.0),
+            landing_floor_len_override_m=float(req.get("landing_floor_len_override_m", 0.0) or 0.0),
+            landing_mid_len_override_m=float(req.get("landing_mid_len_override_m", 0.0) or 0.0),
+            eye_gap_override_m=float(req.get("eye_gap_override_m", 0.0) or 0.0),
+            riser_h_override_cm=float(req.get("riser_h_override_cm", 0.0) or 0.0),
+            tread_b_override_cm=float(req.get("tread_b_override_cm", 0.0) or 0.0),
+            n_risers_override=int(req.get("n_risers_override", 0) or 0),
+            ramp_horiz_override_m=float(req.get("ramp_horiz_override_m", 0.0) or 0.0),
+            rotation_deg=int(req.get("rotation_deg", 0) or 0),
+            flip_direction=bool(req.get("flip_direction", False)),
+            live_load_kN_m2=float(req.get("live_load_kN_m2", 5.0)),
+            floor_landing_built_with_slab=bool(req.get("floor_landing_built_with_slab", False)),
+            include_eye_in_load=bool(req.get("include_eye_in_load", True)),
+            use_ramp_load_for_landing=bool(req.get("use_ramp_load_for_landing", False)),
+            custom_layers=layers,
+            stringers_per_flight=int(req.get("stringers_per_flight", 2) or 2),
+            stringer_profile_override=str(req.get("stringer_profile_override", "AUTO")),
+            landing_beam_profile_override=str(req.get("landing_beam_profile_override", "AUTO")),
+            steel_grade=str(req.get("steel_grade", "ST37")),
+            weld_electrode=str(req.get("weld_electrode", "E70")),
+            weld_inspection=str(req.get("weld_inspection", "SHOP_VISUAL")),
+            support_connection_type=str(req.get("support_connection_type", "STEEL_BEAM_DOUBLE_ANGLE")),
+            fc_concrete_mpa=float(req.get("fc_concrete_mpa", 25.0)),
+            seismic_isolation_p6=bool(req.get("seismic_isolation_p6", True)),
+            lateral_bracing_at_kinks=bool(req.get("lateral_bracing_at_kinks", False)),
+            confirmed_by_user=bool(req.get("confirmed_by_user", False)),
+        )
+
+    def get_stair_plan_data(self, story: Optional[str] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _ok({"has_snapshot": False, "stories": [], "story": "", "beams": [], "columns": [], "bounds": {}})
+            stories = self._get_sorted_stories()
+            target = story if (story and story in stories) else (stories[0] if stories else "")
+            beams_out, cols_out, xs, ys = [], [], [], []
+            for bm in self.snapshot.beams.values():
+                if target and bm.story != target:
+                    continue
+                x1, y1, x2, y2 = bm.coord_i[0], bm.coord_i[1], bm.coord_j[0], bm.coord_j[1]
+                xs.extend([x1, x2]); ys.extend([y1, y2])
+                beams_out.append({"label": bm.label, "pin_status": bm.pin_status, "x1": round(x1, 3), "y1": round(y1, 3), "x2": round(x2, 3), "y2": round(y2, 3)})
+            for col in self.snapshot.columns.values():
+                if target and col.story != target:
+                    continue
+                cx, cy = col.coord_i[0], col.coord_i[1]
+                xs.append(cx); ys.append(cy)
+                cols_out.append({"label": col.label, "x": round(cx, 3), "y": round(cy, 3)})
+            bounds = {"min_x": min(xs) if xs else 0.0, "max_x": max(xs) if xs else 10.0, "min_y": min(ys) if ys else 0.0, "max_y": max(ys) if ys else 10.0}
+            return _ok({"has_snapshot": True, "stories": stories, "story": target, "beams": beams_out, "columns": cols_out, "bounds": bounds})
+        except Exception as exc:
+            return _err(exc)
+
+    def extract_stair_box(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل ETABS یا Snapshot را در منوی ۱ بارگذاری کنید.")
+            ex = extract_stair_box_from_plan(
+                self.snapshot,
+                x_min_m=float(req.get("x_min_m", 0.0)),
+                x_max_m=float(req.get("x_max_m", 4.5)),
+                y_min_m=float(req.get("y_min_m", 0.0)),
+                y_max_m=float(req.get("y_max_m", 2.6)),
+                story_ref=req.get("story_ref"),
+                ramp_along_axis=str(req.get("ramp_along_axis", "AUTO")),
+            )
+            self.stair_extraction = ex
+            self.log.info(f"باکس راهپله استخراج شد: خالص {ex.box_length_clear_m}×{ex.box_width_clear_m}m ({len(ex.stories)} طبقه)")
+            return _ok({"extraction": ex.to_dict()})
+        except Exception as exc:
+            return _err(exc)
+
+    def get_stair_default_layers(self, deck_system: str = "METAL_DECK") -> Dict[str, Any]:
+        try:
+            layers = get_default_material_layers(deck_system)
+            return _ok({"deck_system": deck_system.upper(), "layers": [ly.to_dict() for ly in layers]})
+        except Exception as exc:
+            return _err(exc)
+
+    def preview_stair_architecture(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cfg = self._dict_to_stair_config(req or {})
+            stories = self.stair_extraction.stories if self.stair_extraction else None
+            arch = compute_stair_architecture(cfg, extracted_stories=stories)
+            load = compute_stair_loading(cfg, arch)
+            return _ok({"architecture": arch.to_dict(), "loading": load.to_dict()})
+        except Exception as exc:
+            return _err(exc)
+
+    def run_staircase_design(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            cfg = self._dict_to_stair_config(req or {})
+            wall_q = float((req or {}).get("wall_dead_on_landing_beam_kN_m", 4.5))
+            pkg = run_full_staircase_design(cfg, extracted_box=self.stair_extraction, wall_dead_on_landing_beam_kN_m=wall_q)
+            self.stair_package = pkg
+            st_lbl = "OK" if pkg.all_checks_ok else "CHECK"
+            self.log.info(
+                f"طراحی راهپله کامل شد -> شمشیری: {pkg.stringer.profile_name} (DCR={pkg.stringer.max_dcr}) | "
+                f"تیر پاگرد: {pkg.landing_beam.profile_name} | وضعیت کل: {st_lbl}"
+            )
+            return _ok(pkg.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی راهپله: {exc}")
+            return _err(exc)
+
     def run_bom_and_nesting(self, sheet_size: str = "6000x1500", include_pz: bool = True) -> Dict[str, Any]:
         try:
             if self.typ_summary is None and not self.pz_results:
@@ -1295,6 +1510,7 @@ class SteelConnBridgeAPI:
                 project_name=self.config.project_name,
                 typ_summary=self.typ_summary,
                 pz_results=self.pz_results or None,
+                beam_bracing_results=self.beam_bracing_results or None,
                 scwb_results=self.scwb_results or None,
                 stiffener_results=self.stiffener_results or None,
                 bom_report=self.bom_report,
@@ -1305,7 +1521,7 @@ class SteelConnBridgeAPI:
 
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.pz_results, self.scwb_results]):
+            if not any([self.typ_summary, self.pz_results, self.scwb_results, self.beam_bracing_results]):
                 return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
             if not fpath:
@@ -1318,6 +1534,7 @@ class SteelConnBridgeAPI:
                 pz_results=self.pz_results or None,
                 scwb_results=self.scwb_results or None,
                 bom_report=self.bom_report,
+                beam_bracing_results=self.beam_bracing_results or None,
                 embed_schematics=bool(embed_schematics),
                 params=self.config.design,
             )
@@ -1338,6 +1555,7 @@ class SteelConnBridgeAPI:
                 include_plans=bool(od.get("include_plans", True)),
                 include_connections=bool(od.get("include_connections", True)),
                 include_panel_zone=bool(od.get("include_panel_zone", True)),
+                include_beam_bracing=bool(od.get("include_beam_bracing", True)),
                 include_cnc=bool(od.get("include_cnc", True)),
                 group_typical_stories=bool(od.get("group_typical_stories", True)),
                 max_framing_sheets=int(od.get("max_framing_sheets", 0) or 0),
