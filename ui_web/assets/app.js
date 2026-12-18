@@ -1098,6 +1098,7 @@ const App = (() => {
       include_connections: $('dxfConn') ? $('dxfConn').checked : true,
       include_panel_zone: $('dxfPz') ? $('dxfPz').checked : true,
       include_beam_bracing: $('dxfFb') ? $('dxfFb').checked : true,
+      include_staircase: $('dxfStair') ? $('dxfStair').checked : true,
       include_cnc: $('dxfCnc') ? $('dxfCnc').checked : true,
       group_typical_stories: $('dxfGrpTyp') ? $('dxfGrpTyp').checked : true,
       max_framing_sheets: 0,

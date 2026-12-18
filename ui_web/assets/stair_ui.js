@@ -1023,10 +1023,19 @@ const StairUI = (() => {
     if (d && !d.cancelled) _toast(`دفترچه محاسبات راهپله ذخیره شد: ${d.path}`);
   }
 
+  async function exportDxf() {
+    if (!st.pkg) {
+      await confirmAndRunFullDesign();
+      if (!st.pkg) return;
+    }
+    const d = await _api('export_staircase_dxf_dialog', [], 'در حال تولید نقشه‌های اجرایی AutoCAD راهپله (شیت‌های S-08A و S-08B)...');
+    if (d && !d.cancelled) _toast(`نقشه اتوکد راهپله (۲ شیت A1) ذخیره شد: ${d.path}`);
+  }
+
   return {
     onPageOpen, openPlanModal, closePlanModal, setPickTool, zoomPlanModal, resetPlanModal,
     loadPlan, loadDefaultLayers, extractSelectedBox, rotateStair, flipStair,
     onParamChanged, resetAutoDims, previewArchitecture, editLayer, addCustomLayer, removeLayer,
-    syncFloorLandingFlag, confirmAndRunFullDesign, exportWord, selectConnView,
+    syncFloorLandingFlag, confirmAndRunFullDesign, exportWord, exportDxf, selectConnView,
   };
 })();

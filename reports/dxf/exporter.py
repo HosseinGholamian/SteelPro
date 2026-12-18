@@ -21,6 +21,7 @@ from grouping.nesting_optimizer import ProjectBOMReport
 from grouping.typifier import TypificationSummary
 from reports.dxf.cad_standards import A1SheetManager, create_standard_dxf_doc
 from reports.dxf.sheet_beam_bracing import build_beam_bracing_detail_sheet
+from reports.dxf.sheet_staircase import build_staircase_dxf_sheets
 from reports.dxf.sheet_connections import (
     build_connection_detail_sheets,
     build_panel_zone_detail_sheet,
@@ -43,6 +44,7 @@ class DXFPackageOptions:
     include_connections: bool = True
     include_panel_zone: bool = True
     include_beam_bracing: bool = True
+    include_staircase: bool = True
     include_cnc: bool = True
     group_typical_stories: bool = True
     max_framing_sheets: int = 0          # 0 = ترسیم تمام طبقات غیرتکراری
@@ -72,6 +74,7 @@ def export_dxf_package(
     typ_summary: Optional[TypificationSummary] = None,
     pz_results: Optional[List[JointPanelZoneResult]] = None,
     beam_bracing_results: Optional[List[Any]] = None,
+    stair_package: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
     options: Optional[DXFPackageOptions] = None,
 ) -> DXFExportResult:
@@ -141,5 +144,17 @@ def export_dxf_package(
                 res.files.append({"name": fp.name, "path": str(fp), "sheets": n_cnc, "desc": "نقشه برش کارگاهی CNC مقیاس ۱:۱ (mm)"})
                 res.total_sheets += n_cnc
                 log.info(f"✔ {fp.name} ({n_cnc} شیت)")
+
+        # ۵) شیت‌های اجرایی راهپله فولادی و اتصالات (S-08A & S-08B — واحد mm)
+        if opts.include_staircase and stair_package is not None:
+            doc_st = create_standard_dxf_doc(units_mm=True)
+            mgr_st = A1SheetManager(doc_st, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
+            n_st = build_staircase_dxf_sheets(mgr_st, stair_package, sheet_code_prefix="S-08", snap=snap)
+            if n_st > 0:
+                fp = out_path / "05_Staircase_Details_S08.dxf"
+                doc_st.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_st, "desc": "پلان تیرریزی، برش طولی، دیتیل لایه‌ها و ۶ تیپ اتصال راهپله (S-08A/B)"})
+                res.total_sheets += n_st
+                log.info(f"✔ {fp.name} ({n_st} شیت)")
 
     return res

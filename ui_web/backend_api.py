@@ -55,6 +55,7 @@ from reports.excel_exporter import export_full_excel_report
 from reports.word_exporter import export_calculation_book_docx
 from reports.staircase_word import export_staircase_word_docx
 from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
+from reports.dxf.sheet_staircase import export_staircase_dxf
 
 
 def _ok(data: Any = None, message: str = "") -> Dict[str, Any]:
@@ -1415,8 +1416,8 @@ class SteelConnBridgeAPI:
             self.stair_package = pkg
             st_lbl = "OK" if pkg.all_checks_ok else "CHECK"
             self.log.info(
-                f"طراحی راهپله کامل شد -> شمشیری: {pkg.stringer.profile_name} (DCR={pkg.stringer.max_dcr}) | "
-                f"تیر پاگرد: {pkg.landing_beam.profile_name} | وضعیت کل: {st_lbl}"
+                f"طراحی و تیپ‌بندی راهپله برای {len(pkg.architecture.story_levels)} طبقه ({len(pkg.story_types)} تیپ) کامل شد -> "
+                f"شمشیری مرجع: {pkg.stringer.profile_name} (DCR={pkg.stringer.max_dcr}) | تیر پاگرد: {pkg.landing_beam.profile_name} | وضعیت: {st_lbl}"
             )
             return _ok(pkg.to_dict())
         except Exception as exc:
@@ -1520,6 +1521,24 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
+    def export_staircase_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.stair_package is None:
+                return _err("ابتدا در منوی ۹ دکمه «✔ تأیید ابعاد و اجرای طراحی کامل» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_Staircase_S08.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            out = export_staircase_dxf(
+                self.stair_package,
+                fpath,
+                project_name=self.config.project_name,
+                snap=self.snapshot,
+            )
+            return _ok({"path": str(out), "sheets": 2})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید AutoCAD DXF راهپله: {exc}")
+            return _err(exc)
+
     def export_staircase_word_dialog(self) -> Dict[str, Any]:
         try:
             if self.stair_package is None:
@@ -1575,6 +1594,7 @@ class SteelConnBridgeAPI:
                 include_connections=bool(od.get("include_connections", True)),
                 include_panel_zone=bool(od.get("include_panel_zone", True)),
                 include_beam_bracing=bool(od.get("include_beam_bracing", True)),
+                include_staircase=bool(od.get("include_staircase", True)),
                 include_cnc=bool(od.get("include_cnc", True)),
                 group_typical_stories=bool(od.get("group_typical_stories", True)),
                 max_framing_sheets=int(od.get("max_framing_sheets", 0) or 0),
@@ -1586,6 +1606,8 @@ class SteelConnBridgeAPI:
                 typ_summary=self.typ_summary,
                 pz_results=self.pz_results or None,
                 bom_report=self.bom_report,
+                beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,
+                stair_package=self.stair_package,
                 options=opts,
             )
             return _ok(res.to_dict())

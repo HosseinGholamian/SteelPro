@@ -95,6 +95,13 @@ class StairStoryLevel:
     risers_flight2: int = 0
     riser_h_cm: float = 0.0
     tread_b_cm: float = 0.0
+    type_id: str = "ST-T1"
+    stair_layout: str = "TWO_FLIGHT"
+    stringer_profile: str = ""
+    landing_beam_profile: str = ""
+    max_dcr: float = 0.0
+    is_ok: bool = True
+    detail_code: str = "Detail 1"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
