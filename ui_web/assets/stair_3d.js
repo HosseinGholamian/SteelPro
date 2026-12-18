@@ -319,7 +319,8 @@ window.Stair3D = (() => {
     const xK1 = dxDir > 0 ? Math.max(xEndLow + 0.02, xT1) : Math.min(xEndLow - 0.02, xT1);
     const xK2 = dxDir > 0 ? Math.min(xEndUp - 0.02, xT2)  : Math.max(xEndUp + 0.02, xT2);
 
-    const zStrOffs = [-(widthM * 0.5 - prStr.bf * 0.72), +(widthM * 0.5 - prStr.bf * 0.72)];
+    const edgeInset = Math.max(prStr.bf * 0.72, (opts.outerGapClear || 0) + prStr.bf * 0.75);
+    const zStrOffs = [-(widthM * 0.5 - (railSideSign < 0 ? prStr.bf * 0.72 : edgeInset)), +(widthM * 0.5 - (railSideSign > 0 ? prStr.bf * 0.72 : edgeInset))];
     let zInfo = null;
     for (const dz of zStrOffs) {
       const zS = zCenter + dz;
@@ -332,20 +333,51 @@ window.Stair3D = (() => {
       _tag(gZ, `تیر شمشیری Z-شکل پیوسته (h=${Math.round(prStr.d * 1000)}mm)`, 'شمشیری یکپارچه فارسی‌بُر با ورق تقویتی دوطرفه گوشه شکستگی و جوش نفوذی کامل (CJP) روی خط فارسی‌بُر.', '#38bdf8');
       parent.add(gZ);
 
-      _addDoubleAngleJoint3D(parent, xLowSupport, yLowStrTop - prStr.d / 2, zS, prStr, d1, dxDir, M);
+      if (opts.lowEndSlidingP6) {
+        const yBotStr = yLowStrTop - prStr.d;
+        const padT = 0.012, seatT = 0.016, seatL = 0.16, ribH = 0.082;
+        const bxOff = Math.max(0.020, prStr.bf * 0.28);
+        const gLowP6 = new THREE.Group();
+        // ۱) ورق پشتی عمودی + جوش قرمز به جان تیر تراز طبقه + ورق افقی نشیمن + لچکی مثلثی زیرین
+        _box(gLowP6, 0.012, ribH + seatT + 0.03, prStr.bf + 0.09, M.plateOrange, [xLowSupport + dxDir * 0.006, yBotStr - padT - seatT - ribH * 0.42, zS]);
+        _box(gLowP6, 0.007, ribH + seatT + 0.03, prStr.bf + 0.10, M.weldRed,     [xLowSupport + dxDir * 0.003, yBotStr - padT - seatT - ribH * 0.42, zS], false);
+        _box(gLowP6, seatL, seatT, prStr.bf + 0.09, M.plateOrange, [xLowSupport + dxDir * (seatL / 2), yBotStr - padT - seatT / 2, zS]);
+        const gRibL = new THREE.Group();
+        _extrudePolyZ(gRibL, [[0, 0], [0, -ribH], [dxDir * (seatL - 0.02), 0]], 0.012, zS, M.plateOrange, true);
+        gRibL.position.set(xLowSupport + dxDir * 0.012, yBotStr - padT - seatT, 0);
+        gLowP6.add(gRibL);
+        // ۲) یک بالشتک لغزشی نئوپرن/PTFE واحد (12mm) بین دستک و بال پایین شمشیری
+        _box(gLowP6, 0.11, padT, prStr.bf + 0.03, M.colSteel, [xLowSupport + dxDir * 0.09, yBotStr - padT / 2, zS]);
+        // ۳) ۲ عدد پیچ راهنما (چپ و راست جان شمشیری) داخل سوراخ لوبیایی با واشر و مهره روی بال
+        for (const sz of [-bxOff, bxOff]) {
+          _box(gLowP6, 0.075, 0.003, 0.016, M.weldRed,    [xLowSupport + dxDir * 0.09, yBotStr + prStr.tf + 0.0015, zS + sz], false);
+          _box(gLowP6, 0.028, 0.005, 0.028, M.plateAmber, [xLowSupport + dxDir * 0.09, yBotStr + prStr.tf + 0.005,  zS + sz]);
+          _cyl(gLowP6, 0.007, seatT + padT + prStr.tf + 0.024, M.boltMat, [xLowSupport + dxDir * 0.09, yBotStr - padT * 0.5, zS + sz], 'y');
+          _cyl(gLowP6, 0.012, 0.010, M.boltMat, [xLowSupport + dxDir * 0.09, yBotStr + prStr.tf + 0.012, zS + sz], 'y');
+        }
+        _tag(gLowP6, 'نشیمن لغزشی پای رمپ رفت روی تیر طبقه (شکل پ۶-۴۰)', 'دستک نشیمن با ورق پشتی و لچکی مثلثی جوش‌شده به جان تیر طبقه + یک بالشتک لغزشی نئوپرن/PTFE (12mm) + ۲ پیچ راهنما (چپ و راست جان) درون سوراخ لوبیایی.', '#10b981');
+        parent.add(gLowP6);
+      } else {
+        _addDoubleAngleJoint3D(parent, xLowSupport, yLowStrTop - prStr.d / 2, zS, prStr, d1, dxDir, M);
+      }
       _addDoubleAngleJoint3D(parent, xUpSupport,  yUpStrTop - prStr.d / 2,  zS, prStr, d1, -dxDir, M);
     }
 
     if (zInfo && hasKinkBracing) {
       const prTie = _profDimsM('IPE120');
-      const tieSpan = Math.max(0.2, Math.abs(zStrOffs[1] - zStrOffs[0]) - prStr.tw - 0.012);
+      const kpT_tie = Math.max(0.008, (kinkPl.plate_thickness_mm || 8) / 1000);
+      const zTieMid = zCenter + 0.5 * (zStrOffs[0] + zStrOffs[1]);
+      const tieSpan = Math.max(0.2, Math.abs(zStrOffs[1] - zStrOffs[0]) - prStr.tw - 2 * kpT_tie - 0.012);
       for (const [kT, kB] of [[zInfo.T1, zInfo.B1], [zInfo.T2, zInfo.B2]]) {
         const mx = 0.5 * (kT[0] + kB[0]), my = 0.5 * (kT[1] + kB[1]);
         const gTie = new THREE.Group();
         _iBeamX(gTie, tieSpan, prTie, M.tieSteel, -tieSpan / 2, 0, 0);
+        for (const sgn of [-1, 1]) {
+          _box(gTie, 0.008, prTie.d * 0.85, prTie.bf * 0.85, M.weldRed, [sgn * (tieSpan / 2 - 0.002), 0, 0], false);
+        }
         gTie.rotation.y = Math.PI / 2;
-        gTie.position.set(mx, my, zCenter);
-        _tag(gTie, 'تیرک عرضی مهار جانبی (IPE120)', 'مهار جانبی دو سر رمپ جهت کاهش طول مهارنشده (Lb) و جلوگیری از کمانش جانبی-پیچشی (LTB) مطابق پیوست ۶ مبحث ۱۰ (نیروی مهاری ≈ 2–5 kN).', '#22d3ee');
+        gTie.position.set(mx, my, zTieMid);
+        _tag(gTie, 'تیرک عرضی مهار جانبی (IPE120)', 'مهار جانبی دو سر رمپ جهت کاهش طول مهارنشده (Lb) و جلوگیری از کمانش جانبی-پیچشی (LTB) مطابق پیوست ۶ مبحث ۱۰.', '#22d3ee');
         parent.add(gTie);
       }
     }
@@ -462,21 +494,22 @@ window.Stair3D = (() => {
       }
     }
 
-    const xFloorBeamCenter = -prLand.bf / 2;
-    const xFloorFace = xFloorBeamCenter + prLand.tw / 2;
+    const prFloor = { d: Math.max(prLand.d, prStr.d + 0.11), bf: Math.max(prLand.bf, 0.13), tf: Math.max(prLand.tf, 0.010), tw: Math.max(prLand.tw, 0.007), isU: false };
+    const xFloorBeamCenter = -prFloor.bf / 2;
+    const xFloorFace = xFloorBeamCenter + prFloor.tw / 2;
     const lbC = pkg.connections.landing_beam_end_conn || d1;
     for (const yLvl of [0, H]) {
-      const yBmMid = yLvl - landT - prLand.d / 2;
+      const yBmMid = yLvl - landT - prFloor.d / 2;
       const gB = new THREE.Group();
-      _iBeamX(gB, W, prLand, M.beamSteel, 0, yBmMid, 0);
+      _iBeamX(gB, W, prFloor, M.beamSteel, 0, yBmMid, 0);
       gB.rotation.y = -Math.PI / 2;
       gB.position.set(xFloorBeamCenter, 0, 0);
-      _tag(gB, `تیر اصلی تراز طبقه (${lb.profile_name})`, `تیر تکیه‌گاهی تراز +${yLvl.toFixed(2)}m متصل به ستون‌های پیرامونی؛ بار انتهایی شمشیری‌ها با اتصال دو نبشی جان (DETAIL 1) به جان این تیر منتقل می‌شود.`, '#60a5fa');
+      _tag(gB, `تیر اصلی تراز طبقه (d=${Math.round(prFloor.d * 1000)}mm)`, `تیر باربر سقف در تراز +${yLvl.toFixed(2)}m؛ پای رمپ رفت روی دستک نشیمن لغزشی جوش‌شده به جان این تیر می‌نشیند و انتهای رمپ برگشت با دو نبشی جان (DETAIL 1) متصل است.`, '#60a5fa');
       root.add(gB);
       for (const zColSide of [0, W]) {
         const sgn = zColSide === 0 ? 1 : -1;
         const gFEnd = new THREE.Group();
-        _addDoubleAngleJoint3D(gFEnd, 0, yBmMid, 0, prLand, lbC, sgn, M);
+        _addDoubleAngleJoint3D(gFEnd, 0, yBmMid, 0, prFloor, lbC, sgn, M);
         gFEnd.rotation.y = -Math.PI / 2;
         gFEnd.position.set(xFloorBeamCenter, 0, zColSide);
         root.add(gFEnd);
@@ -496,24 +529,36 @@ window.Stair3D = (() => {
       _tag(gMB, `تیر نیم‌طبقه (${lb.profile_name})`, `تکیه‌گاه میانی شمشیری‌ها (دهانه ${lb.span_m}m | Mu=${lb.mu_max_kNm} kN·m | Vu=${lb.vu_max_kN} kN).`, '#fbbf24');
       if (gapM > 0) {
         const p6 = pkg.connections.detail_p6_sliding;
+        const bxOff = Math.max(0.022, prLand.bf * 0.28);
+        const slotL = Math.min(0.11, (p6.slot_length_mm || 90) / 1000);
+        const padT = 0.014;
         for (const zColSide of [0, W]) {
           const sgn = zColSide === 0 ? 1 : -1;
           const gCorb = new THREE.Group();
-          const ySeatTop = yMidBmMid - prLand.d / 2 - 0.024;
-          // ورق افقی نشیمن دستک + ورق لچکی سخت‌کننده مثلثی زیرین جوش‌شده به ستون
-          _box(gCorb, 0.22, 0.018, 0.18, M.plateOrange, [xMidBeamCenter, ySeatTop - 0.009, zColSide + sgn * 0.09]);
+          const yBotFlgBot = yMidBmMid - prLand.d / 2;
+          const ySeatTop = yBotFlgBot - padT;
+          const zPad = zColSide + sgn * (gapM + 0.065);
+          // ۱) دستک نشیمن + لچکی مثلثی 180×14mm + خطوط جوش قرمز به ستون
+          _box(gCorb, prLand.bf + 0.11, 0.018, 0.20, M.plateOrange, [xMidBeamCenter, ySeatTop - 0.009, zColSide + sgn * 0.10]);
+          _box(gCorb, prLand.bf + 0.11, 0.009, 0.009, M.weldRed,    [xMidBeamCenter, ySeatTop + 0.002, zColSide + sgn * 0.004], false);
           const gRib = new THREE.Group();
-          _extrudePolyZ(gRib, [[0, 0], [0, -0.16], [0.16, 0]], 0.014, 0, M.plateOrange, true);
+          _extrudePolyZ(gRib, [[0, 0], [0, -0.18], [0.18, 0]], 0.014, 0, M.plateOrange, true);
           gRib.rotation.y = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
           gRib.position.set(xMidBeamCenter, ySeatTop - 0.018, zColSide);
           gCorb.add(gRib);
-          // بالشتک لغزشی دوطبقه بدون جوش + ۲ پیچ راهنما درون سوراخ لوبیایی
-          _box(gCorb, 0.15, 0.012, 0.11, M.plateAmber, [xMidBeamCenter, ySeatTop + 0.006, zColSide + sgn * (gapM + 0.06)]);
-          _box(gCorb, 0.15, 0.012, 0.11, M.boltMat,    [xMidBeamCenter, ySeatTop + 0.018, zColSide + sgn * (gapM + 0.06)]);
-          for (const ox of [-0.045, 0.045]) {
-            _cyl(gCorb, 0.008, 0.065, M.boltMat, [xMidBeamCenter + ox, ySeatTop + 0.012, zColSide + sgn * (gapM + 0.06)], 'y');
+          _box(gCorb, 0.022, 0.18, 0.008, M.weldRed, [xMidBeamCenter, ySeatTop - 0.108, zColSide + sgn * 0.004], false);
+          // ۲) یک بالشتک لغزشی نئوپرن مسلح / تفلون PTFE واحد (14mm) — بدون جوش به تیر!
+          _box(gCorb, prLand.bf + 0.03, padT, 0.12, M.colSteel, [xMidBeamCenter, ySeatTop + padT / 2, zPad]);
+          // ۳) ۲ عدد پیچ راهنما (چپ و راست جان تیر: 2×M16) درون سوراخ لوبیایی روی بال پایین
+          for (const ox of [-bxOff, bxOff]) {
+            const bx = xMidBeamCenter + ox;
+            _box(gCorb, 0.018, 0.003, slotL, M.weldRed,    [bx, yBotFlgBot + prLand.tf + 0.0015, zPad], false);
+            _box(gCorb, 0.030, 0.005, 0.030, M.plateAmber, [bx, yBotFlgBot + prLand.tf + 0.005,  zPad]);
+            _cyl(gCorb, 0.008, 0.018 + padT + prLand.tf + 0.024, M.boltMat, [bx, ySeatTop + padT * 0.5, zPad], 'y');
+            _cyl(gCorb, 0.013, 0.011, M.boltMat, [bx, yBotFlgBot + prLand.tf + 0.013, zPad], 'y');
+            _cyl(gCorb, 0.013, 0.010, M.boltMat, [bx, ySeatTop - 0.023, zPad], 'y');
           }
-          _tag(gCorb, 'نشیمن لغزشی پیوست ۶ (دستک سخت‌شده + بالشتک + پیچ لوبیایی)', `برای حذف ستون کوتاه و اثر بادبندی پله، تیر نیم‌طبقه به ستون جوش نمی‌شود؛ روی دستک با لچکی مثلثی + بالشتک لغزشی بدون جوش + پیچ سوراخ لوبیایی (L=${p6.slot_length_mm}mm) با درز ${a.seismic_gap_p6_mm}mm می‌نشیند.`, '#fbbf24');
+          _tag(gCorb, 'نشیمن لغزشی پیوست ۶ (دستک T-شکل + بالشتک نئوپرن/PTFE + 2×M16)', `۱) دستک با لچکی مثلثی 180×14mm جوش‌شده به ستون (aw=6mm) | ۲) یک بالشتک لغزشی نئوپرن/PTFE (14mm) بدون جوش | ۳) ۲ پیچ راهنما (چپ و راست جان) درون سوراخ لوبیایی L=${p6.slot_length_mm}mm با واشر و مهره قفلی.`, '#fbbf24');
           root.add(gCorb);
         }
       } else {
@@ -543,7 +588,7 @@ window.Stair3D = (() => {
       xLowSupport: xFloorFace, xLowKink: lf, xUpKink: lf + a.ramp_horiz_len_m, xUpSupport: xEndF1,
       yLowLevel: 0, dxDir: 1, nRisers: nf1, bM, hM, zCenter: zF1, widthM: fw,
       prStr, deckSys, showFinish: _showFinish, hasCeil, hasKinkBracing,
-      d1, kinkPl: s.kink_plate, M, railSideSign: -1,
+      d1, kinkPl: s.kink_plate, M, railSideSign: -1, outerGapClear: gapM + 0.07, lowEndSlidingP6: (gapM > 0),
     });
 
     if (a.n_flights >= 2) {
@@ -572,7 +617,7 @@ window.Stair3D = (() => {
           xLowSupport: xMidFace, xLowKink: xMidStart, xUpKink: lf, xUpSupport: xFloorFace,
           yLowLevel: hMid1, dxDir: -1, nRisers: nf2, bM, hM, zCenter: fw / 2, widthM: fw,
           prStr, deckSys, showFinish: _showFinish, hasCeil, hasKinkBracing,
-          d1, kinkPl: s.kink_plate, M, railSideSign: +1,
+          d1, kinkPl: s.kink_plate, M, railSideSign: +1, outerGapClear: gapM + 0.07,
         });
       } else {
         _box(root, midLenAct - gapM, landT, fw, M.stepConc, [xMidStart + midLenAct / 2, hMid1 - landT / 2, W - fw / 2]);

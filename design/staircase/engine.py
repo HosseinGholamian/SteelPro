@@ -67,13 +67,13 @@ def run_full_staircase_design(
     stories = extracted_box.stories if extracted_box else None
     arch = compute_stair_architecture(cfg, extracted_stories=stories)
 
-    init_prof = cfg.stringer_profile_override if cfg.stringer_profile_override != "AUTO" else "IPE160"
-    load = compute_stair_loading(cfg, arch, stringer_profile_name=init_prof)
-    stringer = design_stringer(cfg, arch, load)
-
-    if stringer.profile_name != load.stringer_profile_assumed:
-        load = compute_stair_loading(cfg, arch, stringer_profile_name=stringer.profile_name)
+    assumed_prof = cfg.stringer_profile_override if cfg.stringer_profile_override != "AUTO" else "IPE160"
+    for _ in range(3):
+        load = compute_stair_loading(cfg, arch, stringer_profile_name=assumed_prof)
         stringer = design_stringer(cfg, arch, load)
+        if stringer.profile_name == load.stringer_profile_assumed:
+            break
+        assumed_prof = stringer.profile_name
 
     landing_beam = design_landing_beam(cfg, arch, stringer, wall_dead_kN_m=wall_dead_on_landing_beam_kN_m)
     connections = design_all_stair_connections(cfg, arch, stringer, landing_beam=landing_beam)

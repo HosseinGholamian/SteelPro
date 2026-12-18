@@ -287,8 +287,12 @@ def _eval_ltb_section(
     lb_cm = max(1.0, lb_m * 100.0)
 
     if prof["family"] == "UNP":
-        cw_approx = (iy_cm4 * (h0_cm ** 2)) / 4.0 * 0.72
-        c_fac = (h0_cm / 2.0) * math.sqrt(iy_cm4 / max(1.0, cw_approx))
+        bf_cm = prof["bf_mm"] / 10.0
+        tw_cm = prof["tw_mm"] / 10.0
+        cw_exact = (tf_cm * (bf_cm ** 3) * (h0_cm ** 2) / 12.0) * (
+            (3.0 * bf_cm * tf_cm + 2.0 * h0_cm * tw_cm) / max(1e-6, 6.0 * bf_cm * tf_cm + h0_cm * tw_cm)
+        )
+        c_fac = (h0_cm / 2.0) * math.sqrt(iy_cm4 / max(1.0, cw_exact))
     else:
         c_fac = 1.0
 
@@ -381,7 +385,8 @@ def _evaluate_stringer_candidate(
     phi_vn_kN = phi_v * 0.60 * fy_mpa * (d_mm * tw_mm) / 1000.0
 
     area_mm2 = prof["A_cm2"] * 100.0
-    klr_ax = (lb_braced_m * 1000.0) / max(1.0, prof["ry_cm"] * 10.0)
+    lb_ax_mm = gov_ltb.lb_cm * 10.0  # طول مهارنشده واقعی (حالت مهارنشده یا مهارشده در دو سر رمپ)
+    klr_ax = lb_ax_mm / max(1.0, prof["ry_cm"] * 10.0)
     fe_ax = (math.pi ** 2) * e_mpa / max(1.0, klr_ax ** 2)
     fcr_ax = ((0.658 ** (fy_mpa / fe_ax)) * fy_mpa) if klr_ax <= 4.71 * math.sqrt(e_mpa / fy_mpa) else (0.877 * fe_ax)
     phi_pn_kN = 0.90 * fcr_ax * area_mm2 / 1000.0
@@ -400,7 +405,7 @@ def _evaluate_stringer_candidate(
     t_kp_mm = max(8.0, round_up_mm((tw_mm + 2.0) / 1000.0, 2.0) * 1000.0)
     h_kp_mm = round(max(80.0, d_mm - 2.0 * prof["tf_mm"] - 10.0), 0)
     l_kp_mm = round(max(200.0, 1.5 * d_mm), 0)
-    aw_kp_mm = max(4.0, min(t_kp_mm - 2.0, round(tw_mm, 0)))
+    aw_kp_mm = max(5.0, min(t_kp_mm - 2.0, round(tw_mm, 0)))
     kink_plate = KinkPlateDesign(
         bend_angle_deg=arch.slope_angle_deg, m_kink_kNm=round(m_kink, 2), f_kick_kN=round(f_kick_kN, 2),
         plate_needed=(l1 > 0.05 or l3 > 0.05), plate_sides=2,
@@ -410,10 +415,41 @@ def _evaluate_stringer_candidate(
     checks: List[CheckItem] = [
         CheckItem(f"خمش و کمانش جانبی-پیچشی ({gov_ltb.case_label})", "10-2-6-2", round(mu_max, 2), round(gov_ltb.phi_mn_kNm, 2), "kN·m", f"Lb={gov_ltb.lb_cm}cm, Cb={gov_ltb.cb}, {gov_ltb.zone}"),
         CheckItem("مقاومت برشی جان شمشیری (φvVn ≥ Vu)", "10-2-7-2", round(vu_max, 2), round(phi_vn_kN, 2), "kN", f"Aw={d_mm:.0f}×{tw_mm:.1f}mm"),
-        CheckItem("اثر توأم نیروی محوری و خمش (P-M Interaction)", "10-2-8-1", round(pm_dcr, 3), 1.0, "-", f"Nu={nu_axial:.1f}kN, Mu={mu_max:.1f}kN·m"),
+        CheckItem("اثر توأم نیروی محوری و خمش (P-M Interaction)", "10-2-8-1", round(pm_dcr, 3), 1.0, "-", f"Nu={nu_axial:.1f}kN, Mu={mu_max:.1f}kN·m (KL/r={klr_ax:.1f})"),
         CheckItem("کنترل خیز بار زنده (ΔL ≤ L/360)", "مبحث ۱۰", round(delta_l_mm, 2), lim_l_mm, "mm", f"ΔL={delta_l_mm:.2f} ≤ {lim_l_mm:.2f} mm"),
         CheckItem("کنترل خیز بار کل D+L (Δtot ≤ L/240)", "مبحث ۱۰", round(delta_tot_mm, 2), lim_tot_mm, "mm", f"Δtot={delta_tot_mm:.2f} ≤ {lim_tot_mm:.2f} mm"),
     ]
+
+    if kink_plate.plate_needed and f_kick_kN > 0.5:
+        phi_rn_kp_yield = 0.90 * fy_mpa * (2.0 * t_kp_mm * (0.5 * l_kp_mm)) / 1000.0
+        phi_rn_kp_weld = 0.75 * (0.75 * 0.60 * 485.0) * (0.707 * aw_kp_mm) * (2.0 * l_kp_mm) / 1000.0
+        checks.append(
+            CheckItem(
+                "ورق تقویتی و جوش گوشه شکستگی Z (F_kick)", "10-2-10",
+                round(f_kick_kN, 2), round(min(phi_rn_kp_yield, phi_rn_kp_weld), 2), "kN",
+                f"2×PL({h_kp_mm:.0f}×{l_kp_mm:.0f}×{t_kp_mm:.0f}mm) | aw={aw_kp_mm:.0f}mm",
+            )
+        )
+
+    if use_braced:
+        # کنترل تیرک عرضی مهار جانبی IPE120 در دو سر رمپ (AISC 360 App.6 — مهار نقطه‌ای)
+        tie_p = STAIR_PROFILE_CATALOG["IPE120"]
+        p_br_kN = 0.02 * mu_max / h0_m
+        beta_br_req = (1.0 / 0.75) * (10.0 * mu_max) / max(0.3, (lb_braced_m * h0_m))
+        l_tie_mm = max(500.0, (arch.flight_width_m - prof["bf_mm"] / 1000.0) * 1000.0)
+        klr_t = l_tie_mm / (tie_p["ry_cm"] * 10.0)
+        fe_t = (math.pi ** 2) * e_mpa / max(1.0, klr_t ** 2)
+        fcr_t = ((0.658 ** (fy_mpa / fe_t)) * fy_mpa) if klr_t <= 4.71 * math.sqrt(e_mpa / fy_mpa) else (0.877 * fe_t)
+        phi_pc_tie = 0.90 * fcr_t * (tie_p["A_cm2"] * 100.0) / 1000.0
+        beta_prov_tie = (e_mpa * (tie_p["A_cm2"] * 100.0)) / l_tie_mm  # N/mm == kN/m
+        checks.append(
+            CheckItem(
+                "تیرک عرضی مهار جانبی (IPE120 — مقاومت و سختی)", "AISC 360 App.6",
+                round(p_br_kN, 2), round(phi_pc_tie, 2), "kN",
+                f"Pbr={p_br_kN:.2f}kN | βreq={beta_br_req:.0f} ≤ βprov={beta_prov_tie:.0f} kN/m",
+                passed=(p_br_kN <= phi_pc_tie and beta_br_req <= beta_prov_tie),
+            )
+        )
 
     warnings: List[str] = []
     if bracing_rec and not cfg.lateral_bracing_at_kinks:
@@ -499,9 +535,16 @@ def design_landing_beam(
     best_res: Optional[LandingBeamDesignResult] = None
     for pname in candidates:
         prof = STAIR_PROFILE_CATALOG[pname]
+        sw_kN_m = prof["w_kg_m"] * 9.80665 / 1000.0
+        q_dist_d = wall_dead_kN_m + sw_kN_m
+        q_dist_u = 1.2 * q_dist_d
+        vu_cand = round(0.5 * (n_str_tot * p_u + q_dist_u * span), 2)
+        mu_cand = round(sum(p_u * min(x, span - x) for x in pts_x) * 0.5 + q_dist_u * (span ** 2) / 8.0, 2)
+
         lb_m = min(span, max(0.8, arch.flight_width_m))
-        ltb = _eval_ltb_section(prof, fy_mpa, e_mpa, lb_m=lb_m, mu_kNm=mu_max, cb=1.14, case_label="تیر نیم‌طبقه")
-        phi_vn = 1.0 * 0.60 * fy_mpa * (prof["d_mm"] * prof["tw_mm"]) / 1000.0
+        ltb = _eval_ltb_section(prof, fy_mpa, e_mpa, lb_m=lb_m, mu_kNm=mu_cand, cb=1.14, case_label="تیر نیم‌طبقه")
+        phi_v_lb = 1.0 if prof["family"] == "IPE" else 0.90
+        phi_vn = phi_v_lb * 0.60 * fy_mpa * (prof["d_mm"] * prof["tw_mm"]) / 1000.0
 
         ei = (e_mpa * 1000.0) * (prof["Ix_cm4"] * 1e-8)
         delta_l_mm = round(
@@ -511,13 +554,22 @@ def design_landing_beam(
             ) * 1000.0,
             2,
         )
+        delta_d_pts = sum(
+            (p_d * min(x, span - x) * (3.0 * (span ** 2) - 4.0 * (min(x, span - x) ** 2))) / (48.0 * max(1.0, ei))
+            for x in pts_x
+        )
+        delta_d_wall = (5.0 * q_dist_d * (span ** 4)) / (384.0 * max(1.0, ei))
+        delta_tot_mm = round((delta_d_pts + delta_d_wall) * 1000.0 + delta_l_mm, 2)
         lim_mm = round((span * 1000.0) / 360.0, 2)
+        lim_tot_mm = round((span * 1000.0) / 240.0, 2)
 
         chks = [
-            CheckItem("مقاومت خمشی تیر نیم‌طبقه (φMn ≥ Mu)", "10-2-6", mu_max, ltb.phi_mn_kNm, "kN·m", f"{pname} (Lb={lb_m:.2f}m)"),
-            CheckItem("مقاومت برشی تیر نیم‌طبقه (φvVn ≥ Vu)", "10-2-7", vu_max, round(phi_vn, 2), "kN", f"{pname}"),
+            CheckItem("مقاومت خمشی تیر نیم‌طبقه (φMn ≥ Mu)", "10-2-6", mu_cand, ltb.phi_mn_kNm, "kN·m", f"{pname} (Lb={lb_m:.2f}m)"),
+            CheckItem("مقاومت برشی تیر نیم‌طبقه (φvVn ≥ Vu)", "10-2-7", vu_cand, round(phi_vn, 2), "kN", f"{pname}"),
             CheckItem("کنترل خیز بار زنده تیر پاگرد (ΔL ≤ L/360)", "مبحث ۱۰", delta_l_mm, lim_mm, "mm", f"L={span:.2f}m"),
+            CheckItem("کنترل خیز کل D+L تیر پاگرد (Δtot ≤ L/240)", "مبحث ۱۰", delta_tot_mm, lim_tot_mm, "mm", f"با لحاظ دیوار + وزن مقطع"),
         ]
+        vu_max, mu_max = vu_cand, mu_cand
         res = LandingBeamDesignResult(
             profile_name=pname, span_m=round(span, 3), n_stringer_loads=n_str_tot,
             p_dead_each_kN=p_d, p_live_each_kN=p_l, p_u_each_kN=p_u,

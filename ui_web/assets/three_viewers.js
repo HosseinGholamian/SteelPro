@@ -1278,6 +1278,7 @@ function _buildFlyBrace3D(item) {
       this.host.innerHTML = `
         <div class="vp-stage-3d"></div>
         <div class="vp-labels-layer"></div>
+        <div class="vp-stage-2d"></div>
         <div class="vp-inspect-card" style="display:none;position:absolute;left:10px;bottom:10px;z-index:18;max-width:340px;background:rgba(15,23,42,0.94);border:1px solid var(--accent);border-radius:9px;padding:9px 12px;box-shadow:0 8px 24px rgba(0,0,0,0.45);direction:rtl;"></div>
         <div class="vp-hud">
           <div class="vp-hud-group">
@@ -1413,7 +1414,7 @@ function _buildFlyBrace3D(item) {
       });
 
       dom.addEventListener('pointerup', (ev) => {
-        if (ev.button !== 0 || !downPt || !this.contentGroup || this.mode !== '3d') return;
+        if (ev.button !== 0 || !downPt || !this.modelGroup || this.mode !== '3d') return;
         const moved = Math.hypot(ev.clientX - downPt.x, ev.clientY - downPt.y);
         downPt = null;
         if (moved > 5) return;
@@ -1422,14 +1423,14 @@ function _buildFlyBrace3D(item) {
         ptr.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
         ptr.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
         ray.setFromCamera(ptr, this.camera);
-        const hits = ray.intersectObjects(this.contentGroup.children, true).filter((h) => h.object.isMesh);
+        const hits = ray.intersectObjects(this.modelGroup.children, true).filter((h) => h.object.isMesh);
 
         clearHi();
         const card = this.inspectCard;
         if (!card) return;
         for (const hit of hits) {
           let obj = hit.object, info = null;
-          while (obj && obj !== this.contentGroup) {
+          while (obj && obj !== this.modelGroup) {
             if (obj.userData && obj.userData.inspect) { info = obj.userData.inspect; break; }
             obj = obj.parent;
           }
@@ -1523,6 +1524,7 @@ function _buildFlyBrace3D(item) {
       if (!this._threeBuilder || typeof window.THREE === 'undefined') return;
       this._ensureThreeInit();
       if (this.modelGroup) {
+        if (this.inspectCard) this.inspectCard.style.display = 'none';
         this.scene.remove(this.modelGroup);
         this.modelGroup = null;
       }
@@ -1598,8 +1600,8 @@ function _buildFlyBrace3D(item) {
         this._leaderSvg.setAttribute('height', String(h));
       }
 
-      const camDist = this.orbit ? this.orbit.radius : this.camera.position.length();
-      const baseR = (this.orbit && this.orbit.initRadius) ? this.orbit.initRadius : Math.max(1.5, camDist);
+      const camDist = (this.orbit && this.orbit.spherical) ? this.orbit.spherical.radius : this.camera.position.length();
+      const baseR = (this.orbit && this.orbit.defaultSpherical) ? this.orbit.defaultSpherical.radius : Math.max(1.5, camDist);
       const distScale = Math.max(0.72, Math.min(1.06, Math.pow(baseR / Math.max(0.25, camDist), 0.35)));
 
       const visible = [];

@@ -211,6 +211,7 @@ class StairConnectionsBundle:
             self.detail4_shear_wall.is_ok,
             self.detail_footing.is_ok,
             self.detail_p6_sliding.is_ok,
+            True if self.landing_beam_end_conn is None else self.landing_beam_end_conn.is_ok,
         ])
 
     def to_dict(self) -> Dict[str, Any]:
@@ -291,8 +292,10 @@ def design_double_angle_connection(
         cap_a_N_mm = phi_w * fw_mpa * (0.707 * aw_a_sel)
         cap_b_N_mm = phi_w * fw_mpa * (0.707 * aw_b_sel)
 
+        phi_rn_web_bm = 1.0 * 0.60 * fy_mpa * (la_mm * prof["tw_mm"]) / 1000.0
         chks = [
             CheckItem("تسلیم برشی دو نبشی جان (φRn ≥ Ru)", "10-2-10-4", round(ru_kN, 2), round(phi_rn_sh, 2), "kN", f"2×{aname} (L={la_mm:.0f}mm)"),
+            CheckItem("تسلیم برشی جان تیر در محل جوش (Base Metal)", "10-2-10-4", round(ru_kN, 2), round(phi_rn_web_bm, 2), "kN", f"tw={prof['tw_mm']}mm, La={la_mm:.0f}mm"),
             CheckItem("جوش A روی جان شمشیری (برش + پیچش)", "10-2-9-2", round(fur_a, 1), round(cap_a_N_mm, 1), "N/mm", f"aw={aw_a_sel:.0f}mm (req={aw_a_req:.2f}mm, β={beta})"),
             CheckItem("جوش B روی تیر تکیه‌گاهی (برش + خمش)", "10-2-9-2", round(qur_b, 1), round(cap_b_N_mm, 1), "N/mm", f"aw={aw_b_sel:.0f}mm (req={aw_b_req:.2f}mm) + برگشتی {2*aw_b_sel:.0f}mm"),
         ]
@@ -368,18 +371,29 @@ def design_shear_wall_embed_connection(
         ase = math.pi * (d_anc ** 2) / 4.0
         phi_nsa = 0.75 * ase * 500.0 / 1000.0
         phi_vsa = 0.65 * 0.60 * ase * 500.0 / 1000.0
+        # لحاظ دقیق همپوشانی مخروط شکست بتن دو انکر ردیف کششی (ACI 318-17.6.2: A_Nc / A_Nc0)
+        s_horiz = max(80.0, pl_w - 100.0)
+        an0 = 9.0 * (hef ** 2)
+        anc_grp = (3.0 * hef + min(3.0 * hef, s_horiz)) * (3.0 * hef)
+        nb_single_kN = 10.0 * math.sqrt(fc_mpa) * (hef ** 1.5) / 1000.0
+        phi_ncbg_each = 0.65 * (anc_grp / an0) * nb_single_kN / 2.0
         phi_na_bond = 0.65 * (math.pi * d_anc * hef * 7.0) / 1000.0
-        phi_ncb = 0.65 * 10.0 * math.sqrt(fc_mpa) * (hef ** 1.5) / 1000.0
-        phi_nn = min(phi_nsa, phi_na_bond, phi_ncb)
-        phi_vn = min(phi_vsa, 2.0 * phi_ncb)
+        phi_nn = min(phi_nsa, phi_na_bond, phi_ncbg_each)
+        phi_vn = min(phi_vsa, 2.0 * phi_ncbg_each)
+
+        # کنترل ضخامت صفحه مدفون در خمش تحت نیروی کششی انکر (مبحث ۱۰)
+        fy_pl = STEEL_MATERIALS_CATALOG.get(cfg.steel_grade.upper(), STEEL_MATERIALS_CATALOG["ST37"])["fy_mpa"]
+        m_pl_Nmm_per_mm = (tu_each * 1000.0 * 45.0) / max(80.0, 0.5 * pl_w)
+        tp_req_embed = math.sqrt((4.0 * m_pl_Nmm_per_mm) / (0.90 * fy_pl))
 
         rt, rv = tu_each / max(1e-6, phi_nn), vu_each / max(1e-6, phi_vn)
         inter = (rt ** (5.0 / 3.0)) + (rv ** (5.0 / 3.0)) if (rt > 0.2 and rv > 0.2) else max(rt, rv)
 
         chks = [
             CheckItem("برش انکرهای صفحه مدفون دیوار برشی", "ACI 318-17.7", round(vu_each, 2), round(phi_vn, 2), "kN/bolt", f"{n_anc}×M{d_anc:.0f} (hef={hef:.0f}mm)"),
-            CheckItem("کشش خروج از مرکزیت انکرهای ردیف بالا", "ACI 318-17.6", round(tu_each, 2), round(phi_nn, 2), "kN/bolt", f"Mu={mu_kNm:.2f} kN·m"),
+            CheckItem("کشش خروج از مرکزیت (با همپوشانی مخروط بتن)", "ACI 318-17.6", round(tu_each, 2), round(phi_nn, 2), "kN/bolt", f"A_Nc/A_Nc0={(anc_grp/an0):.2f} | Mu={mu_kNm:.2f} kN·m"),
             CheckItem("اندرکنش برش و کشش انکرها", "ACI 318-17.8", round(inter, 3), 1.0, "-", "(Tu/φNn)^(5/3)+(Vu/φVn)^(5/3) ≤ 1.0"),
+            CheckItem("ضخامت صفحه مدفون در خمش (tp ≥ tp,req)", "مبحث ۱۰", round(tp_req_embed, 1), pl_t, "mm", f"PL{pl_h:.0f}×{pl_w:.0f}×{pl_t:.0f}mm"),
         ]
         det = ShearWallEmbedDetail(
             ru_kN=round(ru_kN, 2), mu_ecc_kNm=round(mu_kNm, 2),
@@ -416,11 +430,12 @@ def design_footing_base_plate(
     phi_fp_cap = 0.65 * 0.85 * fc_mpa
     cant_m = max(0.05, 0.5 * (pl_b - 0.80 * prof["bf_mm"]) / 1000.0)
     tp_req_mm = cant_m * 1000.0 * math.sqrt((2.0 * fp_mpa) / (0.90 * fy_mpa))
-    tp_sel = 12.0 if tp_req_mm <= 12.0 else (15.0 if tp_req_mm <= 15.0 else 20.0)
+    tp_sel = next((t for t in (12.0, 15.0, 20.0, 25.0, 30.0) if t >= tp_req_mm), round_up_mm(tp_req_mm / 1000.0, 5.0) * 1000.0)
 
     phi_v_4m16 = 4.0 * 0.65 * 0.60 * (math.pi * (16.0 ** 2) / 4.0) * 400.0 / 1000.0
     chks = [
         CheckItem("فشار اتکایی بتن فونداسیون زیر صفحه ستون", "مبحث ۱۰ / ۹", round(fp_mpa, 2), round(phi_fp_cap, 2), "MPa", f"PL{pl_l:.0f}×{pl_b:.0f}×{tp_sel:.0f}mm"),
+        CheckItem("ضخامت صفحه ستون در خمش (tp ≥ tp,req)", "10-2-10", round(tp_req_mm, 1), tp_sel, "mm", f"m={cant_m*1000:.0f}mm"),
         CheckItem("مقاومت برشی انکربولت‌های پای رمپ", "ACI 318-17", round(hu, 2), round(phi_v_4m16, 2), "kN", "4×M16 (L=250mm)"),
     ]
     return FootingBasePlateDetail(
@@ -443,10 +458,31 @@ def design_seismic_sliding_p6(
     slot_len = round_up_mm((db + 2.0 * gap + 12.0) / 1000.0, 5.0) * 1000.0
     seat_len = round_up_mm((gap + 110.0) / 1000.0, 10.0) * 1000.0
 
+    # کنترل سازه‌ای بالشتک لغزشی، ورق لچکی مثلثی دستک و جوش دستک به ستون (تحت Ru + اصطکاک لغزش μ=0.20)
+    fy_mpa = STEEL_MATERIALS_CATALOG.get(cfg.steel_grade.upper(), STEEL_MATERIALS_CATALOG["ST37"])["fy_mpa"]
+    fexx_mpa = WELD_ELECTRODES.get(cfg.weld_electrode.upper(), 485_000.0) / 1000.0
+    beta_w = 1.0 if cfg.weld_inspection.upper() == "SHOP_NDT" else 0.75
+    fw_mpa = beta_w * 0.60 * fexx_mpa
+
+    pad_area_mm2 = 120.0 * 140.0
+    sigma_pad_mpa = (ru_kN * 1000.0) / pad_area_mm2
+    h_fric_kN = 0.20 * ru_kN
+    e_corb_m = (gap + 0.5 * seat_len) / 1000.0
+    m_corb_kNm = ru_kN * e_corb_m + h_fric_kN * 0.08
+
+    # دستک T-شکل: ورق افقی 220×18mm + ورق لچکی مثلثی 160×14mm + جوش aw=6mm به ستون
+    phi_vn_rib = 1.0 * 0.60 * fy_mpa * (14.0 * 160.0) / 1000.0
+    phi_rn_w_mm = 0.75 * fw_mpa * (0.707 * 6.0)
+    t_top_weld_kN = (m_corb_kNm * 1e6 / 130.0) / 1000.0 + h_fric_kN
+    cap_top_weld_kN = phi_rn_w_mm * (2.0 * 180.0) / 1000.0
+
     chks = [
         CheckItem("عرض درز جداسازی لرزه‌ای (≥ max(0.01H, 30mm))", "پ6-1-4-7", gap, gap, "mm", f"H={arch.story_height_m:.2f}m → gap={gap:.0f}mm", passed=True),
         CheckItem("طول سوراخ لوبیایی جهت حرکت آزاد زلزله", "پ6-1-4-7", round(db + 2.0 * gap, 1), slot_len, "mm", f"L_slot = {slot_len:.0f}mm (Ø{db:.0f})"),
         CheckItem("طول نشیمن ایمن جلوگیری از سقوط رمپ", "پ6-1-4-7", round(gap + 100.0, 1), seat_len, "mm", f"N_seat = {seat_len:.0f}mm"),
+        CheckItem("فشار اتکایی بالشتک لغزشی (نئوپرن مسلح ≤ 10 MPa)", "مبحث ۱۰", round(sigma_pad_mpa, 2), 10.0, "MPa", f"Ru={ru_kN:.1f}kN روی بالشتک 120×140mm"),
+        CheckItem("برش ورق لچکی مثلثی دستک نشیمن (160×14mm)", "10-2-10-4", round(ru_kN, 2), round(phi_vn_rib, 2), "kN", f"H_fric={h_fric_kN:.1f}kN (μ=0.20)"),
+        CheckItem("جوش دستک نشیمن به ستون (خمش + اصطکاک)", "10-2-9-2", round(t_top_weld_kN, 2), round(cap_top_weld_kN, 2), "kN", f"M_corb={m_corb_kNm:.2f} kN·m | aw=6mm"),
     ]
     recs = [
         f"تعبیه درز جداسازی به ضخامت حداقل {gap:.0f}mm پرشده با پشم سنگ ضد رطوبت یا پلی‌استایرن بین پاگرد/رمپ و ستون‌های پیرامونی.",
@@ -472,7 +508,8 @@ def design_all_stair_connections(
     det2 = design_box_beam_skew_connection(ru, arch, det1, cfg)
     det4 = design_shear_wall_embed_connection(ru, stringer.profile_name, cfg)
     det_f = design_footing_base_plate(ru, arch, stringer.profile_name, cfg)
-    det_p6 = design_seismic_sliding_p6(ru, arch, cfg)
+    ru_p6 = max(ru, landing_beam.vu_max_kN) if landing_beam is not None else ru
+    det_p6 = design_seismic_sliding_p6(ru_p6, arch, cfg)
     lb_conn = None
     if landing_beam is not None:
         lb_conn = design_double_angle_connection(landing_beam.vu_max_kN, landing_beam.profile_name, cfg)
