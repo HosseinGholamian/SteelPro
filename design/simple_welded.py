@@ -71,14 +71,17 @@ def _fillet_weld_limits_mm(t_part1_mm: float, t_part2_mm: float, is_rolled_toe: 
         (برای لبۀ نبشی نوردشده با ضخامت 6mm، مطابق AISC 360 تا 5mm/6mm مجاز است)
     """
     t_min = max(3.0, min(t_part1_mm, t_part2_mm))
+    t_max = max(t_part1_mm, t_part2_mm)
     if t_min <= 6.0:
-        aw_min = 3.0
+        aw_min = 4.0  # حداقل عملیاتی کارگاهی (حذف جوش‌های 3mm در اسکلت ساختمانی)
     elif t_min <= 12.0:
         aw_min = 5.0
     elif t_min <= 20.0:
         aw_min = 6.0
     else:
         aw_min = 8.0
+    if t_max >= 8.0 and t_min >= 5.0:
+        aw_min = max(aw_min, 5.0)
 
     t_edge = max(3.0, t_part1_mm)
     if t_edge < 6.0:
@@ -87,6 +90,7 @@ def _fillet_weld_limits_mm(t_part1_mm: float, t_part2_mm: float, is_rolled_toe: 
         aw_max = 5.0
     else:
         aw_max = max(aw_min, t_edge - 2.0)
+    aw_min = min(aw_min, aw_max)
     return aw_min, aw_max
 
 
@@ -231,7 +235,7 @@ class SimpleWeldedConfig:
     available_plates_mm: List[float] = field(default_factory=lambda: list(STANDARD_PLATES_MM))
     max_plate_thickness_mm: float = 40.0
     force_ratio_merge_tol: float = 0.20
-    max_types_per_group: int = 3
+    max_types_per_group: int = 1
     seismic_project: bool = True              # رعایت الزامات فصل ۱۰-۳ (الکترود E70، یادداشت دوران 0.025rad مهاربند)
 
     def to_dict(self) -> Dict[str, Any]:

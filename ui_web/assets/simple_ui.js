@@ -646,6 +646,28 @@ window.SimpleUI = (() => {
     if (grp) _render3DForSelectedCombo(grp);
   }
 
+  async function exportWord() {
+    if (!st.types || !st.types.length) {
+      _toast('ابتدا دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی» را بزنید.', 'err');
+      return;
+    }
+    const d = await _api('export_simple_word_dialog', [true], 'در حال تولید دفترچه محاسبات تشریحی Word اتصالات مفصلی (OMML + شماتیک)...');
+    if (d && !d.cancelled && d.path) {
+      _toast(`دفترچه محاسبات Word اتصالات مفصلی ذخیره شد: ${d.path}`);
+    }
+  }
+
+  async function exportDXF() {
+    if (!st.types || !st.types.length) {
+      _toast('ابتدا دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی» را بزنید.', 'err');
+      return;
+    }
+    const d = await _api('export_simple_dxf_dialog', [], 'در حال تولید نقشه‌های اجرایی AutoCAD DXF اتصالات مفصلی (S-05S)...');
+    if (d && !d.cancelled && d.path) {
+      _toast(`نقشه اتوکد اتصالات مفصلی ذخیره شد (${d.sheets} شیت S-05S): ${d.path}`);
+    }
+  }
+
   return {
     runDesign,
     renderTypesTable,
@@ -659,6 +681,8 @@ window.SimpleUI = (() => {
     splitFailedMembers,
     setBottomViewMode,
     onChange3DCombo,
+    exportWord,
+    exportDXF,
     drawSimpleConnectionSVG,
   };
 })();

@@ -354,8 +354,17 @@ def _draw_double_line_beam_on_plan(
     scale_ratio: float,
     type_id: str = "",
     col_half_by_xy: Optional[Dict[Tuple[int, int], float]] = None,
+    simple_type_i: str = "",
+    simple_type_j: str = "",
+    show_rigid_type: bool = False,
+    show_simple_i: bool = False,
+    show_simple_j: bool = False,
 ) -> None:
-    """ترسیم تیر دوخطی تمیز تا بر ستون (بدون نفوذ به داخل باکس) + ذوزنقه گیرداری هم‌راستا با زاویه تیر."""
+    """
+    ترسیم تیر دوخطی تمیز تا بر ستون (سبک پلان زاگرس):
+      - وسط دهانه: فقط نام مقطع (با تنظیم خودکار ارتفاع فونت نسبت به طول آزاد دهانه تا به ستون برخورد نکند)
+      - در صورت چندتیپه بودن (تفکیک نیرو در دهانه کوتاه/بلند) یا مورب بودن یک انتها: درج کد تیپ دقیقاً پای همان انتهای چپ/راست (بدون ابهام I/J!)
+    """
     x1, y1 = bm.coord_i[0] * 100.0 + off_x, bm.coord_i[1] * 100.0 + off_y
     x2, y2 = bm.coord_j[0] * 100.0 + off_x, bm.coord_j[1] * 100.0 + off_y
     dx, dy = x2 - x1, y2 - y1
@@ -376,6 +385,7 @@ def _draw_double_line_beam_on_plan(
 
     sx1, sy1 = x1 + ux * trim_i, y1 + uy * trim_i
     sx2, sy2 = x2 - ux * trim_j, y2 - uy * trim_j
+    L_clear = max(10.0, math.hypot(sx2 - sx1, sy2 - sy1))
 
     is_fixed_i = bm.pin_status in ("Fixed", "Pinned-End")
     is_fixed_j = bm.pin_status in ("Fixed", "Pinned-Start")
@@ -390,9 +400,8 @@ def _draw_double_line_beam_on_plan(
     if is_main:
         msp.add_line((sx1, sy1), (sx2, sy2), dxfattribs={"layer": "S-HIDDEN"})
 
-    # ذوزنقه اتصال گیردار یا مثلث مفصلی دقیقاً چسبیده به بر ستون و هم‌راستا با زاویه تیر (حتی تیر کج)
     sym_w = max(bf_cm, 18.0)
-    sym_l = min(max(bf_cm * 1.45, 36.0), (L - trim_i - trim_j) * 0.35)
+    sym_l = min(max(bf_cm * 1.45, 36.0), L_clear * 0.32)
     if col_half_by_xy and ki in col_half_by_xy:
         blk = "BLK_RIGID_CONN" if is_fixed_i else "BLK_PIN_CONN"
         msp.add_blockref(blk, (sx1, sy1), dxfattribs={"xscale": sym_l, "yscale": sym_w, "rotation": ang_deg})
@@ -400,18 +409,53 @@ def _draw_double_line_beam_on_plan(
         blk = "BLK_RIGID_CONN" if is_fixed_j else "BLK_PIN_CONN"
         msp.add_blockref(blk, (sx2, sy2), dxfattribs={"xscale": sym_l, "yscale": sym_w, "rotation": ang_deg + 180.0})
 
-    if L >= 1.1 * scale_ratio:
+    pin_r = max(5.0, 0.075 * scale_ratio)
+    pin_off = min(L_clear * 0.12, max(14.0, 0.22 * scale_ratio))
+    if (not is_fixed_i) and (not (col_half_by_xy and ki in col_half_by_xy)) and L_clear > pin_off * 2.5:
+        msp.add_circle((sx1 + ux * pin_off, sy1 + uy * pin_off), radius=pin_r, dxfattribs={"layer": "S-WELD-DIM"})
+    if (not is_fixed_j) and (not (col_half_by_xy and kj in col_half_by_xy)) and L_clear > pin_off * 2.5:
+        msp.add_circle((sx2 - ux * pin_off, sy2 - uy * pin_off), radius=pin_r, dxfattribs={"layer": "S-WELD-DIM"})
+
+    if L_clear >= 0.65 * scale_ratio:
         rot = ang_deg
+        tx_nx, tx_ny = nx, ny
         if rot > 90.0:
             rot -= 180.0
+            tx_nx, tx_ny = -nx, -ny
         elif rot <= -90.0:
             rot += 180.0
-            nx, ny = -nx, -ny
+            tx_nx, tx_ny = -nx, -ny
+
         mx, my = (sx1 + sx2) / 2.0, (sy1 + sy2) / 2.0
-        txt_h = (0.17 if is_main else 0.13) * scale_ratio
+        lbl = f"{bm.section_name} [{type_id}]" if (type_id and is_main and show_rigid_type) else bm.section_name
+
+        # تنظیم خودکار اندازه فونت متناسب با طول آزاد دهانه (جلوگیری ۱۰۰٪ از برخورد متن با ستون‌ها!)
+        base_h = (0.165 if is_main else 0.130) * scale_ratio
+        est_chars = max(3.0, len(lbl) * 0.68)
+        fit_h = (L_clear * 0.80) / est_chars
+        txt_h = max(0.062 * scale_ratio, min(base_h, fit_h))
         txt_off = half_w + txt_h * 0.72
-        lbl = f"{bm.section_name} [{type_id}]" if (type_id and is_main) else bm.section_name
-        add_text(msp, lbl, mx + nx * txt_off, my + ny * txt_off, txt_h, layer=("S-TEXT-SUB" if is_main else "S-TEXT-NOTE"), center=True, rotation=rot)
+        add_text(
+            msp, lbl,
+            mx + tx_nx * txt_off, my + tx_ny * txt_off,
+            txt_h,
+            layer=("S-TEXT-SUB" if is_main else "S-TEXT-NOTE"),
+            center=True, rotation=rot,
+        )
+
+        # برچسب‌گذاری دقیق پای هر انتها (فقط برای انتهاهای چندتیپه/مورب تا ابهام چپ و راست صفر شود!)
+        if L_clear >= 1.5 * scale_ratio:
+            end_h = max(0.058 * scale_ratio, min(0.088 * scale_ratio, (L_clear * 0.24) / 7.0))
+            end_off = half_w + end_h * 0.85
+            d_end = min(L_clear * 0.22, max(sym_l + end_h * 2.2, 0.55 * scale_ratio))
+            if show_simple_i and simple_type_i:
+                px_i = sx1 + ux * d_end - tx_nx * end_off
+                py_i = sy1 + uy * d_end - tx_ny * end_off
+                add_text(msp, simple_type_i, px_i, py_i, end_h, layer="S-WELD-DIM", center=True, rotation=rot)
+            if show_simple_j and simple_type_j:
+                px_j = sx2 - ux * d_end - tx_nx * end_off
+                py_j = sy2 - uy * d_end - tx_ny * end_off
+                add_text(msp, simple_type_j, px_j, py_j, end_h, layer="S-WELD-DIM", center=True, rotation=rot)
 
 # ==============================================================================
 # ۳. شیت پلان ستون‌گذاری (Column Layout Plan — S-03)
@@ -542,6 +586,7 @@ def build_framing_plan_sheets(
     doc: ezdxf.document.Drawing,
     snap: StructuralModelSnapshot,
     typ_summary: Optional[TypificationSummary] = None,
+    simple_summary: Optional[Any] = None,
     project_name: str = "SteelConnPro Project",
     consultant_name: str = "SteelConnPro Engineering",
     origin_x: float = 0.0,
@@ -590,6 +635,28 @@ def build_framing_plan_sheets(
     )
     msp = doc.modelspace()
     beam_type_map = typ_summary.beam_to_type_id if typ_summary else {}
+    simple_end_map = simple_summary.beam_to_end_types if (simple_summary and hasattr(simple_summary, 'beam_to_end_types')) else {}
+
+    # تشخیص مقاطعی که بیش از یک تیپ دارند (فقط برای آن‌ها کد تیپ روی پلان چاپ می‌شود؛ بقیه تمیز مثل زاگرس!)
+    ambiguous_rigid_secs = set()
+    if typ_summary and getattr(typ_summary, "types", None):
+        _r_by_sec: Dict[str, set] = {}
+        for _g in typ_summary.types:
+            _r_by_sec.setdefault(_g.beam_section, set()).add(_g.type_id)
+        ambiguous_rigid_secs = {s for s, tids in _r_by_sec.items() if len(tids) > 1}
+
+    ambiguous_simple_tids = set()
+    if simple_summary and getattr(simple_summary, "types", None):
+        _s_by_key: Dict[Tuple[str, str, bool], set] = {}
+        for _g in simple_summary.types:
+            _sg = "BEAM_WEB" if _g.support_kind == "BEAM_WEB" else "COLUMN"
+            _is_sk = bool(getattr(_g, "skew_bucket_deg", 0) > 0)
+            _s_by_key.setdefault((_g.beam_section, _sg, _is_sk), set()).add(_g.type_id)
+            if _is_sk:
+                ambiguous_simple_tids.add(_g.type_id)
+        for _tids in _s_by_key.values():
+            if len(_tids) > 1:
+                ambiguous_simple_tids.update(_tids)
 
     cols_by_story: Dict[str, List[ColumnData]] = {}
     for col in snap.columns.values():
@@ -631,7 +698,16 @@ def build_framing_plan_sheets(
         beams_list: List[BeamData] = grp["beams"]
         for bm in sorted(beams_list, key=lambda b: b.pin_status == "Fixed"):
             tid = beam_type_map.get(bm.name, "")
-            _draw_double_line_beam_on_plan(msp, bm, off_x, off_y, scale_ratio, type_id=tid, col_half_by_xy=col_half_by_xy)
+            se = simple_end_map.get(bm.name, {})
+            si_t = se.get("I", "")
+            sj_t = se.get("J", "")
+            _draw_double_line_beam_on_plan(
+                msp, bm, off_x, off_y, scale_ratio, type_id=tid, col_half_by_xy=col_half_by_xy,
+                simple_type_i=si_t, simple_type_j=sj_t,
+                show_rigid_type=(bm.section_name in ambiguous_rigid_secs),
+                show_simple_i=(si_t in ambiguous_simple_tids),
+                show_simple_j=(sj_t in ambiguous_simple_tids),
+            )
 
         # ۳) درج علامت تراز ارتفاعی طبقه (T.O.S.) کنار تیتر پلان
         elev_m = sum(0.5 * (b.coord_i[2] + b.coord_j[2]) for b in beams_list) / max(1, len(beams_list))
@@ -648,12 +724,17 @@ def build_framing_plan_sheets(
         add_detail_title(
             msp,
             title=f'FRAMING PLAN — "{st_label}"',
-            scale_text=f"Sc. 1:{int(scale_ratio)} | Beams: {len(beams_list)} (Fixed: {n_fixed})",
+            scale_text=f"Sc. 1:{int(scale_ratio)} | Beams: {len(beams_list)} (Fixed: {n_fixed} | Pinned: {len(beams_list) - n_fixed})",
             x_center=box_cx - 1.0 * scale_ratio,
             y_line=box["full_y_min"] + 2.2 * scale_ratio,
             width=min(span_x * 0.88, 38.0 * scale_ratio),
             title_h=0.55 * scale_ratio,
         )
+        # ۴) راهنمای علائم اتصالات صلب و مفصلی (Legend) بالای گوشه چپ کادر پایین
+        lx0 = box["x_min"] + 0.8 * scale_ratio
+        ly0 = box["full_y_min"] + 3.6 * scale_ratio
+        add_text(msp, "LEGEND: SEE SCHEDULES S-05 (RIGID) & S-05S (SIMPLE) BY BEAM SECTION | END TAGS SHOWN ONLY FOR SPLIT/SKEWED ENDS | O=PIN", lx0, ly0, 0.22 * scale_ratio, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
+
         sheets_created += 1
 
     next_x = origin_x + sheets_created * (mgr.sheet_w + mgr.sheet_gap)

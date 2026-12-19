@@ -231,9 +231,17 @@ def build_connection_detail_sheets(
     return sheets_created
 
 
+def _nat_sec_key(sec: str):
+    import re
+    s = (sec or "").upper().strip()
+    fam = 0 if s.startswith("IPE") else (1 if s.startswith(("IPB", "HEB", "HEA")) else (2 if s.startswith("J") else (3 if s.startswith("PG") else 4)))
+    return (fam, tuple((0, int(p)) if p.isdigit() else (1, p) for p in re.split(r"(\d+)", s) if p))
+
+
 def _build_schedule_rows_for_conn_type(
     ctype: str, grp_list: List[ConnectionTypeGroup]
 ) -> Tuple[List[str], List[float], List[List[Any]]]:
+    grp_list = sorted(grp_list, key=lambda g: (_nat_sec_key(g.beam_section), g.type_id))
     rows: List[List[Any]] = []
 
     if ctype == "RBS":

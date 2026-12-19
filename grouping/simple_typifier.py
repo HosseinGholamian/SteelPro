@@ -475,7 +475,7 @@ class SimpleWeldedTypifier:
                 buckets.setdefault(bkey, []).append(d)
 
             tol = max(0.35, float(self.cfg.force_ratio_merge_tol))
-            max_k = max(1, min(2, int(self.cfg.max_types_per_group)))
+            max_k = max(1, min(4, int(self.cfg.max_types_per_group)))
             raw_groups: List[Tuple[Tuple[str, str, bool, int], List[SimpleConnectionDemand], SimpleWeldedResult]] = []
 
             for bkey in sorted(buckets.keys()):
@@ -516,7 +516,7 @@ class SimpleWeldedTypifier:
             # هر دو گروه با جزئیات اجرایی دقیقاً یکسان (نوع، مشخصات قطعه، جوش، برش بال و سطل زاویه) در یک دیتیل واحد ادغام می‌شوند!
             consolidated: Dict[Tuple[str, str, bool, int, str, str], Tuple[List[SimpleConnectionDemand], SimpleWeldedResult]] = {}
             for (sup_grp, bsec, is_coped, sk_bkt), cl, res in raw_groups:
-                ckey = (res.conn_type, sup_grp, is_coped, sk_bkt, res.primary_spec, res.weld_spec)
+                ckey = (res.conn_type, sup_grp, bsec, is_coped, sk_bkt, res.primary_spec, res.weld_spec)
                 if ckey in consolidated:
                     prev_cl, prev_res = consolidated[ckey]
                     merged_cl = prev_cl + cl
@@ -527,7 +527,7 @@ class SimpleWeldedTypifier:
 
             prefix_counters: Dict[str, int] = {}
             ordered_items = sorted(consolidated.items(), key=lambda kv: (-len(kv[1][0]), kv[0][0], kv[0][4]))
-            for (actual_ctype, sup_grp, is_coped, sk_bkt, _, _), (cl, res) in ordered_items:
+            for (actual_ctype, sup_grp, _bsec, is_coped, sk_bkt, _, _), (cl, res) in ordered_items:
                 pref = SIMPLE_TYPE_PREFIX.get(actual_ctype, "SIMP")
                 prefix_counters[pref] = prefix_counters.get(pref, 0) + 1
                 tid = f"{pref}-T{prefix_counters[pref]}"

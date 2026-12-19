@@ -474,6 +474,7 @@ class NestingOptimizer:
         pz_results: Optional[List[JointPanelZoneResult]] = None,
         snap: Optional[StructuralModelSnapshot] = None,
         ends_per_beam: int = 2,
+        simple_summary: Optional[Any] = None,
     ) -> Tuple[List[PlatePiece], List[AnglePiece], Dict[str, int]]:
         """استخراج تمام ورق‌ها، نبشی‌ها و پیچ‌های پروژه با ضریب تکرار دقیق."""
         plates: List[PlatePiece] = []
@@ -575,6 +576,60 @@ class NestingOptimizer:
                         w_dp = max(100.0, (d_c if dir_lbl == "X" else bf_c) - 2.0 * tf_c)
                         plates.append(PlatePiece(f"PZ:{jpz.bottom_col_section}:DP_{dir_lbl}", jpz.joint_name, "DOUBLER_PLATE", t_dp, h_dp, w_dp, 2))
 
+
+        # ۳) قطعات حاصل از اتصالات ساده (مفصلی) جوشی (ورق‌ها برای چیدمان ۲بعدی شیت + نبشی‌ها و سپری‌ها برای چیدمان ۱بعدی شاخه)
+        if simple_summary is not None and getattr(simple_summary, "types", None):
+            import re as _re_ang
+            for grp in simple_summary.types:
+                dr = grp.design_result
+                if dr is None or grp.end_count <= 0:
+                    continue
+                n_ends = int(grp.end_count)
+                tid = grp.type_id
+                g = dr.geometry or {}
+                for item in (dr.bom_items or []):
+                    cat = str(item.get("category", "")).upper()
+                    qty_u = int(item.get("qty", 1) or 1)
+                    tot_q = qty_u * n_ends
+                    if tot_q <= 0:
+                        continue
+                    nm = str(item.get("item", "Part"))
+                    l_mm = float(item.get("length_mm", 0.0) or 0.0)
+                    w_mm = float(item.get("width_mm", 0.0) or 0.0)
+                    t_mm = float(item.get("thickness_mm", 0.0) or 0.0)
+
+                    if cat == "PLATE" and t_mm > 0 and l_mm > 10 and w_mm > 10:
+                        short_tag = nm.split("(")[0].strip().replace(" ", "_")[:24]
+                        plates.append(PlatePiece(
+                            part_code=f"{tid}:{short_tag}",
+                            source_id=tid,
+                            category="SIMPLE_PLATE",
+                            thickness_mm=t_mm,
+                            length_mm=max(l_mm, w_mm),
+                            width_mm=min(l_mm, w_mm),
+                            quantity=tot_q,
+                        ))
+                    elif cat in ("ANGLE", "TEE") and l_mm > 10:
+                        # استخراج مشخصات پروفیل (مثلاً L100x10 یا 1/2 IPE180)
+                        m_ang = _re_ang.search(r"\b(L\d+[x×]\d+(?:[x×]\d+)?)", nm, flags=_re_ang.I)
+                        if m_ang:
+                            prof_nm = m_ang.group(1).upper().replace("×", "x")
+                            nums = [float(x) for x in _re_ang.findall(r"\d+(?:\.\d+)?", prof_nm)]
+                            leg_v = nums[0] if nums else 80.0
+                            t_v = nums[-1] if len(nums) >= 2 else 8.0
+                        else:
+                            prof_nm = nm.split("(")[0].strip()[:22]
+                            leg_v = float(g.get("bf_mm", g.get("leg_mm", 90.0)) or 90.0)
+                            t_v = float(g.get("tf_mm", g.get("t_mm", 8.0)) or 8.0)
+                        angles.append(AnglePiece(
+                            source_id=tid,
+                            profile=prof_nm,
+                            length_mm=l_mm,
+                            t_mm=t_v,
+                            leg_mm=leg_v,
+                            quantity=tot_q,
+                        ))
+
         return plates, angles, bolts
 
     def _suggest_consolidations(
@@ -659,10 +714,11 @@ class NestingOptimizer:
         snap: Optional[StructuralModelSnapshot] = None,
         ends_per_beam: int = 2,
         angle_bar_length_mm: float = 6000.0,
+        simple_summary: Optional[Any] = None,
     ) -> ProjectBOMReport:
         """اجرای کامل BOM، چیدمان ۲بعدی شیت‌ها، چیدمان نبشی و بهینه‌سازی تجمیع ضخامت‌ها."""
         with debug_step("تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)", "Nesting"):
-            plates, angles, bolts = self.extract_bom(typ_summary, pz_results, snap, ends_per_beam=ends_per_beam)
+            plates, angles, bolts = self.extract_bom(typ_summary, pz_results, snap, ends_per_beam=ends_per_beam, simple_summary=simple_summary)
 
             grouped: Dict[float, List[PlatePiece]] = {}
             for pc in plates:

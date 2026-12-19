@@ -113,22 +113,53 @@ window.Simple3D = (() => {
       _box(gBeam, len, b.tf, b.bf, mat, [x0 + len / 2, yBot + b.tf / 2, 0]);
     }
 
-    // بال فوقانی و جان
+    // بال فوقانی و جان (با قوس استاندارد گوشه داخلی برش بال R=15mm مطابق بند M2.2 آیین‌نامه AISC 360 و فصل ۱۰-۴ مبحث دهم!)
     if (isCoped && cL > 0.005 && copeD > b.tf) {
       const cD = Math.min(b.d * 0.44, copeD);
       const topLen = Math.max(0.12, len - cL);
       _box(gBeam, topLen, b.tf, b.bf, mat, [x0 + cL + topLen / 2, yTop - b.tf / 2, 0]);
-      const yWebLow = bCope > 0.005 ? (yBot + bCope) : (yBot + b.tf);
-      const hNotchWeb = Math.max(0.035, (yTop - cD) - yWebLow);
-      _box(gBeam, cL, hNotchWeb, b.tw, mat, [x0 + cL / 2, yWebLow + hNotchWeb / 2, 0]);
-      _box(gBeam, topLen, hw, b.tw, mat, [x0 + cL + topLen / 2, 0, 0]);
+
+      const xL = x0, xN = x0 + cL, xR = x0 + len;
+      const yWTop = yTop - b.tf, yWBot = yBot + b.tf;
+      const yTopCope = Math.min(yWTop - 0.008, yTop - cD);
+      const hasBotCope = bCope > b.tf + 0.006;
+      const yBotCope = hasBotCope ? Math.min(yTopCope - 0.04, yBot + bCope) : yWBot;
+
+      const rTop = Math.max(0.004, Math.min(0.015, cL * 0.28, (yWTop - yTopCope) * 0.65));
+      const rBot = hasBotCope ? Math.max(0.004, Math.min(0.015, cL * 0.28, (yBotCope - yWBot) * 0.65)) : 0;
+
+      const sh = new THREE.Shape();
+      if (hasBotCope) {
+        sh.moveTo(xL, yBotCope);
+        sh.lineTo(xN - rBot, yBotCope);
+        sh.absarc(xN - rBot, yBotCope - rBot, rBot, Math.PI / 2, 0, true);
+        sh.lineTo(xN, yWBot);
+      } else {
+        sh.moveTo(xL, yWBot);
+      }
+      sh.lineTo(xR, yWBot);
+      sh.lineTo(xR, yWTop);
+      sh.lineTo(xN, yWTop);
+      sh.lineTo(xN, yTopCope + rTop);
+      sh.absarc(xN - rTop, yTopCope + rTop, rTop, 0, -Math.PI / 2, true);
+      sh.lineTo(xL, yTopCope);
+      sh.closePath();
+
+      const webGeo = new THREE.ExtrudeGeometry(sh, { depth: b.tw, bevelEnabled: false, curveSegments: 10 });
+      webGeo.translate(0, 0, -b.tw / 2);
+      const webMesh = new THREE.Mesh(webGeo, mat);
+      webMesh.add(new THREE.LineSegments(
+        new THREE.EdgesGeometry(webGeo, 18),
+        new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.42 })
+      ));
+      gBeam.add(webMesh);
     } else {
       _box(gBeam, len, b.tf, b.bf, mat, [x0 + len / 2, yTop - b.tf / 2, 0]);
       _box(gBeam, len, hw, b.tw, mat, [x0 + len / 2, 0, 0]);
     }
 
     const copeDesc = isCoped
-      ? ` | برش بال فوقانی: طول ${Math.round(cL * 1000)}mm × عمق ${Math.round(copeD * 1000)}mm${bCope > 0 ? ' + برش بال تحتانی' : ''}`
+      ? ` | برش بال فوقانی: طول ${Math.round(cL * 1000)}mm × عمق ${Math.round(copeD * 1000)}mm (شعاع قوس گوشه R=15mm — AISC M2.2)${bCope > 0 ? ' + برش بال تحتانی' : ''}`
       : '';
     _tag(
       gBeam,
@@ -277,8 +308,8 @@ window.Simple3D = (() => {
     const sh = new THREE.Shape();
     sh.moveTo(0, 0);
     sh.lineTo(bsM, 0);
-    sh.lineTo(bsM, -hsM * 0.36);
-    sh.lineTo(bsM * 0.38, -hsM);
+    sh.lineTo(bsM, -hsM * 0.40);
+    sh.lineTo(bsM * 0.40, -hsM);
     sh.lineTo(0, -hsM);
     sh.closePath();
 

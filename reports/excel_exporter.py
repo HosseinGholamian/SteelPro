@@ -110,6 +110,7 @@ def export_full_excel_report(
     stiffener_results: Optional[List[BeamWebReinforcementResult]] = None,
     beam_bracing_results: Optional[List[Any]] = None,
     stair_package: Optional[Any] = None,
+    simple_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -130,6 +131,9 @@ def export_full_excel_report(
             ["Total Beams Designed", typ_summary.total_beams_designed if typ_summary else 0],
             ["Final Connection Types", typ_summary.total_types_created if typ_summary else 0],
             ["Typification Reduction (%)", typ_summary.reduction_ratio_pct if typ_summary else 0.0],
+            ["Simple Pinned Ends Designed", simple_summary.total_pinned_ends if simple_summary else 0],
+            ["Simple Connection Types", simple_summary.total_types if simple_summary else 0],
+            ["Simple Types Passed", simple_summary.passed_types if simple_summary else 0],
             ["Panel Zone Joints Checked", len(pz_results) if pz_results else 0],
             ["Joints Needing Doubler Plate", sum(1 for j in (pz_results or []) if j.max_t_doubler_x_mm > 0 or j.max_t_doubler_y_mm > 0)],
             ["Joints Needing Continuity Plate", sum(1 for j in (pz_results or []) if j.max_t_continuity_mm > 0)],
@@ -339,6 +343,55 @@ def export_full_excel_report(
                 a_s, s_s, lb_s = stair_package.architecture, stair_package.stringer, stair_package.landing_beam
                 st_r.append(["ST-T1", len(a_s.story_levels) or 1, "Typical", f"{a_s.story_height_m:.2f}", a_s.stair_layout, f"{a_s.n_risers_total} ({a_s.riser_h_cm:.1f}x{a_s.tread_b_cm:.0f})", s_s.profile_name, lb_s.profile_name, round(s_s.max_dcr, 3), "OK" if stair_package.all_checks_ok else "CHECK"])
             _style_table_sheet(ws_st2, st_h, st_r, status_col_indices=[10])
+
+
+        # ======================================================================
+        # شیت اتصالات ساده (مفصلی) جوشی: خلاصه تیپ‌ها + فهرست کل انتهاهای مفصلی
+        # ======================================================================
+        if simple_summary is not None and getattr(simple_summary, "types", None):
+            ws_st = wb.create_sheet("Simple_Types")
+            st_headers = [
+                "Type ID", "Conn Type", "Beam Section", "Support", "Coped", "Skew (deg)",
+                "Qty (Ends)", "Ru Min (kN)", "Ru Max (kN)", "Primary Spec", "Weld Spec",
+                "Electrode", "Steel", "Max DCR", "Status", "Notes",
+            ]
+            st_rows = []
+            for g in simple_summary.types:
+                dr = g.design_result
+                if dr is None:
+                    continue
+                aud = getattr(g, "member_audit", None)
+                ok_all = dr.all_checks_ok and (not aud or aud.get("failed", 0) == 0)
+                notes_txt = " | ".join((dr.warnings or [])[:2])
+                st_rows.append([
+                    g.type_id, g.conn_type, g.beam_section, g.support_kind,
+                    "YES" if g.is_coped_top else "NO", g.skew_bucket_deg,
+                    g.end_count, round(g.min_ru_kN, 1), round(g.max_ru_kN, 1),
+                    dr.primary_spec, dr.weld_spec, dr.electrode, dr.steel_grade,
+                    round(dr.max_dcr, 3), "OK" if ok_all else "CHECK", notes_txt,
+                ])
+            _style_table_sheet(ws_st, st_headers, st_rows, status_col_indices=[15])
+
+            ws_sm = wb.create_sheet("Simple_Members")
+            sm_headers = [
+                "Story", "Beam Label", "End", "Beam Section", "Support Kind",
+                "Support Section", "Coped", "Skew (deg)", "Ru (kN)", "Demand Source",
+                "Type ID", "Conn Type", "Status",
+            ]
+            sm_rows = []
+            type_map = {g.type_id: g for g in simple_summary.types}
+            for ekey, dm in sorted(simple_summary.end_demands.items(), key=lambda kv: (kv[1].story, kv[1].beam_label, kv[1].end_tag)):
+                tid = simple_summary.end_to_type_id.get(ekey, "-")
+                grp = type_map.get(tid)
+                ok_m = bool(grp and grp.design_result and grp.design_result.all_checks_ok)
+                sm_rows.append([
+                    dm.story, dm.beam_label, dm.end_tag, dm.beam_section,
+                    dm.support_kind, dm.support_section or "-",
+                    "YES" if dm.is_coped_top else "NO", round(dm.skew_angle_deg, 1),
+                    round(dm.ru_kN, 1), dm.demand_source,
+                    tid, grp.conn_type if grp else "-", "OK" if ok_m else "CHECK",
+                ])
+            _style_table_sheet(ws_sm, sm_headers, sm_rows, status_col_indices=[13])
 
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")

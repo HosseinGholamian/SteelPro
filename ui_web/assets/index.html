@@ -264,7 +264,7 @@
             <span style="font-size:12px;color:var(--muted);">پیچ‌های مجاز بازار:</span>
             <div id="boltCheckboxes" class="toolbar"></div>
             <div class="field"><label>ورق‌های موجود (mm):</label><input type="text" id="desPlates" value="6,8,10,12,15,20,25,30,35,40" class="ltr" style="width:205px;" /></div>
-            <div class="field"><label>حداکثر تیپ/مقطع:</label><input type="number" id="desMaxTypes" value="3" class="ltr" style="width:48px;" /></div>
+            <div class="field"><label>حداکثر تیپ/مقطع:</label><input type="number" id="desMaxTypes" value="1" min="1" max="8" class="ltr" style="width:48px;" /></div>
             <div class="field"><label>تلرانس ادغام (%):</label><input type="number" id="desTolPct" value="15" class="ltr" style="width:52px;" /></div>
             <div class="field"><label>سقف تیر (0=همه):</label><input type="number" id="desLimit" value="0" class="ltr" style="width:58px;" /></div>
           </div>
@@ -314,6 +314,8 @@
               <div class="toolbar">
                 <button class="btn btn-success" onclick="SimpleUI.runDesign()">▶ اجرای طراحی و تیپ‌بندی مفصلی</button>
                 <button class="btn btn-primary" onclick="SimpleUI.mergeSelected()">ادغام دستی تیپ‌ها (Merge)</button>
+                <button class="btn btn-warn" onclick="SimpleUI.exportWord()">📄 دفترچه محاسبات Word مفصلی</button>
+                <button class="btn btn-danger" onclick="SimpleUI.exportDXF()">📐 نقشه اتوکد DXF مفصلی (S-05S)</button>
               </div>
             </div>
 
@@ -1051,7 +1053,8 @@
             <strong style="font-size:12px;color:var(--accent);">شیت‌های خروجی اتوکد (DXF):</strong>
             <label class="chk"><input type="checkbox" id="dxfSec" checked /> مقاطع تیر و ستون + وصله</label>
             <label class="chk"><input type="checkbox" id="dxfPlans" checked /> پلان ستون‌گذاری و تیرریزی (همه طبقات)</label>
-            <label class="chk"><input type="checkbox" id="dxfConn" checked /> دیتیل ۳بعدی/۲بعدی اتصالات + Schedule</label>
+            <label class="chk"><input type="checkbox" id="dxfConn" checked /> اتصالات صلب (S-05)</label>
+            <label class="chk"><input type="checkbox" id="dxfSimple" checked /> اتصالات مفصلی جوشی (S-05S)</label>
             <label class="chk"><input type="checkbox" id="dxfPz" checked /> چشمه اتصال</label>
             <label class="chk"><input type="checkbox" id="dxfFb" checked /> مهار جانبی تیر (Fly-Brace)</label>
             <label class="chk"><input type="checkbox" id="dxfStair" checked /> دیتیل اجرایی راهپله (S-08A/B)</label>

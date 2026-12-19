@@ -1228,6 +1228,7 @@ window.App = (() => {
       include_sections: $('dxfSec') ? $('dxfSec').checked : true,
       include_plans: $('dxfPlans') ? $('dxfPlans').checked : true,
       include_connections: $('dxfConn') ? $('dxfConn').checked : true,
+      include_simple_connections: $('dxfSimple') ? $('dxfSimple').checked : true,
       include_panel_zone: $('dxfPz') ? $('dxfPz').checked : true,
       include_beam_bracing: $('dxfFb') ? $('dxfFb').checked : true,
       include_staircase: $('dxfStair') ? $('dxfStair').checked : true,

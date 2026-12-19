@@ -1222,6 +1222,7 @@ def export_calculation_book_docx(
     embed_schematics: bool = True,
     params: Optional[DesignParameters] = None,
     stair_package: Any = None,
+    simple_summary: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1366,6 +1367,14 @@ def export_calculation_book_docx(
         if stair_package is not None:
             from reports.staircase_word import add_staircase_chapter
             add_staircase_chapter(b, stair_package, chapter_num=7, start_on_new_page=True)
+
+        # فصل ۸: طراحی تشریحی و تیپ‌بندی اتصالات ساده (مفصلی) جوشی (در صورت اجرا در منوی ۳)
+        if simple_summary is not None and getattr(simple_summary, 'types', None):
+            from reports.simple_word import add_simple_connections_chapter
+            add_simple_connections_chapter(
+                b, simple_summary, chapter_num=8,
+                max_detailed_types=18, embed_schematics=embed_schematics, start_on_new_page=True,
+            )
 
         doc.save(out_path)
         log.info(f"✔ دفترچه محاسبات تشریحی Word ذخیره شد: {out_path}")

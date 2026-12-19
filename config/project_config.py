@@ -59,7 +59,7 @@ class DesignParameters:
     # تنظیمات تیپ‌بندی خودکار
     enable_typification: bool = True
     typify_separate_by_direction: bool = False  # False = ادغام تیرهای هم‌مقطع و هم‌اتصال در X و Y
-    max_types_per_group: int = 3
+    max_types_per_group: int = 1
     force_ratio_merge_tol: float = 0.15         # اگر اختلاف نیروی دو تیر <= 15% بود در یک تیپ ادغام شوند
 
 @dataclass

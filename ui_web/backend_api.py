@@ -56,8 +56,10 @@ from grouping.typifier import (
 from reports.excel_exporter import export_full_excel_report
 from reports.word_exporter import export_calculation_book_docx
 from reports.staircase_word import export_staircase_word_docx
+from reports.simple_word import export_simple_word_docx
 from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
 from reports.dxf.sheet_staircase import export_staircase_dxf
+from reports.dxf.sheet_simple_connections import export_simple_connections_dxf
 
 
 def _ok(data: Any = None, message: str = "") -> Dict[str, Any]:
@@ -860,7 +862,7 @@ class SteelConnBridgeAPI:
         p.bolt_grade = str(p_dict.get("bolt_grade", p.bolt_grade))
         p.weld_electrode = str(p_dict.get("weld_electrode", p.weld_electrode))
         p.enable_typification = bool(p_dict.get("enable_typification", True))
-        p.max_types_per_group = max(1, int(p_dict.get("max_types_per_group", 3)))
+        p.max_types_per_group = max(1, int(p_dict.get("max_types_per_group", 1)))
         p.force_ratio_merge_tol = max(0.0, float(p_dict.get("force_ratio_merge_tol_pct", 15.0)) / 100.0)
         p.max_plate_thickness_mm = max(10.0, float(p_dict.get("max_plate_thickness_mm", 40.0)))
         p.auto_upgrade_plate_to_st52 = bool(p_dict.get("auto_upgrade_plate_to_st52", True))
@@ -1026,7 +1028,7 @@ class SteelConnBridgeAPI:
             available_plates_mm=plates,
             max_plate_thickness_mm=float(d.get("max_plate_thickness_mm", self.config.design.max_plate_thickness_mm) or 40.0),
             force_ratio_merge_tol=float(d.get("force_ratio_merge_tol", 0.20) or 0.20),
-            max_types_per_group=int(d.get("max_types_per_group", 3) or 3),
+            max_types_per_group=int(d.get("max_types_per_group", 1) or 1),
             seismic_project=bool(d.get("seismic_project", True)),
         )
 
@@ -1553,7 +1555,7 @@ class SteelConnBridgeAPI:
 
     def run_bom_and_nesting(self, sheet_size: str = "6000x1500", include_pz: bool = True) -> Dict[str, Any]:
         try:
-            if self.typ_summary is None and not self.pz_results:
+            if self.typ_summary is None and self.simple_summary is None and not self.pz_results:
                 return _err("ابتدا طراحی اتصالات (منوی ۳) یا چشمه اتصال (منوی ۶) را اجرا کنید.")
             sh_l, sh_w = [float(x) for x in sheet_size.lower().split("x")]
             self.config.design.sheet_length_mm = sh_l
@@ -1561,7 +1563,8 @@ class SteelConnBridgeAPI:
 
             pz_arg = self.pz_results if (include_pz and self.pz_results) else None
             bom = NestingOptimizer(self.config.design).run(
-                typ_summary=self.typ_summary, pz_results=pz_arg, snap=self.snapshot
+                typ_summary=self.typ_summary, pz_results=pz_arg, snap=self.snapshot,
+                simple_summary=self.simple_summary,
             )
             self.bom_report = bom
 
@@ -1629,7 +1632,7 @@ class SteelConnBridgeAPI:
 
     def export_excel_dialog(self) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report]):
+            if not any([self.typ_summary, self.simple_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report]):
                 return _err("ابتدا حداقل یک بخش طراحی یا کنترل را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_FullReport.xlsx", ("Excel Workbook (*.xlsx)",))
             if not fpath:
@@ -1643,6 +1646,7 @@ class SteelConnBridgeAPI:
                 scwb_results=self.scwb_results or None,
                 stiffener_results=self.stiffener_results or None,
                 stair_package=self.stair_package,
+                simple_summary=self.simple_summary,
                 bom_report=self.bom_report,
             )
             return _ok({"path": str(out)})
@@ -1694,9 +1698,33 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در تولید Word راهپله: {exc}")
             return _err(exc)
 
+    def export_simple_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.simple_summary is None or not self.simple_summary.types:
+                return _err("ابتدا در زیرتب اتصالات مفصلی منوی ۳ دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_SimpleConnections_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            out = export_simple_word_docx(
+                self.simple_summary,
+                fpath,
+                project_name=self.config.project_name,
+                embed_schematics=bool(embed_schematics),
+            )
+            out_p = Path(out).resolve()
+            if not out_p.exists() or out_p.stat().st_size == 0:
+                return _err(f"فایل Word اتصالات مفصلی در مسیر {out_p} ایجاد نشد!")
+            return _ok({"path": str(out_p)})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Word اتصالات مفصلی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package]):
+            if not any([self.typ_summary, self.simple_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package]):
                 return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
             if not fpath:
@@ -1715,6 +1743,7 @@ class SteelConnBridgeAPI:
                 embed_schematics=bool(embed_schematics),
                 params=self.config.design,
                 stair_package=self.stair_package,
+                simple_summary=self.simple_summary,
             )
             out_p = Path(out).resolve()
             if not out_p.exists() or out_p.stat().st_size == 0:
@@ -1722,6 +1751,29 @@ class SteelConnBridgeAPI:
             return _ok({"path": str(out_p)})
         except Exception as exc:
             self.log.error(f"خطا در تولید Word جامع: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def export_simple_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.simple_summary is None or not self.simple_summary.types:
+                return _err("ابتدا در زیرتب اتصالات مفصلی منوی ۳ دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_SimpleConnections_S05S.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            out_p, n_sh = export_simple_connections_dxf(
+                self.simple_summary,
+                fpath,
+                project_name=self.config.project_name,
+            )
+            out_res = Path(out_p).resolve()
+            if not out_res.exists() or out_res.stat().st_size == 0:
+                return _err(f"فایل DXF اتصالات مفصلی در مسیر {out_res} ایجاد نشد!")
+            return _ok({"path": str(out_res), "sheets": n_sh})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید DXF اتصالات مفصلی: {exc}")
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
@@ -1737,6 +1789,7 @@ class SteelConnBridgeAPI:
                 include_sections=bool(od.get("include_sections", True)),
                 include_plans=bool(od.get("include_plans", True)),
                 include_connections=bool(od.get("include_connections", True)),
+                include_simple_connections=bool(od.get("include_simple_connections", True)),
                 include_panel_zone=bool(od.get("include_panel_zone", True)),
                 include_beam_bracing=bool(od.get("include_beam_bracing", True)),
                 include_staircase=bool(od.get("include_staircase", True)),
@@ -1749,6 +1802,7 @@ class SteelConnBridgeAPI:
                 project_name=self.config.project_name,
                 snap=self.snapshot,
                 typ_summary=self.typ_summary,
+                simple_summary=self.simple_summary,
                 pz_results=self.pz_results or None,
                 bom_report=self.bom_report,
                 beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,
