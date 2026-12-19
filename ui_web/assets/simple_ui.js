@@ -602,13 +602,19 @@ window.SimpleUI = (() => {
     let viewGrp = grp;
     if (idx >= 0 && idx < combos.length) {
       const c = combos[idx];
+      const baseDr = grp.design_result || {};
+      const baseGeom = { ...(baseDr.geometry || {}) };
+      if (c.skew_angle_deg && c.skew_angle_deg > 3) {
+        baseGeom.skew_angle_deg = c.skew_angle_deg;
+      }
       const dr = {
-        ...(grp.design_result || {}),
+        ...baseDr,
         beam_section: c.beam_section,
         support_kind: c.support_kind,
         support_section: c.support_section,
         beam_dims: c.beam_dims,
         support_dims: c.support_dims,
+        geometry: baseGeom,
       };
       viewGrp = {
         ...grp,
@@ -618,6 +624,12 @@ window.SimpleUI = (() => {
         design_result: dr,
         _previewCombo: c,
       };
+      if ($('selSimpleMeta')) {
+        const sd = c.support_dims || {};
+        const dimStr = sd.d_mm > 50 ? ` (${Math.round(sd.d_mm)}×${Math.round(sd.bf_mm || sd.d_mm)}×${Math.round(sd.support_t_mm || sd.tf_mm || 0)}mm)` : '';
+        $('selSimpleMeta').textContent =
+          `نمایش ۳بعدی: ${c.beam_section} ← ${c.support_section}${dimStr} (${c.count} عدد، Ru=${c.max_ru_kN} kN) | کل تیپ: ${grp.end_count} انتها | ${grp.primary_spec} | ${grp.weld_spec}`;
+      }
     }
     const svgHtml = drawSimpleConnectionSVG(viewGrp);
     if (window.Simple3D && typeof window.Simple3D.show === 'function') {

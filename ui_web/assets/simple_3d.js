@@ -1,11 +1,11 @@
 /* ui_web/assets/simple_3d.js
  * موتور نمایش سه‌بعدی تعاملی (Three.js) برای تمام ۶ تیپ اتصال ساده (مفصلی) جوشی
- * منطبق با آیین‌نامه AISC 360 و مبحث دهم مقررات ملی ساختمان (SteelConnPro v2.0):
+ * منطبق با مبحث دهم مقررات ملی ساختمان و آیین‌نامه AISC 360 (SteelConnPro v2.0):
  *   ۱. SIMPLE_2L         : نبشی دوبل جان (2L) + جوش Cشکل A + جوش B با برگشت فوقانی 2awB
- *   ۲. SIMPLE_1L         : نبشی تک جان (1L) + جوش Cشکل A + جوش B نامتقارن سه‌ضلعی
- *   ۳. SIMPLE_TEE        : سپری جان (½IPE) + جوش برش خالص B با برگشت فوقانی
- *   ۴. SIMPLE_SKEW_TEE   : سپری مورب ساخته‌شده از ورق با زاویه واقعی θ + جوش دوطرفه تمام‌قدرت جان به بال
- *   ۵. SIMPLE_SEAT       : نبشی نشیمن تقویت‌نشده + نبشی مهار جانبی بالا (weld toe only)
+ *   ۲. SIMPLE_1L         : نبشی تک جان (1L) + جوش Cشکل A + جوش B نامتقارن سه‌ضلعی (با جوش ساق پایین)
+ *   ۳. SIMPLE_TEE        : سپری جان (½IPE یا ورقی Built-Up) + جوش برش خالص B با برگشت فوقانی
+ *   ۴. SIMPLE_SKEW_TEE   : سپری مورب ورقی با زاویه واقعی θ + برش دقیق بال (Cope) بدون تداخل + جوش دوطرفه جان به بال
+ *   ۵. SIMPLE_SEAT       : نبشی نشیمن تقویت‌نشده + نبشی مهار جانبی بالا (Weld Toe Only)
  *   ۶. SIMPLE_STIFF_SEAT : نشیمن تقویت‌شده با ۱ یا ۲ سخت‌کننده ذوزنقه‌ای + سخت‌کننده‌های اتکایی جان تیر
  */
 
@@ -23,6 +23,8 @@ window.Simple3D = (() => {
     if (_mats || typeof window.THREE === 'undefined') return _mats;
     _mats = {
       supportSteel: new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.62, roughness: 0.36 }),
+      wallConcrete: new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.08, roughness: 0.86, transparent: true, opacity: 0.68 }),
+      embedSteel:   new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.30 }),
       beamSteel:    new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.56, roughness: 0.34 }),
       angleOrange:  new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.48, roughness: 0.40 }),
       stiffAmber:   new THREE.MeshStandardMaterial({ color: 0xea580c, metalness: 0.50, roughness: 0.38 }),
@@ -59,7 +61,7 @@ window.Simple3D = (() => {
     const dir = new THREE.Vector3().subVectors(v2, v1);
     const len = dir.length();
     if (len < 0.002) return null;
-    const r = Math.max(0.0045, Math.min(0.012, (awMm || 6) / 1000 * 0.85));
+    const r = Math.max(0.0042, Math.min(0.011, (awMm || 6) / 1000 * 0.82));
     const geo = new THREE.CylinderGeometry(r, r, len, 6);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.copy(v1).addScaledVector(dir, 0.5);
@@ -92,136 +94,171 @@ window.Simple3D = (() => {
     return { d, bf: Math.min(0.32, Math.max(0.10, d * 0.44)), tf: Math.max(0.008, d * 0.042), tw: Math.max(0.006, d * 0.025) };
   }
 
-  // ساخت تیر I در امتداد +X از x0 تا x0+len (با پشتیبانی واقعی از برش بال فوقانی Coped!)
+  // ساخت تیر I در امتداد +X از x0 تا x0+len (با برش دقیق بال فوقانی و در صورت لزوم بال تحتانی — بدون هیچ تداخلی با تیر اصلی!)
   function _buildIncomingBeam(parent, x0, len, b, isCoped, copeD, copeL, mat, labelName, grp, bottomCopeD = 0) {
     const gBeam = new THREE.Group();
     const yTop = b.d / 2;
     const yBot = -b.d / 2;
     const hw = Math.max(0.04, b.d - 2 * b.tf);
 
-    // بال تحتانی (در صورت هم‌ارتفاع یا کوتاه‌تر بودن تیر اصلی، برش بال تحتانی Bottom Cope اعمال می‌شود!)
-    const cL = (isCoped && copeL > 0.01) ? Math.min(len * 0.45, copeL) : 0;
-    const bCope = (bottomCopeD > 0.005 && cL > 0.01) ? Math.min(b.d * 0.32, bottomCopeD) : 0;
+    // بدون محدودیت مصنوعی 0.45*len؛ تیر همیشه حداقل 0.32m ادامه پس از برش بال دارد
+    const cL = (isCoped && copeL > 0.005) ? Math.min(len - 0.18, copeL) : 0;
+    const bCope = (bottomCopeD > 0.005 && cL > 0.005) ? Math.min(b.d * 0.34, bottomCopeD) : 0;
+
+    // بال تحتانی
     if (bCope > 0.005) {
-      const botLen = Math.max(0.05, len - cL);
+      const botLen = Math.max(0.12, len - cL);
       _box(gBeam, botLen, b.tf, b.bf, mat, [x0 + cL + botLen / 2, yBot + b.tf / 2, 0]);
     } else {
       _box(gBeam, len, b.tf, b.bf, mat, [x0 + len / 2, yBot + b.tf / 2, 0]);
     }
 
-    if (isCoped && cL > 0.01 && copeD > b.tf) {
-      const cD = Math.min(b.d * 0.35, copeD);
-      const topLen = Math.max(0.05, len - cL);
+    // بال فوقانی و جان
+    if (isCoped && cL > 0.005 && copeD > b.tf) {
+      const cD = Math.min(b.d * 0.44, copeD);
+      const topLen = Math.max(0.12, len - cL);
       _box(gBeam, topLen, b.tf, b.bf, mat, [x0 + cL + topLen / 2, yTop - b.tf / 2, 0]);
       const yWebLow = bCope > 0.005 ? (yBot + bCope) : (yBot + b.tf);
-      const hNotchWeb = Math.max(0.04, (yTop - cD) - yWebLow);
+      const hNotchWeb = Math.max(0.035, (yTop - cD) - yWebLow);
       _box(gBeam, cL, hNotchWeb, b.tw, mat, [x0 + cL / 2, yWebLow + hNotchWeb / 2, 0]);
-      // جان در ادامه تیر (ارتفاع کامل)
       _box(gBeam, topLen, hw, b.tw, mat, [x0 + cL + topLen / 2, 0, 0]);
     } else {
-      // بال فوقانی و جان کامل
       _box(gBeam, len, b.tf, b.bf, mat, [x0 + len / 2, yTop - b.tf / 2, 0]);
       _box(gBeam, len, hw, b.tw, mat, [x0 + len / 2, 0, 0]);
     }
 
+    const copeDesc = isCoped
+      ? ` | برش بال فوقانی: طول ${Math.round(cL * 1000)}mm × عمق ${Math.round(copeD * 1000)}mm${bCope > 0 ? ' + برش بال تحتانی' : ''}`
+      : '';
     _tag(
       gBeam,
-      `تیر ${labelName}${isCoped ? ' (برش بال فوقانی — Coped)' : ''}`,
-      `مقطع ${labelName} (d=${Math.round(b.d * 1000)}, bf=${Math.round(b.bf * 1000)}, tf=${(b.tf * 1000).toFixed(1)}, tw=${(b.tw * 1000).toFixed(1)} mm) | نیروی برشی طرح Ru=${grp.max_ru_kN} kN`,
+      `تیر ${labelName}${isCoped ? (bCope > 0 ? ' (Double-Coped)' : ' (Coped)') : ''}`,
+      `مقطع ${labelName} (d=${Math.round(b.d * 1000)}, bf=${Math.round(b.bf * 1000)}, tf=${(b.tf * 1000).toFixed(1)}, tw=${(b.tw * 1000).toFixed(1)} mm) | Ru=${grp.max_ru_kN} kN${copeDesc}`,
       '#38bdf8'
     );
     parent.add(gBeam);
     return gBeam;
   }
 
-  // ساخت تکیه‌گاه واقعی بر اساس support_kind به‌طوری که وجه اتصال دقیقاً در x = 0 قرار گیرد!
-  function _buildSupport(parent, grp, b, M) {
+  // ساخت تکیه‌گاه ۱۰۰٪ واقعی با ابعاد دقیق support_dims (ستون باکس، ستون H بال/جان، دیوار برشی و تیر اصلی) در x <= 0
+  function _buildSupport(parent, grp, b, M, extraPrimaryLen = 0) {
     const kind = grp.support_kind || 'COL_FLANGE';
     const supName = (grp.design_result && grp.design_result.support_section) || kind;
+    const supDims = (grp.design_result && grp.design_result.support_dims) || {};
     const gSup = new THREE.Group();
-    const hCol = Math.max(0.95, b.d * 2.45);
+    const hCol = Math.max(0.95, b.d * 2.35);
+
+    let pD = b.d * 1.2, pBf = 0.25, pTf = 0.016, pTw = 0.010, pFlangeProj = 0.0;
+    let cDepth = 0.40, cWidth = 0.40;
+    let supDetailTxt = '';
 
     if (kind === 'BEAM_WEB') {
-      // تیر اصلی Iشکل عمود بر تیر فرعی (در امتداد محور Z)، هم‌تراز در بال بالا، با وجه جان در x = 0!
-      const supDims = (grp.design_result && grp.design_result.support_dims) || {};
       const realD = supDims.d_mm > 100 ? supDims.d_mm / 1000 : 0;
       const realClearH = supDims.support_clear_h_mm > 80 ? supDims.support_clear_h_mm / 1000 : 0;
-      const pTf = supDims.tf_mm > 5 ? supDims.tf_mm / 1000 : Math.max(0.012, (realD || realClearH || b.d) * 0.035);
-      const pD = realD > 0 ? realD : (realClearH > 0 ? (realClearH + 2 * pTf) : Math.max(b.d * 1.18, b.d + 0.06));
-      const pBf = supDims.bf_mm > 60 ? supDims.bf_mm / 1000 : Math.max(0.16, Math.min(0.42, pD * 0.42));
-      const pTw = supDims.support_t_mm > 4 ? supDims.support_t_mm / 1000 : Math.max(0.008, pD * 0.025);
-      const pLen = Math.max(1.05, b.bf * 4.8);
+      pTf = supDims.tf_mm > 5 ? supDims.tf_mm / 1000 : Math.max(0.012, (realD || realClearH || b.d) * 0.035);
+      pD = realD > 0 ? realD : (realClearH > 0 ? (realClearH + 2 * pTf) : Math.max(b.d * 1.18, b.d + 0.06));
+      pBf = supDims.bf_mm > 60 ? supDims.bf_mm / 1000 : Math.max(0.16, Math.min(0.45, pD * 0.42));
+      pTw = supDims.support_t_mm > 4 ? supDims.support_t_mm / 1000 : Math.max(0.008, pD * 0.025);
+      pFlangeProj = Math.max(0.03, (pBf - pTw) / 2);
+
+      const pLen = Math.max(1.15, b.bf * 5.0, extraPrimaryLen);
       const yTop = b.d / 2;
       const yMid = yTop - pD / 2;
-      const xCent = -pTw / 2; // وجه +X جان تیر اصلی دقیقاً در x = 0!
+      const xCent = -pTw / 2; // وجه +X جان تیر اصلی دقیقاً روی x = 0!
 
       _box(gSup, pBf, pTf, pLen, M.supportSteel, [xCent, yTop - pTf / 2, 0]);
       _box(gSup, pBf, pTf, pLen, M.supportSteel, [xCent, yTop - pD + pTf / 2, 0]);
       _box(gSup, pTw, pD - 2 * pTf, pLen, M.supportSteel, [xCent, yMid, 0]);
-      _tag(gSup, `تیر اصلی حامی (${supName})`, 'تیر فرعی با برش بال فوقانی (Coped) به جان این تیر اصلی متصل شده است تا تراز روی بال دو تیر یکسان بماند.', '#94a3b8');
+      supDetailTxt = `تیر اصلی ${supName} (d=${Math.round(pD * 1000)}, bf=${Math.round(pBf * 1000)}, tf=${Math.round(pTf * 1000)}, tw=${(pTw * 1000).toFixed(1)} mm)`;
+      _tag(gSup, `تکیه‌گاه — تیر اصلی (${supName})`, supDetailTxt, '#94a3b8');
+    } else if (supName === 'WALL_EMBED') {
+      // دیوار برشی بتنی + صفحه مدفون فولادی (وجه +X صفحه دقیقاً روی x = 0!)
+      const wThick = 0.30;
+      const wSpan = Math.max(0.90, b.bf * 3.8);
+      const plH = Math.max(0.32, b.d * 0.95);
+      const plW = Math.max(0.28, b.bf * 1.65);
+      const plT = Math.max(0.015, (supDims.support_t_mm || 15) / 1000);
+      _box(gSup, wThick, hCol, wSpan, M.wallConcrete, [-plT - wThick / 2, -0.02, 0], 0.25);
+      _box(gSup, plT, plH, plW, M.embedSteel, [-plT / 2, 0, 0], 0.55);
+      cDepth = wThick + plT; cWidth = plW;
+      supDetailTxt = `دیوار برشی بتنی + پلیت مدفون PL${Math.round(plH * 1000)}×${Math.round(plW * 1000)}×${Math.round(plT * 1000)}mm`;
+      _tag(gSup, 'دیوار برشی بتنی + پلیت مدفون', supDetailTxt, '#94a3b8');
     } else if (kind === 'COL_BOX') {
-      // ستون قوطی/جعبه‌ای توخالی (وجه +X ستون دقیقاً در x = 0!)
-      const cW = Math.max(0.32, b.bf * 1.55);
-      const cT = Math.max(0.016, cW * 0.075);
-      _box(gSup, cT, hCol, cW, M.supportSteel, [-cT / 2, -0.04, 0]);
-      _box(gSup, cT, hCol, cW, M.supportSteel, [-cW + cT / 2, -0.04, 0]);
-      _box(gSup, cW - 2 * cT, hCol, cT, M.supportSteel, [-cW / 2, -0.04, cW / 2 - cT / 2]);
-      _box(gSup, cW - 2 * cT, hCol, cT, M.supportSteel, [-cW / 2, -0.04, -cW / 2 + cT / 2]);
-      _tag(gSup, `ستون جعبه‌ای (${supName})`, 'اتصال مفصلی جوشی مستقیم به وجه بیرونی ستون قوطی/باکس.', '#94a3b8');
+      // ستون جعبه‌ای با ابعاد واقعی d_mm × bf_mm × t_mm از مدل ETABS!
+      cDepth = supDims.d_mm > 120 ? supDims.d_mm / 1000 : Math.max(0.35, b.bf * 1.55);
+      cWidth = supDims.bf_mm > 120 ? supDims.bf_mm / 1000 : cDepth;
+      const cT = supDims.support_t_mm > 6 ? Math.min(cWidth * 0.28, supDims.support_t_mm / 1000) : Math.max(0.018, cWidth * 0.075);
+      _box(gSup, cT, hCol, cWidth, M.supportSteel, [-cT / 2, -0.04, 0]);
+      _box(gSup, cT, hCol, cWidth, M.supportSteel, [-cDepth + cT / 2, -0.04, 0]);
+      _box(gSup, Math.max(0.01, cDepth - 2 * cT), hCol, cT, M.supportSteel, [-cDepth / 2, -0.04, cWidth / 2 - cT / 2]);
+      _box(gSup, Math.max(0.01, cDepth - 2 * cT), hCol, cT, M.supportSteel, [-cDepth / 2, -0.04, -cWidth / 2 + cT / 2]);
+      supDetailTxt = `ستون باکس ${supName} (${Math.round(cDepth * 1000)}×${Math.round(cWidth * 1000)}×${Math.round(cT * 1000)} mm)`;
+      _tag(gSup, `ستون جعبه‌ای (${supName})`, supDetailTxt, '#94a3b8');
     } else if (kind === 'COL_WEB') {
-      // ستون Hشکل چرخیده ۹۰° (اتصال به جان ستون در x = 0، بال‌های ستون در ±Z!)
-      const cD = Math.max(0.30, b.bf * 1.65);
-      const cBf = Math.max(0.28, b.bf * 1.45);
-      const cTf = 0.020, cTw = 0.012;
-      _box(gSup, cTw, hCol, cD - 2 * cTf, M.supportSteel, [-cTw / 2, -0.04, 0]);
+      // جان ستون H با ابعاد واقعی d_mm × bf_mm × tf_mm × tw_mm
+      const cD = supDims.d_mm > 120 ? supDims.d_mm / 1000 : Math.max(0.32, b.bf * 1.65);
+      const cBf = supDims.bf_mm > 120 ? supDims.bf_mm / 1000 : Math.max(0.30, b.bf * 1.45);
+      const cTf = supDims.tf_mm > 6 ? supDims.tf_mm / 1000 : 0.020;
+      const cTw = supDims.support_t_mm > 5 ? supDims.support_t_mm / 1000 : 0.012;
+      cDepth = cBf; cWidth = cD;
+      _box(gSup, cTw, hCol, Math.max(0.04, cD - 2 * cTf), M.supportSteel, [-cTw / 2, -0.04, 0]);
       _box(gSup, cBf, hCol, cTf, M.supportSteel, [-cTw / 2, -0.04, cD / 2 - cTf / 2]);
       _box(gSup, cBf, hCol, cTf, M.supportSteel, [-cTw / 2, -0.04, -cD / 2 + cTf / 2]);
-      _tag(gSup, `جان ستون H (${supName})`, 'اتصال مفصلی به جان ستون (در میان دو بال ستون — کنترل دو صفحه برش مقاوم در جان ستون).', '#94a3b8');
+      supDetailTxt = `جان ستون H ${supName} (d=${Math.round(cD * 1000)}, bf=${Math.round(cBf * 1000)}, tw=${(cTw * 1000).toFixed(1)} mm)`;
+      _tag(gSup, `جان ستون H (${supName})`, supDetailTxt, '#94a3b8');
     } else {
-      // ستون Hشکل با بال رو به تیر (وجه +X بال ستون دقیقاً در x = 0!)
-      const cD = Math.max(0.32, b.bf * 1.50);
-      const cBf = Math.max(0.28, b.bf * 1.40);
-      const cTf = 0.022, cTw = 0.014;
+      // بال ستون H با ابعاد واقعی d_mm × bf_mm × tf_mm
+      const cD = supDims.d_mm > 120 ? supDims.d_mm / 1000 : Math.max(0.32, b.bf * 1.50);
+      const cBf = supDims.bf_mm > 120 ? supDims.bf_mm / 1000 : Math.max(0.28, b.bf * 1.40);
+      const cTf = supDims.tf_mm > 6 ? supDims.tf_mm / 1000 : 0.022;
+      const cTw = supDims.support_t_mm > 5 ? supDims.support_t_mm / 1000 : 0.014;
+      cDepth = cD; cWidth = cBf;
       _box(gSup, cTf, hCol, cBf, M.supportSteel, [-cTf / 2, -0.04, 0]);
       _box(gSup, cTf, hCol, cBf, M.supportSteel, [-cD + cTf / 2, -0.04, 0]);
-      _box(gSup, cD - 2 * cTf, hCol, cTw, M.supportSteel, [-cD / 2, -0.04, 0]);
-      _tag(gSup, `بال ستون H (${supName})`, 'اتصال مفصلی جوشی به بال ستون.', '#94a3b8');
+      _box(gSup, Math.max(0.04, cD - 2 * cTf), hCol, cTw, M.supportSteel, [-cD / 2, -0.04, 0]);
+      supDetailTxt = `بال ستون H ${supName} (d=${Math.round(cD * 1000)}, bf=${Math.round(cBf * 1000)}, tf=${Math.round(cTf * 1000)} mm)`;
+      _tag(gSup, `بال ستون H (${supName})`, supDetailTxt, '#94a3b8');
     }
 
     parent.add(gSup);
-    const supRoleFa = kind === 'BEAM_WEB' ? 'تکیه‌گاه (تیر اصلی)' : (supName === 'WALL_EMBED' ? 'تکیه‌گاه (دیوار برشی / پلیت)' : (kind === 'COL_BOX' ? 'تکیه‌گاه (ستون باکس)' : 'تکیه‌گاه (ستون H)'));
-    const supDims2 = (grp.design_result && grp.design_result.support_dims) || {};
-    const pDReal = supDims2.d_mm > 100 ? supDims2.d_mm / 1000 : (supDims2.support_clear_h_mm > 80 ? supDims2.support_clear_h_mm / 1000 + 0.03 : b.d * 1.15);
-    const botCopeNeed = (kind === 'BEAM_WEB' && b.d >= pDReal - 0.025) ? Math.max(0.035, (b.d - pDReal) + 0.045) : 0;
+    const supRoleFa = kind === 'BEAM_WEB'
+      ? 'تکیه‌گاه (تیر اصلی)'
+      : (supName === 'WALL_EMBED' ? 'دیوار برشی + پلیت' : (kind === 'COL_BOX' ? 'ستون باکس' : 'ستون H'));
+    const dimHint = kind === 'BEAM_WEB'
+      ? ` (${Math.round(pD * 1000)}×${Math.round(pBf * 1000)})`
+      : (supName !== 'WALL_EMBED' && supDims.d_mm > 100 ? ` (${Math.round(supDims.d_mm)}×${Math.round(supDims.bf_mm || supDims.d_mm)})` : '');
+    const botCopeNeed = (kind === 'BEAM_WEB' && b.d >= pD - 0.025) ? Math.max(0.035, (b.d - pD) + pTf + 0.018) : 0;
+
+    // مکان لیبل تکیه‌گاه دقیقاً داخل کادر دید کاربر
     const supportLabelObj = {
-      pos: [kind === 'BEAM_WEB' ? -0.02 : -0.14, kind === 'BEAM_WEB' ? (b.d / 2 + 0.05) : (hCol * 0.44), kind === 'BEAM_WEB' ? -0.36 : 0],
-      text: `${supRoleFa}: ${supName}`,
-      detail: kind === 'BEAM_WEB' ? `عمق تیر اصلی ≈ ${Math.round(pDReal * 1000)}mm | ضخامت جان ${supDims2.support_t_mm || '-'}mm` : `تکیه‌گاه سازه‌ای (${supName})`,
+      pos: kind === 'BEAM_WEB'
+        ? [-0.03, b.d / 2 + 0.045, -0.34]
+        : [-Math.min(0.45, cDepth * 0.45), Math.min(hCol * 0.32, b.d * 0.72 + 0.06), 0],
+      text: `${supRoleFa}: ${supName}${dimHint}`,
+      detail: supDetailTxt,
       color: '#cbd5e1',
     };
-    return { group: gSup, supportLabelObj, botCopeNeed };
+    return { group: gSup, supportLabelObj, botCopeNeed, pD, pBf, pTf, pTw, pFlangeProj };
   }
 
   // ساخت نبشی عمودی L-شکل در سمت sgn (+1 یا -1 محور Z) متصل به جان تیر و تکیه‌گاه در x = 0
   function _addWebAngle3D(parent, sgn, b, legM, tM, LM, gapM, awA, awB, retC, weldBottom, M, title, desc) {
     const gAng = new THREE.Group();
     const zWebFace = sgn * (b.tw / 2);
-    // ساق روی جان تیر (در امتداد +X از x=0 تا x=legM)
     _box(gAng, legM, LM, tM, M.angleOrange, [legM / 2, 0, zWebFace + sgn * (tM / 2)]);
-    // ساق چسبیده به تکیه‌گاه (در امتداد Z به بیرون، ضخامت tM در x=[0..tM])
     _box(gAng, tM, LM, legM - tM, M.angleOrange, [tM / 2, 0, zWebFace + sgn * (tM + (legM - tM) / 2)]);
     _tag(gAng, title, desc, '#f97316');
     parent.add(gAng);
 
-    // جوش A (Cشکل روی جان تیر: افقی بالا + قائم انتهای نبشی + افقی پایین از x=gapM تا x=legM)
+    // جوش A (Cشکل روی جان تیر: ضلع افقی بالا + ضلع قائم انتهای نبشی + ضلع افقی پایین)
     const zW = zWebFace + sgn * tM;
     const wATitle = `جوش A (aw=${awA}mm — روی جان تیر)`;
-    const wADesc = `خط جوش Cشکل تحت اثر هم‌زمان برش و پیچش (خروج از مرکزیت e1) در طول هم‌پوشانی ${Math.round((legM - gapM) * 1000)}mm.`;
+    const wADesc = `خط جوش Cشکل تحت اثر هم‌زمان برش و پیچش در طول هم‌پوشانی ${Math.round((legM - gapM) * 1000)}mm.`;
     _weldBead(parent, [gapM,  LM / 2, zW], [legM,  LM / 2, zW], awA, M.weldRed, wATitle, wADesc);
     _weldBead(parent, [legM,  LM / 2, zW], [legM, -LM / 2, zW], awA, M.weldRed, wATitle, wADesc);
     _weldBead(parent, [gapM, -LM / 2, zW], [legM, -LM / 2, zW], awA, M.weldRed, wATitle, wADesc);
 
-    // جوش B (روی تکیه‌گاه در x=0: خط قائم لبه بیرونی + برگشت افقی فوقانی retC [+ ساق پایین در نبشی تک!])
+    // جوش B (روی تکیه‌گاه در x=0: خط قائم لبه بیرونی + برگشت افقی فوقانی retC [+ ساق پایین در نبشی تک])
     const zOuter = zWebFace + sgn * legM;
     const zRetEnd = zOuter - sgn * Math.min(legM * 0.65, retC);
     const wBTitle = `جوش B (aw=${awB}mm — متصل به تکیه‌گاه)`;
@@ -269,6 +306,16 @@ window.Simple3D = (() => {
     return { root, labels, radius: Math.max(0.85, Math.max(sz.x, sz.y, sz.z) * radiusMult) };
   }
 
+  // محاسبه مرکز قائم ایمن اتصال جان (2L/1L/TEE) بین برش بال بالا و بال پایین تیر
+  function _calcConnVerticalCenter(b, LM, isCoped, reqCopeD, botCopeM) {
+    const yLimTop = (b.d / 2) - (isCoped ? (reqCopeD + 0.012) : (b.tf + 0.014));
+    const yLimBot = (-b.d / 2) + (botCopeM > 0.005 ? (botCopeM + 0.012) : (b.tf + 0.014));
+    const availH = Math.max(0.05, yLimTop - yLimBot);
+    const clampedL = Math.min(LM, availH);
+    const yCenter = 0.5 * (yLimTop + yLimBot);
+    return { yCenter, clampedL };
+  }
+
   // ============================================================================
   // سازنده اصلی ۳بعدی (سوئیچ خودکار بین هر ۶ تیپ اتصال مفصلی جوشی)
   // ============================================================================
@@ -281,97 +328,110 @@ window.Simple3D = (() => {
     const ct = grp.conn_type;
     const b = _parseBeamDimsM(grp);
     const gapM = (g.gap_mm || 15) / 1000;
-    const beamLen = Math.max(0.58, b.d * 2.1);
     const isCoped = !!grp.is_coped_top;
-    const copeD = (g.cope_depth_mm || 35) / 1000;
-    const copeL = (g.cope_length_mm || 75) / 1000;
+    const copeD0 = (g.cope_depth_mm || 35) / 1000;
+    const copeL0 = (g.cope_length_mm || 75) / 1000;
 
-    // ۱) تکیه‌گاه در x <= 0 همراه با برچسب واضح «تکیه‌گاه (تیر اصلی / ستون)»
-    const supInfo = _buildSupport(root, grp, b, M);
+    // ۱) تکیه‌گاه در x <= 0 با ابعاد واقعی
+    const angDegSkew = ct === 'SIMPLE_SKEW_TEE' ? Math.min(72, Math.max(5, g.skew_angle_deg || grp.skew_bucket_deg || 30)) : 0;
+    const thRadSkew = (angDegSkew * Math.PI) / 180;
+    const extraPLen = ct === 'SIMPLE_SKEW_TEE' ? (0.95 + Math.sin(thRadSkew) * 0.95) : 0;
+    const supInfo = _buildSupport(root, grp, b, M, extraPLen);
     if (supInfo && supInfo.supportLabelObj) labels.push(supInfo.supportLabelObj);
     const botCopeM = (supInfo && supInfo.botCopeNeed) ? supInfo.botCopeNeed : 0;
+    const pProj = (grp.support_kind === 'BEAM_WEB') ? (supInfo.pFlangeProj || 0.12) : 0;
+    const reqCopeD = isCoped ? Math.max(copeD0, (supInfo.pTf || 0.016) + 0.018, b.tf + 0.018) : 0;
 
-    // ۲) حالت ویژه سپری مورب (SIMPLE_SKEW_TEE) با چرخش واقعی تیر فرعی و تیغه سپری به زاویه θ
+    // ۲) حالت ویژه سپری مورب (SIMPLE_SKEW_TEE) با برش دقیق بال بدون هیچ تداخلی با تیر اصلی!
     if (ct === 'SIMPLE_SKEW_TEE') {
-      const angDeg = g.skew_angle_deg || grp.skew_bucket_deg || 30;
-      const thRad = (angDeg * Math.PI) / 180;
       const bfT = (g.bf_mm || 100) / 1000;
       const tfT = (g.tf_mm || 10) / 1000;
       const tsT = (g.ts_mm || 10) / 1000;
-      const LM = Math.min(b.d * 0.78, (g.L_mm || 140) / 1000);
-      const stemLen = (g.stem_len_mm || 110) / 1000;
       const bHor = (g.b_hor_mm || 80) / 1000;
       const awA = g.awA_mm || 6, awB = g.awB_mm || 6, awSF = g.aw_stem_flange_mm || 6;
       const retC = (g.return_c_mm || 2 * awB) / 1000;
 
+      const cosT = Math.max(0.28, Math.cos(thRadSkew));
+      const sinT = Math.sin(thRadSkew);
+      // حداقل xBeam0 در مختصات محلی تیر مایل به‌طوری که گوشه بال تحتانی هم وارد جان تیر اصلی نشود!
+      const xBeam0 = Math.max(gapM, (0.018 - tfT + 0.5 * b.bf * sinT) / cosT);
+      const stemLenVis = Math.max((g.stem_len_mm || 110) / 1000, xBeam0 + bHor);
+      // حداقل طول برش بال فوقانی برای عبور کامل گوشه نزدیک بال فرعی از لبه بیرونی بال تیر اصلی + 22mm بادخور!
+      const xFlangeClear = (pProj + 0.022 - tfT + 0.5 * b.bf * sinT) / cosT;
+      const reqCopeL = isCoped ? Math.max(copeL0, xFlangeClear - xBeam0) : 0;
+      const beamLen = Math.max(0.62, b.d * 2.1, reqCopeL + 0.38);
+
+      const vc = _calcConnVerticalCenter(b, (g.L_mm || 140) / 1000, isCoped, reqCopeD, botCopeM);
+      const LM = vc.clampedL;
+      const yC = vc.yCenter;
+
       // بال سپری عمودی چسبیده به جان تکیه‌گاه در x = [0 .. tfT]
-      const flMesh = _box(root, tfT, LM, bfT, M.angleOrange, [tfT / 2, -0.01, 0]);
+      const flMesh = _box(root, tfT, LM, bfT, M.angleOrange, [tfT / 2, yC, 0]);
       _tag(flMesh, `بال سپری مورب (PL${g.L_mm}×${g.bf_mm}×${g.tf_mm})`, `متصل به جان تکیه‌گاه با جوش B (برش خالص، aw=${awB}mm + برگشت فوقانی ${Math.round(retC * 1000)}mm).`, '#f97316');
-      // جوش B دو طرف بال سپری + برگشت بالا
       for (const sgn of [-1, 1]) {
         const zEdge = sgn * (bfT / 2);
-        _weldBead(root, [0.003, -0.01 - LM / 2, zEdge], [0.003, -0.01 + LM / 2, zEdge], awB, M.weldRed, `جوش B (aw=${awB}mm)`, 'جوش برش خالص با شرط انعطاف‌پذیری awB ≥ 5/8·ts');
-        _weldBead(root, [0.003, -0.01 + LM / 2, zEdge], [0.003, -0.01 + LM / 2, zEdge - sgn * retC], awB, M.weldRed);
+        _weldBead(root, [0.003, yC - LM / 2, zEdge], [0.003, yC + LM / 2, zEdge], awB, M.weldRed, `جوش B (aw=${awB}mm)`, 'جوش برش خالص با برگشت فوقانی 2awB (بدون جوش پایین)');
+        _weldBead(root, [0.003, yC + LM / 2, zEdge], [0.003, yC + LM / 2, zEdge - sgn * retC], awB, M.weldRed);
       }
 
-      // گروه چرخیده به زاویه واقعی θ حول محور Y (شامل تیغه مایل سپری + تیر فرعی مایل + جوش A و S-F)
+      // گروه چرخیده به زاویه واقعی θ حول محور Y
       const gSkew = new THREE.Group();
       gSkew.position.set(tfT, 0, 0);
-      gSkew.rotation.y = thRad;
+      gSkew.rotation.y = thRadSkew;
 
-      // تیغه مایل سپری
-      const stemMesh = _box(gSkew, stemLen, LM, tsT, M.stiffAmber, [stemLen / 2, -0.01, (b.tw + tsT) / 2]);
-      _tag(stemMesh, `تیغه مایل سپری (${angDeg}° — PL${g.L_mm}×${Math.round(stemLen * 1000)}×${g.ts_mm})`, `جوش تمام‌قدرت دوطرفه به بال سپری (2×aw=${awSF}mm) و جوش Cشکل A (aw=${awA}mm) به جان تیر فرعی.`, '#ea580c');
+      const stemMesh = _box(gSkew, stemLenVis, LM, tsT, M.stiffAmber, [stemLenVis / 2, yC, (b.tw + tsT) / 2]);
+      _tag(stemMesh, `تیغه مایل سپری (${angDegSkew.toFixed(1)}° — t=${g.ts_mm}mm)`, `جوش تمام‌قدرت دوطرفه به بال سپری (2×aw=${awSF}mm) و جوش Cشکل A (aw=${awA}mm) به جان تیر فرعی.`, '#ea580c');
 
-      // جوش دوطرفه جان سپری به بال سپری در x_local ≈ 0
-      _weldBead(gSkew, [0.003, -0.01 - LM / 2, b.tw / 2], [0.003, -0.01 + LM / 2, b.tw / 2], awSF, M.weldCyan, `جوش جان به بال سپری (2×aw=${awSF}mm)`, 'جوش گوشه دوطرفه تمام‌قدرت');
-      _weldBead(gSkew, [0.003, -0.01 - LM / 2, b.tw / 2 + tsT], [0.003, -0.01 + LM / 2, b.tw / 2 + tsT], awSF, M.weldCyan);
+      _weldBead(gSkew, [0.003, yC - LM / 2, b.tw / 2], [0.003, yC + LM / 2, b.tw / 2], awSF, M.weldCyan, `جوش جان به بال سپری (2×aw=${awSF}mm)`, 'جوش گوشه دوطرفه تمام‌قدرت');
+      _weldBead(gSkew, [0.003, yC - LM / 2, b.tw / 2 + tsT], [0.003, yC + LM / 2, b.tw / 2 + tsT], awSF, M.weldCyan);
 
-      // تیر فرعی مایل (با برش بال فوقانی در صورت Coped)
-      const xBeam0 = Math.max(0.018, stemLen - bHor);
-      _buildIncomingBeam(gSkew, xBeam0, beamLen, b, isCoped, copeD, copeL, M.beamSteel, grp.beam_section, grp, botCopeM);
+      _buildIncomingBeam(gSkew, xBeam0, beamLen, b, isCoped, reqCopeD, reqCopeL, M.beamSteel, grp.beam_section, grp, botCopeM);
 
-      // جوش Cشکل A روی جان تیر فرعی
       const zWA = b.tw / 2 + tsT;
-      _weldBead(gSkew, [xBeam0, -0.01 + LM / 2, zWA], [stemLen, -0.01 + LM / 2, zWA], awA, M.weldRed, `جوش A (aw=${awA}mm)`, 'تحت اثر هم‌زمان برش و پیچش روی جان تیر مایل');
-      _weldBead(gSkew, [stemLen, -0.01 + LM / 2, zWA], [stemLen, -0.01 - LM / 2, zWA], awA, M.weldRed);
-      _weldBead(gSkew, [xBeam0, -0.01 - LM / 2, zWA], [stemLen, -0.01 - LM / 2, zWA], awA, M.weldRed);
+      _weldBead(gSkew, [xBeam0, yC + LM / 2, zWA], [stemLenVis, yC + LM / 2, zWA], awA, M.weldRed, `جوش A (aw=${awA}mm)`, 'تحت اثر هم‌زمان برش و پیچش روی جان تیر مایل');
+      _weldBead(gSkew, [stemLenVis, yC + LM / 2, zWA], [stemLenVis, yC - LM / 2, zWA], awA, M.weldRed);
+      _weldBead(gSkew, [xBeam0, yC - LM / 2, zWA], [stemLenVis, yC - LM / 2, zWA], awA, M.weldRed);
 
       root.add(gSkew);
+      const midDist = xBeam0 + reqCopeL + 0.22;
       labels.push(
-        { pos: [0.01, b.d * 0.55, 0], text: `سپری مورب (${angDeg}°)`, detail: grp.primary_spec, color: '#fb923c' },
-        { pos: [Math.cos(thRad) * (beamLen * 0.65), b.d * 0.45, -Math.sin(thRad) * (beamLen * 0.65)], text: `تیر مایل ${grp.beam_section}`, detail: `Ru=${grp.max_ru_kN} kN | ${isCoped ? 'Coped' : 'کامل'}`, color: '#38bdf8' },
-        { pos: [0.05, -LM * 0.58, 0.06], text: `A:${awA} | B:${awB} | S-F:2×${awSF}mm`, detail: grp.weld_spec, color: '#ef4444' }
+        { pos: [0.02, yC + LM * 0.58, bfT * 0.55], text: `سپری مورب (${angDegSkew.toFixed(1)}°)`, detail: grp.primary_spec, color: '#fb923c' },
+        { pos: [tfT + cosT * midDist, b.d * 0.54, -sinT * midDist], text: `تیر مایل: ${grp.beam_section}`, detail: `Ru=${grp.max_ru_kN} kN | Cope L=${Math.round(reqCopeL * 1000)}mm`, color: '#38bdf8' },
+        { pos: [0.05, yC - LM * 0.58, 0.06], text: `A:${awA} | B:${awB} | S-F:2×${awSF}mm`, detail: grp.weld_spec, color: '#ef4444' }
       );
       return _finalize(root, labels, 1.38);
     }
 
     // ۳) تیر افقی عمود بر تکیه‌گاه (برای ۵ تیپ عمود: 2L, 1L, TEE, SEAT, STIFF_SEAT)
-    _buildIncomingBeam(root, gapM, beamLen, b, isCoped, copeD, copeL, M.beamSteel, grp.beam_section, grp, botCopeM);
+    // محاسبه دقیق برش بال فوقانی برای عبور کامل از لبه بال تیر اصلی + 22mm بادخور!
+    const reqCopeL = isCoped ? Math.max(copeL0, pProj + 0.022 - gapM) : 0;
+    const beamLen = Math.max(0.62, b.d * 2.1, reqCopeL + 0.38);
+    _buildIncomingBeam(root, gapM, beamLen, b, isCoped, reqCopeD, reqCopeL, M.beamSteel, grp.beam_section, grp, botCopeM);
 
     if (ct === 'SIMPLE_2L' || ct === 'SIMPLE_1L') {
       const legM = (g.leg_mm || 80) / 1000;
       const tM = (g.t_mm || 8) / 1000;
-      const LM = Math.min(b.d * 0.80, (g.L_mm || 160) / 1000);
+      const vc = _calcConnVerticalCenter(b, (g.L_mm || 160) / 1000, isCoped, reqCopeD, botCopeM);
+      const LM = vc.clampedL;
+      const yC = vc.yCenter;
       const awA = g.awA_mm || 5, awB = g.awB_mm || 6;
       const retC = (g.return_c_mm || g.return_b_mm || 2 * awB) / 1000;
       const isDouble = ct === 'SIMPLE_2L';
-      const yShift = isCoped ? -copeD * 0.35 : 0;
 
       const gWrap = new THREE.Group();
-      gWrap.position.y = yShift;
+      gWrap.position.y = yC;
       if (isDouble) {
-        _addWebAngle3D(gWrap,  1, b, legM, tM, LM, gapM, awA, awB, retC, false, M, `نبشی جان جلو (${g.angle_profile})`, `${grp.primary_spec} | روش بلاجت | بادخور ${g.gap_mm}mm`);
-        _addWebAngle3D(gWrap, -1, b, legM, tM, LM, gapM, awA, awB, retC, false, M, `نبشی جان پشت (${g.angle_profile})`, `${grp.primary_spec} | روش بلاجت | بادخور ${g.gap_mm}mm`);
+        _addWebAngle3D(gWrap,  1, b, legM, tM, LM, gapM, awA, awB, retC, false, M, `نبشی جان جلو (${g.angle_profile})`, `${grp.primary_spec} | بادخور ${g.gap_mm}mm`);
+        _addWebAngle3D(gWrap, -1, b, legM, tM, LM, gapM, awA, awB, retC, false, M, `نبشی جان پشت (${g.angle_profile})`, `${grp.primary_spec} | بادخور ${g.gap_mm}mm`);
       } else {
-        _addWebAngle3D(gWrap,  1, b, legM, tM, LM, gapM, awA, awB, retC, true, M, `نبشی تک جان (${g.angle_profile})`, `${grp.primary_spec} | جوش B سه‌ضلعی نامتقارن با برگشت بالا ${Math.round(retC * 1000)}mm`);
+        _addWebAngle3D(gWrap,  1, b, legM, tM, LM, gapM, awA, awB, retC, true, M, `نبشی تک جان (${g.angle_profile})`, `${grp.primary_spec} | جوش B سه‌ضلعی نامتقارن با برگشت فوقانی ${Math.round(retC * 1000)}mm و جوش ساق پایین`);
       }
       root.add(gWrap);
 
       labels.push(
-        { pos: [legM * 0.7, yShift + LM * 0.56, b.tw / 2 + legM * 0.6], text: grp.primary_spec, detail: grp.conn_title_fa, color: '#fb923c' },
-        { pos: [gapM + beamLen * 0.58, b.d * 0.56, 0], text: `${grp.support_kind === 'BEAM_WEB' ? 'تیر فرعی: ' : 'تیر: '}${grp.beam_section}${isCoped ? (botCopeM > 0 ? ' (Double-Cope)' : ' (Coped)') : ''}`, detail: `Ru=${grp.max_ru_kN} kN | DCR=${grp.max_dcr}`, color: '#38bdf8' },
-        { pos: [0.01, yShift - LM * 0.55, b.tw / 2 + legM], text: `A:${awA}mm | B:${awB}mm (+${Math.round(retC * 1000)})`, detail: grp.weld_spec, color: '#ef4444' }
+        { pos: [legM * 0.7, yC + LM * 0.56, b.tw / 2 + legM * 0.6], text: grp.primary_spec, detail: grp.conn_title_fa, color: '#fb923c' },
+        { pos: [gapM + reqCopeL + (beamLen - reqCopeL) * 0.52, b.d * 0.56, 0], text: `${grp.support_kind === 'BEAM_WEB' ? 'تیر فرعی: ' : 'تیر: '}${grp.beam_section}${isCoped ? (botCopeM > 0 ? ' (Double-Cope)' : ' (Coped)') : ''}`, detail: `Ru=${grp.max_ru_kN} kN | DCR=${grp.max_dcr}`, color: '#38bdf8' },
+        { pos: [0.01, yC - LM * 0.55, b.tw / 2 + legM], text: `A:${awA}mm | B:${awB}mm (+${Math.round(retC * 1000)})`, detail: grp.weld_spec, color: '#ef4444' }
       );
       return _finalize(root, labels, 1.35);
     }
@@ -381,18 +441,24 @@ window.Simple3D = (() => {
       const tfT = (g.tf_mm || 8) / 1000;
       const tsT = (g.ts_mm || 5.3) / 1000;
       const stemLen = (g.stem_len_mm || 90) / 1000;
-      const LM = Math.min(b.d * 0.80, (g.L_mm || 140) / 1000);
-      const awA = g.awA_mm || 5, awB = g.awB_mm || 6;
+      const vc = _calcConnVerticalCenter(b, (g.L_mm || 140) / 1000, isCoped, reqCopeD, botCopeM);
+      const LM = vc.clampedL;
+      const yC = vc.yCenter;
+      const awA = g.awA_mm || 5, awB = g.awB_mm || 6, awSF = g.aw_stem_flange_mm || 0;
       const retC = (g.return_c_mm || 2 * awB) / 1000;
-      const yShift = isCoped ? -copeD * 0.35 : 0;
+      const zStemC = b.tw / 2 + tsT / 2;
 
       const gTee = new THREE.Group();
-      gTee.position.y = yShift;
-      // بال سپری چسبیده به تکیه‌گاه در x=[0..tfT]
-      _box(gTee, tfT, LM, bfT, M.angleOrange, [tfT / 2, 0, 0]);
-      // تیغه جان سپری چسبیده به وجه +Z جان تیر
-      _box(gTee, stemLen - tfT, LM, tsT, M.stiffAmber, [tfT + (stemLen - tfT) / 2, 0, b.tw / 2 + tsT / 2]);
-      _tag(gTee, `سپری جان (${g.tee_profile})`, `${grp.primary_spec} | جوش B برش خالص با شرط awB ≥ 5/8·ts`, '#f97316');
+      gTee.position.y = yC;
+      // بال سپری متقارن نسبت به تیغه جان سپری (مطابق دیتیل استاندارد مقطع 1-1)
+      _box(gTee, tfT, LM, bfT, M.angleOrange, [tfT / 2, 0, zStemC]);
+      _box(gTee, Math.max(0.02, stemLen - tfT), LM, tsT, M.stiffAmber, [tfT + (stemLen - tfT) / 2, 0, zStemC]);
+      _tag(gTee, `سپری جان (${g.tee_profile})`, `${grp.primary_spec} | جوش B برش خالص با برگشت فوقانی 2awB (بدون جوش پایین)`, '#f97316');
+
+      if (awSF > 0) {
+        _weldBead(gTee, [tfT + 0.002, -LM / 2, b.tw / 2], [tfT + 0.002, LM / 2, b.tw / 2], awSF, M.weldCyan, `جوش جان به بال سپری (2×aw=${awSF}mm)`, 'جوش گوشه دوطرفه تمام‌قدرت');
+        _weldBead(gTee, [tfT + 0.002, -LM / 2, b.tw / 2 + tsT], [tfT + 0.002, LM / 2, b.tw / 2 + tsT], awSF, M.weldCyan);
+      }
 
       // جوش A (Cشکل روی جان تیر)
       const zW = b.tw / 2 + tsT;
@@ -400,31 +466,30 @@ window.Simple3D = (() => {
       _weldBead(gTee, [stemLen,  LM / 2, zW], [stemLen, -LM / 2, zW], awA, M.weldRed);
       _weldBead(gTee, [gapM, -LM / 2, zW], [stemLen, -LM / 2, zW], awA, M.weldRed);
 
-      // جوش B دو لبه بال سپری روی تکیه‌گاه + برگشت فوقانی 2awB (بدون جوش پایین!)
+      // جوش B دو لبه بیرونی بال سپری + برگشت فوقانی 2awB به سمت داخل (بدون جوش پایین!)
       for (const sgn of [-1, 1]) {
-        const zE = sgn * (bfT / 2);
+        const zE = zStemC + sgn * (bfT / 2);
         _weldBead(gTee, [0.003, -LM / 2, zE], [0.003, LM / 2, zE], awB, M.weldRed, `جوش B (aw=${awB}mm)`, `برش خالص + برگشت فوقانی ${Math.round(retC * 1000)}mm`);
         _weldBead(gTee, [0.003,  LM / 2, zE], [0.003, LM / 2, zE - sgn * retC], awB, M.weldRed);
       }
       root.add(gTee);
 
       labels.push(
-        { pos: [stemLen * 0.6, yShift + LM * 0.56, bfT * 0.55], text: grp.primary_spec, detail: 'سپری نیم‌تیرآهن ½IPE', color: '#fb923c' },
-        { pos: [gapM + beamLen * 0.58, b.d * 0.56, 0], text: `${grp.support_kind === 'BEAM_WEB' ? 'تیر فرعی: ' : 'تیر: '}${grp.beam_section}${isCoped ? (botCopeM > 0 ? ' (Double-Cope)' : ' (Coped)') : ''}`, detail: `Ru=${grp.max_ru_kN} kN`, color: '#38bdf8' },
-        { pos: [0.01, yShift - LM * 0.55, bfT * 0.55], text: `A:${awA}mm | B:${awB}mm (+${Math.round(retC * 1000)})`, detail: grp.weld_spec, color: '#ef4444' }
+        { pos: [stemLen * 0.6, yC + LM * 0.56, zStemC + bfT * 0.52], text: grp.primary_spec, detail: 'سپری جان متصل به تکیه‌گاه', color: '#fb923c' },
+        { pos: [gapM + reqCopeL + (beamLen - reqCopeL) * 0.52, b.d * 0.56, 0], text: `${grp.support_kind === 'BEAM_WEB' ? 'تیر فرعی: ' : 'تیر: '}${grp.beam_section}${isCoped ? (botCopeM > 0 ? ' (Double-Cope)' : ' (Coped)') : ''}`, detail: `Ru=${grp.max_ru_kN} kN | Cope L=${Math.round(reqCopeL * 1000)}mm`, color: '#38bdf8' },
+        { pos: [0.01, yC - LM * 0.55, zStemC + bfT * 0.52], text: `A:${awA}mm | B:${awB}mm (+${Math.round(retC * 1000)})`, detail: grp.weld_spec, color: '#ef4444' }
       );
       return _finalize(root, labels, 1.35);
     }
 
-    // ۴) نبشی فوقانی مهار جانبی (مشترک برای SIMPLE_SEAT و SIMPLE_STIFF_SEAT — weld toe only!)
+    // ۴) نبشی فوقانی مهار جانبی (فقط برای اتصالات نشیمنی روی ستون/دیوار — Weld Toe Only!)
     const topLeg = (g.top_angle === 'L80x8' ? 80 : 60) / 1000;
     const topT = (g.top_angle === 'L80x8' ? 8 : 6) / 1000;
     const topL = (g.top_angle_len_mm || 90) / 1000;
     const gClip = new THREE.Group();
     _box(gClip, topT, topLeg, topL, M.topClipGreen, [topT / 2, b.d / 2 + topLeg / 2, 0]);
     _box(gClip, topLeg, topT, topL, M.topClipGreen, [topLeg / 2, b.d / 2 + topT / 2, 0]);
-    _tag(gClip, `نبشی فوقانی مهار جانبی (${g.top_angle || 'L60x6'})`, 'غیرمحاسباتی — جوش فقط در پنجه‌های نبشی (Weld Toe Only) برای حفظ دوران آزاد مفصل!', '#10b981');
-    // جوش فقط روی دو پنجه نبشی فوقانی!
+    _tag(gClip, `نبشی فوقانی مهار جانبی (${g.top_angle || 'L60x6'})`, 'غیرمحاسباتی — جوش فقط در پنجه‌های نبشی (Weld Toe Only) برای حفظ دوران آزاد مفصل.', '#10b981');
     _weldBead(gClip, [topT, b.d / 2 + topLeg, -topL / 2], [topT, b.d / 2 + topLeg, topL / 2], 5, M.weldRed, 'جوش پنجه نبشی فوقانی (Weld Toe Only)', 'فقط روی پنجه بالایی برای انعطاف‌پذیری مفصل');
     _weldBead(gClip, [topLeg, b.d / 2 + topT, -topL / 2], [topLeg, b.d / 2 + topT, topL / 2], 5, M.weldRed);
     root.add(gClip);
@@ -440,27 +505,25 @@ window.Simple3D = (() => {
       const gSeat = new THREE.Group();
       _box(gSeat, legM, tM, Lseat, M.angleOrange, [legM / 2, yBot - tM / 2, 0]);
       _box(gSeat, tM, legM - tM, Lseat, M.angleOrange, [tM / 2, yBot - tM - (legM - tM) / 2, 0]);
-      _tag(gSeat, `نبشی نشیمن (${g.seat_angle} — L=${g.L_seat_mm}mm)`, `طول تماس N=${g.N_mm}mm | خروج از مرکزیت ef=${g.ef_mm}mm | جوش سالمون aw=${awCol}mm`, '#f97316');
+      _tag(gSeat, `نبشی نشیمن (${g.seat_angle} — L=${g.L_seat_mm}mm)`, `طول تماس N=${g.N_mm}mm | خروج از مرکزیت ef=${g.ef_mm}mm | جوش aw=${awCol}mm`, '#f97316');
       root.add(gSeat);
 
-      // جوش دو طرف نبشی نشیمن به ستون + برگشت فوقانی 2aw (بدون جوش پایین!)
       for (const sgn of [-1, 1]) {
         const zE = sgn * (Lseat / 2);
-        _weldBead(root, [0.003, yBot - legM, zE], [0.003, yBot, zE], awCol, M.weldRed, `جوش نشیمن به ستون (aw=${awCol}mm)`, `روش سالمون + برگشت فوقانی ${Math.round(retC * 1000)}mm`);
+        _weldBead(root, [0.003, yBot - legM, zE], [0.003, yBot, zE], awCol, M.weldRed, `جوش نشیمن به ستون (aw=${awCol}mm)`, `برگشت فوقانی ${Math.round(retC * 1000)}mm (بدون جوش پایین)`);
         _weldBead(root, [0.003, yBot, zE], [0.003, yBot, zE - sgn * retC], awCol, M.weldRed);
-        // جوش تثبیت بال تحتانی تیر روی نشیمن
         _weldBead(root, [gapM + 0.01, yBot + 0.002, sgn * (b.bf / 2)], [Math.min(legM - 0.005, gapM + 0.06), yBot + 0.002, sgn * (b.bf / 2)], g.aw_fix_mm || 5, M.weldCyan, 'جوش تثبیت بال تحتانی', 'صرفاً جهت تثبیت اجرایی تیر روی نشیمن');
       }
 
       labels.push(
         { pos: [topLeg * 0.6, b.d / 2 + topLeg + 0.04, 0], text: `نبشی مهار ${g.top_angle} (Weld Toe Only)`, detail: 'جوش فقط در پنجه‌ها', color: '#10b981' },
         { pos: [legM * 0.6, yBot - legM * 0.65, Lseat * 0.55], text: `Seat ${g.seat_angle} (L=${g.L_seat_mm})`, detail: `N=${g.N_mm}mm | aw=${awCol}mm (+${Math.round(retC * 1000)})`, color: '#fb923c' },
-        { pos: [gapM + beamLen * 0.58, b.d * 0.45, 0], text: `${grp.beam_section} (Ru=${grp.max_ru_kN} kN)`, detail: `DCR=${grp.max_dcr}`, color: '#38bdf8' }
+        { pos: [gapM + beamLen * 0.58, b.d * 0.45, 0], text: `تیر: ${grp.beam_section} (Ru=${grp.max_ru_kN} kN)`, detail: `DCR=${grp.max_dcr}`, color: '#38bdf8' }
       );
       return _finalize(root, labels, 1.38);
     }
 
-    // ۵) SIMPLE_STIFF_SEAT: نشیمن تقویت‌شده ذوزنقه‌ای (۱ یا ۲ سخت‌کننده + سخت‌کننده‌های اتکایی جان تیر!)
+    // ۵) SIMPLE_STIFF_SEAT: نشیمن تقویت‌شده ذوزنقه‌ای (۱ یا ۲ سخت‌کننده + سخت‌کننده‌های اتکایی جان تیر)
     const wSeat = (g.w_seat_mm || 240) / 1000;
     const bsM = (g.bs_mm || 200) / 1000;
     const tpM = (g.tp_mm || 15) / 1000;
@@ -471,14 +534,10 @@ window.Simple3D = (() => {
     const awCol = g.aw_col_mm || 8;
     const yBot = -b.d / 2;
 
-    // ورق نشیمن افقی
     const seatPl = _box(root, bsM, tpM, wSeat, M.angleOrange, [bsM / 2, yBot - tpM / 2, 0]);
     _tag(seatPl, `ورق نشیمن افقی (PL${g.w_seat_mm}×${g.bs_mm}×${g.tp_mm})`, `خروج از مرکزیت es=0.8·bs=${g.es_mm}mm | جوش تثبیت بال تحتانی aw=${g.aw_fix_mm}mm`, '#f97316');
+    _weldBead(root, [0.003, yBot - tpM, -wSeat * 0.45], [0.003, yBot - tpM, wSeat * 0.45], awCol, M.weldRed, `جوش زیر ورق نشیمن (aw=${awCol}mm)`, 'طول برگشت افقی ≥ 0.2·hs مطابق AISC/AWS');
 
-    // جوش برگشت افقی زیر ورق نشیمن به ستون
-    _weldBead(root, [0.003, yBot - tpM, -wSeat * 0.45], [0.003, yBot - tpM, wSeat * 0.45], awCol, M.weldRed, `جوش زیر ورق نشیمن (aw=${awCol}mm)`, 'طول برگشت افقی ≥ 0.2·hs مطابق AWS/AISC');
-
-    // ۱ یا ۲ ورق سخت‌کننده ذوزنقه‌ای + جوش‌های قائم به ستون و افقی به زیر نشیمن
     const zPositions = nStiff === 2 ? [-(innerGapM + tsM) / 2, (innerGapM + tsM) / 2] : [0];
     for (const zPos of zPositions) {
       _addTrapezoidStiffener(
@@ -493,12 +552,10 @@ window.Simple3D = (() => {
       }
     }
 
-    // جوش تثبیت بال تحتانی تیر به ورق نشیمن
     for (const sgn of [-1, 1]) {
       _weldBead(root, [gapM + 0.01, yBot + 0.002, sgn * (b.bf / 2)], [Math.min(bsM - 0.01, gapM + (g.fix_len_mm || 100) / 1000), yBot + 0.002, sgn * (b.bf / 2)], g.aw_fix_mm || 6, M.weldCyan);
     }
 
-    // سخت‌کننده‌های عرضی اتکایی داخل جان تیر (در صورت نیاز به سخت‌کننده اتکایی جان تیر)
     const bsObj = g.beam_bearing_stiffeners;
     if (bsObj && bsObj.needed) {
       const nPairs = bsObj.n_pairs || 1;
@@ -518,7 +575,7 @@ window.Simple3D = (() => {
     labels.push(
       { pos: [topLeg * 0.6, b.d / 2 + topLeg + 0.04, 0], text: `نبشی مهار ${g.top_angle} (Weld Toe Only)`, detail: 'جوش فقط در پنجه‌ها', color: '#10b981' },
       { pos: [bsM * 0.55, yBot - tpM - hsM * 0.55, wSeat * 0.55], text: `PL${g.w_seat_mm}×${g.bs_mm}×${g.tp_mm} + ${nStiff}×Stiff(${g.hs_mm}×${g.ts_mm})`, detail: `Col/Stiff Weld: aw=${awCol}mm`, color: '#fb923c' },
-      { pos: [gapM + beamLen * 0.60, b.d * 0.45, 0], text: `${grp.beam_section} (Ru=${grp.max_ru_kN} kN)`, detail: `DCR=${grp.max_dcr}`, color: '#38bdf8' }
+      { pos: [gapM + beamLen * 0.60, b.d * 0.45, 0], text: `تیر: ${grp.beam_section} (Ru=${grp.max_ru_kN} kN)`, detail: `DCR=${grp.max_dcr}`, color: '#38bdf8' }
     );
     return _finalize(root, labels, 1.38);
   }

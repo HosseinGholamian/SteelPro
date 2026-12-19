@@ -579,6 +579,9 @@ class SimpleWeldedTypifier:
             raise ValueError("برای ادغام دستی حداقل ۲ تیپ اتصال مفصلی انتخاب کنید.")
         if len(set(g.beam_section for g in targets)) > 1:
             raise ValueError("تیپ‌های انتخابی باید دارای مقطع تیر یکسان باشند.")
+        sup_grps = set('BEAM_WEB' if g.support_kind == 'BEAM_WEB' else 'COLUMN' for g in targets)
+        if len(sup_grps) > 1:
+            raise ValueError("ادغام اتصال «تیر به تیر» با «تیر به ستون» مجاز نیست؛ لطفاً فقط تیپ‌های هم‌نوع تکیه‌گاه را ادغام کنید.")
 
         all_dems = [summary.end_demands[ek] for g in targets for ek in g.member_end_keys if ek in summary.end_demands]
         gov = max(all_dems, key=lambda x: x.ru_kN)
@@ -600,6 +603,8 @@ class SimpleWeldedTypifier:
             member_end_keys=[f"{x.beam_name}@{x.end_tag}" for x in all_dems],
             member_tags=[f"{x.story}:{x.beam_label}({x.end_tag})" for x in all_dems],
             stories=sorted(set(x.story for x in all_dems)),
+            story_counts=self._compute_story_counts(summary, [f"{x.beam_name}@{x.end_tag}" for x in all_dems]),
+            member_combos=self._build_member_combos(all_dems),
             governing_end_key=f"{gov.beam_name}@{gov.end_tag}",
             governing_tag=f"{gov.story}:{gov.beam_label}({gov.end_tag})",
             min_ru_kN=min(x.ru_kN for x in all_dems), max_ru_kN=max(x.ru_kN for x in all_dems),
@@ -750,6 +755,7 @@ class SimpleWeldedTypifier:
         grp.member_tags = [f"{x.story}:{x.beam_label}({x.end_tag})" for x in pass_dems]
         grp.stories = sorted(set(x.story for x in pass_dems))
         grp.story_counts = self._compute_story_counts(summary, pass_keys)
+        grp.member_combos = self._build_member_combos(pass_dems)
         grp.min_ru_kN = min(x.ru_kN for x in pass_dems)
         grp.max_ru_kN = max(x.ru_kN for x in pass_dems)
         gov_p = max(pass_dems, key=lambda x: x.ru_kN)
@@ -780,6 +786,7 @@ class SimpleWeldedTypifier:
             member_tags=[f"{x.story}:{x.beam_label}({x.end_tag})" for x in fail_dems],
             stories=sorted(set(x.story for x in fail_dems)),
             story_counts=self._compute_story_counts(summary, f_keys),
+            member_combos=self._build_member_combos(fail_dems),
             governing_end_key=f"{gov_f.beam_name}@{gov_f.end_tag}",
             governing_tag=f"{gov_f.story}:{gov_f.beam_label}({gov_f.end_tag})",
             min_ru_kN=min(x.ru_kN for x in fail_dems),

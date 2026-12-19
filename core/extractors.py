@@ -841,8 +841,14 @@ class ModelExtractor:
                     bm.gravity_q_by_case[case_name] = q_eq
                     vu_by_beam_case[bname][case_name] = vu_c
                     if sf.v2:
-                        vu_i_by_beam_case[bname][case_name] = abs(sf.v2[0])
-                        vu_j_by_beam_case[bname][case_name] = abs(sf.v2[-1])
+                        if sf.stations and len(sf.stations) == len(sf.v2):
+                            idx_i = min(range(len(sf.stations)), key=lambda k: sf.stations[k])
+                            idx_j = max(range(len(sf.stations)), key=lambda k: sf.stations[k])
+                            vu_i_by_beam_case[bname][case_name] = abs(sf.v2[idx_i])
+                            vu_j_by_beam_case[bname][case_name] = abs(sf.v2[idx_j])
+                        else:
+                            vu_i_by_beam_case[bname][case_name] = abs(sf.v2[0])
+                            vu_j_by_beam_case[bname][case_name] = abs(sf.v2[-1])
 
             for bname, bm in snap.beams.items():
                 bm.qu_seismic = round(snap.load_mapping.compute_seismic_gravity(bm.gravity_q_by_case), 4)

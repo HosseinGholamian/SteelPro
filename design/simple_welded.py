@@ -100,7 +100,7 @@ def _snap_up_plate_mm(t_req_mm: float, available: Optional[List[float]] = None) 
 
 def _snap_up_weld_mm(aw_req: float, aw_min: float, aw_max: float) -> Tuple[float, bool]:
     """گرد کردن بعد جوش به اعداد استاندارد کارگاهی (mm): 3, 4, 5, 6, 8, 10, 12, 14, 16."""
-    std_welds = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0]
+    std_welds = [3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0]
     target = max(aw_req, aw_min)
     for w in std_welds:
         if w >= target - 1e-6:
@@ -289,9 +289,17 @@ class SimpleConnectionDemand:
             self.k_mm = round(self.tf_mm + (6.0 if self.is_builtup else 11.0), 1)
         if self.is_coped_top:
             if self.cope_depth_mm <= 0.0:
-                self.cope_depth_mm = max(30.0, round(self.tf_mm + 18.0, 1))
+                tf_ref = max(self.tf_mm, self.support_tf_mm)
+                self.cope_depth_mm = max(30.0, round(tf_ref + 18.0, 1))
             if self.cope_length_mm <= 0.0:
-                self.cope_length_mm = max(75.0, round(0.5 * self.bf_mm + 20.0, 1))
+                p_proj = max(45.0, 0.5 * max(0.0, self.support_bf_mm - self.support_t_mm)) if self.support_bf_mm > 0.0 else (0.5 * self.bf_mm + 15.0)
+                ang = abs(float(self.skew_angle_deg or 0.0))
+                if ang > 3.0:
+                    th = math.radians(min(72.0, ang))
+                    c_len = ((p_proj + 22.0) + 0.5 * self.bf_mm * math.sin(th)) / max(0.28, math.cos(th))
+                else:
+                    c_len = p_proj + 22.0 - 15.0
+                self.cope_length_mm = max(75.0, round(c_len, 1))
 
     @property
     def max_angle_length_mm(self) -> float:
@@ -829,8 +837,8 @@ def design_tee_web(
         cands = [dict(p, is_builtup_tee=False) for p in HALF_IPE_TEE_CATALOG]
         if not tee_override:
             # برای تیرورق‌های عمیق/سنگین (مثل JB90/PG100 روی BEAM_WEB)، افزودن سپری‌های ساخته‌شده از ورق (برش خالص B!)
-            for ts_p in [t for t in (cfg.available_plates_mm or STANDARD_PLATES_MM) if 10.0 <= t <= 25.0]:
-                for bf_p, d_p in [(160.0, 120.0), (200.0, 140.0)]:
+            for ts_p in [t for t in (cfg.available_plates_mm or STANDARD_PLATES_MM) if 10.0 <= t <= 35.0]:
+                for bf_p, d_p in [(160.0, 120.0), (200.0, 150.0), (240.0, 190.0)]:
                     cands.append({
                         "name": f"BuiltUpTee PL{bf_p:.0f}×{ts_p:.0f}",
                         "d_mm": d_p, "bf_mm": bf_p, "tf_mm": ts_p, "ts_mm": ts_p,
@@ -908,21 +916,21 @@ def design_tee_web(
 
             # گام ۲-ب (در سپری مورب ورقی): جوش گوشه دوطرفه تمام‌قدرت جان سپری به بال آن
             aw_stem_to_flange = 0.0
-            if is_skew:
+            if is_skew or prof.get("is_builtup_tee"):
                 aws_req = (1.0 * 0.6 * fy_t * ts_t) / (2.0 * _weld_cap_N_mm(1.0, fue))
                 aws_min, aws_max = _fillet_weld_limits_mm(ts_t, tf_t, is_rolled_toe=False)
                 aw_stem_to_flange, aws_ok = _snap_up_weld_mm(aws_req, aws_min, aws_max)
                 checks.append(CheckItem(
-                    f"جوش تمام‌قدرت دوطرفه جان به بال سپری مورب (2×aw={aw_stem_to_flange:.0f}mm)",
+                    f"جوش تمام‌قدرت دوطرفه جان به بال سپری {'مورب' if is_skew else 'ورقی'} (2×aw={aw_stem_to_flange:.0f}mm)",
                     "10-2-9-2 / AISC J2",
                     round(0.6 * fy_t * ts_t, 1), round(2.0 * _weld_cap_N_mm(aw_stem_to_flange, fue), 1), "N/mm",
                     passed=aws_ok and (2.0 * _weld_cap_N_mm(aw_stem_to_flange, fue) >= 0.6 * fy_t * ts_t - 1e-3),
                 ))
 
-            # گام ۳: فلز پایه در محل جوش B (بال سپری و تکیه‌گاه)
-            sup_mult = 2.0 if (dem.is_two_sided_web and dem.support_kind in ("BEAM_WEB", "COL_WEB")) else 1.0
+            # گام ۳: فلز پایه در محل جوش B (بال سپری و تکیه‌گاه — با لحاظ دو صفحه برش مقاوم در جان تکیه‌گاه مطابق AISC Manual)
+            t_sup_eff = dem.support_t_mm * (1.0 if dem.is_two_sided_web else (2.0 if dem.support_kind in ("BEAM_WEB", "COL_WEB") else 1.0))
             cap_B_fl = min(0.6 * fy_t * tf_t, 0.45 * fu_t * tf_t)
-            cap_B_sup = min(0.6 * dem.support_fy_mpa * dem.support_t_mm, 0.45 * dem.support_fu_mpa * dem.support_t_mm) / sup_mult
+            cap_B_sup = min(0.6 * dem.support_fy_mpa * t_sup_eff, 0.45 * dem.support_fu_mpa * t_sup_eff)
             checks.append(CheckItem("برش فلز پایه محل جوش B (بال سپری / تکیه‌گاه)", "10-2-9-4", round(f_uB, 2), round(min(cap_B_fl, cap_B_sup), 2), "N/mm"))
 
             # گام ۴: جوش A روی جان تیر (برش Ru + پیچش Tu = Ru * e1)
@@ -934,7 +942,7 @@ def design_tee_web(
             f_ruA = math.hypot(fTxA, fvyA + fTyA)
 
             awA_req = f_ruA / _weld_cap_N_mm(1.0, fue)
-            awA_min, awA_max = _fillet_weld_limits_mm(ts_t, dem.tw_mm, is_rolled_toe=not is_skew)
+            awA_min, awA_max = _fillet_weld_limits_mm(ts_t, dem.tw_mm, is_rolled_toe=not prof.get("is_builtup_tee", is_skew))
             awA_sel, awA_lim_ok = _snap_up_weld_mm(awA_req, awA_min, awA_max)
             cap_A = _weld_cap_N_mm(awA_sel, fue)
             checks.append(CheckItem(
@@ -1061,9 +1069,8 @@ def design_unstiffened_seat(
 
         # گام ۲: کنترل طول ساق افقی نبشی (b >= N + x)
         checks.append(CheckItem("طول ساق افقی نبشی نشیمن (b ≥ N+x)", "10-2-9-10 / AISC Part 10", round(b_min_req, 1), round(b_leg, 1), "mm", f"N={N_mm} ({N_mode}) + x={gap:.0f}"))
-        if dem.support_kind == "BEAM_WEB" and dem.support_clear_h_mm > 0:
-            drop_avail_mm = max(0.0, dem.support_clear_h_mm - (dem.d_mm - dem.tf_mm))
-            checks.append(CheckItem("فضای آزاد زیر تیر فرعی روی جان تیر اصلی", "هندسه اجرا", round(h_leg + 5.0, 1), round(drop_avail_mm, 1), "mm"))
+        if dem.support_kind == "BEAM_WEB":
+            checks.append(CheckItem("ممنوعیت نبشی نشیمن در اتصال تیر به تیر", "ضوابط اجرایی", 1.0, 0.0, "-", "در اتصال تیر به تیر از نبشی جان (2L/1L) یا سپری جان استفاده کنید.", passed=False))
 
         # گام ۳: کنترل برش و خمش پلاستیک در مقطع بحرانی a-a (e = e_f - t - r1)
         e_crit = max(0.0, e_f - t_a - r1)
@@ -1267,9 +1274,8 @@ def design_stiffened_seat(
                 for hs_mm in hs_list:
                     checks: List[CheckItem] = []
                     warns: List[str] = []
-                    if dem.support_kind == "BEAM_WEB" and dem.support_clear_h_mm > 0:
-                        need_drop = hs_mm + tp_sel + 10.0
-                        checks.append(CheckItem("فضای آزاد زیر تیر فرعی روی جان تیر اصلی (نشیمن سخت‌شده)", "هندسه اجرا", round(need_drop, 1), round(drop_avail_mm, 1), "mm", "جلوگیری از آویزان ماندن سخت‌کننده زیر بال تیر اصلی"))
+                    if dem.support_kind == "BEAM_WEB":
+                        checks.append(CheckItem("ممنوعیت نشیمن تقویت‌شده در اتصال تیر به تیر", "ضوابط اجرایی", 1.0, 0.0, "-", "در اتصال تیر به تیر از نبشی جان (2L) یا سپری جان استفاده کنید.", passed=False))
                     if g_name != cfg.steel_grade:
                         warns.append(f"ورق نشیمن و سخت‌کننده برای تأمین ظرفیت برش سنگین ({ru:.0f} kN) به‌صورت خودکار به {g_name} ارتقا یافت.")
                     seis_notes.append("حفظ رفتار مفصلی (مبحث ۱۰ / AISC 360): نبشی فوقانی باید نازک (L60×6) و فقط در پنجه‌ها جوش شود (Weld Toe Only)، جوش بال پایین به نشیمن فقط برای تثبیت اجرایی حداقل باشد و بادخور 15–20mm رعایت گردد.")
@@ -1459,7 +1465,6 @@ def design_simple_welded_connection(
     if is_skew:
         if cfg52 is not cfg:
             candidates.append(("SIMPLE_SKEW_TEE", cfg52, "ارتقای خودکار سپری مورب به فولاد ST52"))
-        candidates.append(("SIMPLE_STIFF_SEAT", cfg52, "تغییر خودکار به نشیمن تقویت‌شده به دلیل برش سنگین"))
     elif dem.support_kind == "BEAM_WEB":
         if chosen == "SIMPLE_1L":
             candidates.append(("SIMPLE_2L", cfg, "تغییر خودکار از نبشی تک (1L) به نبشی دوبل (2L)"))
@@ -1468,9 +1473,6 @@ def design_simple_welded_connection(
         if cfg52 is not cfg:
             candidates.append(("SIMPLE_TEE", cfg52, "تغییر خودکار به سپری جان (ST52)"))
             candidates.append(("SIMPLE_2L", cfg52, "تغییر خودکار به نبشی دوبل جان (ST52)"))
-        drop_av_bw = max(0.0, dem.support_clear_h_mm - (dem.d_mm - dem.tf_mm)) if dem.support_clear_h_mm > 0 else 0.0
-        if drop_av_bw >= 240.0:
-            candidates.append(("SIMPLE_STIFF_SEAT", cfg52, "تغییر خودکار به نشیمن تقویت‌شده (کاملاً داخل ارتفاع جان تیر اصلی)"))
     else:
         if chosen == "SIMPLE_1L":
             candidates.append(("SIMPLE_2L", cfg, "تغییر خودکار به نبشی دوبل (2L)"))
@@ -1572,8 +1574,12 @@ def verify_fixed_simple_design_on_member(res: SimpleWeldedResult, mem: SimpleCon
                 for px, py in ((a_leg, 0.0), (b_ret, L_mm), (0.0, L_mm), (0.0, 0.0))
             )
         checks_local.append(("جوش B تکیه‌گاه", f_ruB / max(1e-6, _weld_cap_N_mm(awB, fue))))
-        sup_mult = 2.0 if (mem.is_two_sided_web and mem.support_kind in ("BEAM_WEB", "COL_WEB")) else 1.0
-        checks_local.append(("برش فلز پایه تکیه‌گاه", (sup_mult * f_ruB) / max(1e-6, min(0.6 * mem.support_fy_mpa * mem.support_t_mm, 0.45 * mem.support_fu_mpa * mem.support_t_mm))))
+        if ct in ("SIMPLE_TEE", "SIMPLE_SKEW_TEE"):
+            t_sup_v = mem.support_t_mm * (1.0 if mem.is_two_sided_web else (2.0 if mem.support_kind in ("BEAM_WEB", "COL_WEB") else 1.0))
+            checks_local.append(("برش فلز پایه تکیه‌گاه", f_ruB / max(1e-6, min(0.6 * mem.support_fy_mpa * t_sup_v, 0.45 * mem.support_fu_mpa * t_sup_v))))
+        else:
+            sup_mult = 2.0 if (mem.is_two_sided_web and mem.support_kind in ("BEAM_WEB", "COL_WEB")) else 1.0
+            checks_local.append(("برش فلز پایه تکیه‌گاه", (sup_mult * f_ruB) / max(1e-6, min(0.6 * mem.support_fy_mpa * mem.support_t_mm, 0.45 * mem.support_fu_mpa * mem.support_t_mm))))
 
         if mem.is_coped_top:
             bs_d = _calc_block_shear_coped_kN(L_mm + 15.0, b_hor, mem.tw_mm, mem.fy_b_mpa, mem.fu_b_mpa)
@@ -1585,10 +1591,8 @@ def verify_fixed_simple_design_on_member(res: SimpleWeldedResult, mem: SimpleCon
         r1 = float(g.get("r1_mm", 13.0))
         L_seat = float(g.get("L_seat_mm", 200.0))
         aw_col = float(g.get("aw_col_mm", 6.0))
-        if mem.support_kind == "BEAM_WEB" and mem.support_clear_h_mm > 0:
-            drop_av = max(0.0, mem.support_clear_h_mm - (mem.d_mm - mem.tf_mm))
-            if drop_av < leg_mm + 5.0:
-                checks_local.append((f"فضای آزاد زیر تیر فرعی ({drop_av:.0f}mm < {leg_mm:.0f}mm)", round((leg_mm + 5.0) / max(1.0, drop_av), 3)))
+        if mem.support_kind == "BEAM_WEB":
+            checks_local.append(("نبشی نشیمن برای اتصال تیر به تیر مجاز نیست", 2.0))
         N_mm, _, _, _ = _calc_bearing_length_N_mm(ru, mem.d_mm, mem.tw_mm, mem.tf_mm, mem.k_mm, mem.fy_b_mpa, mem.e_mpa)
         b_req = max(100.0, N_mm + res.gap_mm)
         checks_local.append(("طول ساق افقی نشیمن (N+x)", b_req / max(1.0, leg_mm)))
@@ -1609,11 +1613,8 @@ def verify_fixed_simple_design_on_member(res: SimpleWeldedResult, mem: SimpleCon
         ts_mm = float(g.get("ts_mm", 15.0))
         n_s = int(g.get("n_stiffeners", 1))
         aw_col = float(g.get("aw_col_mm", 6.0))
-        if mem.support_kind == "BEAM_WEB" and mem.support_clear_h_mm > 0:
-            drop_av = max(0.0, mem.support_clear_h_mm - (mem.d_mm - mem.tf_mm))
-            need_drop = hs_mm + tp_mm + 10.0
-            if drop_av < need_drop:
-                checks_local.append((f"فضای آزاد زیر تیر فرعی ({drop_av:.0f}mm < {need_drop:.0f}mm — سخت‌کننده آویزان می‌شود!)", round(need_drop / max(1.0, drop_av), 3)))
+        if mem.support_kind == "BEAM_WEB":
+            checks_local.append(("نشیمن تقویت‌شده برای اتصال تیر به تیر مجاز نیست", 2.0))
         ts_bear = (2.8 * ru * 1000.0) / max(1e-6, 1.35 * n_s * bs_mm * fy_c)
         checks_local.append(("مقاومت اتکایی سخت‌کننده", ts_bear / max(1.0, ts_mm)))
         wc = (res.calcs or {}).get("weld_col", {})
