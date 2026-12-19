@@ -1249,6 +1249,7 @@
             <button class="btn btn-success" onclick="App.exportExcel()">خروجی Excel جامع</button>
             <button class="btn btn-warn" onclick="App.exportWord()">دفترچه Word</button>
             <button class="btn btn-danger" onclick="App.exportDXFPackage()">خروجی پکیج اتوکد (DXF)</button>
+            <button class="btn btn-info" onclick="App.exportIFC4()">🏗 خروجی BIM (Tekla / Revit)</button>
           </div>
         </div>
 
@@ -1266,6 +1267,24 @@
             <label class="chk"><input type="checkbox" id="dxfCnc" checked /> نقشه برش CNC (1:1)</label>
           </div>
           <div class="field"><label>ادغام طبقات تیپ:</label><input type="checkbox" id="dxfGrpTyp" checked /></div>
+        </div>
+
+        <div class="card toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;border-color:rgba(56,189,248,0.45);">
+          <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
+            <strong style="font-size:12px;color:#38bdf8;">مدل سه‌بعدی BIM استاندارد IFC4 (Tekla Structures &amp; Autodesk Revit):</strong>
+            <div class="field"><label>محدوده طبقات:</label>
+              <select id="ifcStoryFilter" style="width:140px;">
+                <option value="ALL" selected>کل ساختمان (همه طبقات)</option>
+              </select>
+            </div>
+            <label class="chk"><input type="checkbox" id="ifcGrid" checked /> آکس‌بندی (IfcGrid)</label>
+            <label class="chk"><input type="checkbox" id="ifcRigid" checked /> ورق‌های اتصالات صلب</label>
+            <label class="chk"><input type="checkbox" id="ifcSimple" checked /> اتصالات مفصلی (جوشی/پیچی)</label>
+            <label class="chk"><input type="checkbox" id="ifcPz" checked /> ورق‌های چشمه اتصال</label>
+            <label class="chk"><input type="checkbox" id="ifcBolts" checked /> پیچ‌های سه‌بعدی</label>
+            <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
+          </div>
+          <button class="btn btn-info" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>
         </div>
 
         <div class="kpi-row">

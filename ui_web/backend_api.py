@@ -61,6 +61,7 @@ from reports.staircase_word import export_staircase_word_docx
 from reports.simple_word import export_simple_word_docx
 from reports.simple_bolted_word import export_simple_bolted_word_docx
 from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
+from bim.ifc4_exporter import IFC4ExportOptions, export_model_to_ifc4
 from reports.dxf.sheet_staircase import export_staircase_dxf
 from reports.dxf.sheet_simple_connections import export_simple_connections_dxf
 from reports.dxf.sheet_simple_bolted import export_simple_bolted_dxf
@@ -1972,6 +1973,49 @@ class SteelConnBridgeAPI:
             return _ok({"path": str(out_res), "sheets": n_sh})
         except Exception as exc:
             self.log.error(f"خطا در تولید DXF اتصالات مفصلی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def export_ifc4_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """خروجی مدل سه‌بعدی استاندارد BIM به فرمت IFC4 (سازگار با Tekla Structures و Autodesk Revit)."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            od = opts_dict or {}
+            st_filt = str(od.get("story_filter", "ALL") or "ALL").strip()
+            suf = "" if st_filt.upper() == "ALL" else f"_{st_filt}"
+            fpath = self._save_file_dialog(
+                f"{self.config.project_name}{suf}_BIM_IFC4.ifc",
+                ("IFC4 BIM Model (*.ifc)",),
+            )
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".ifc"):
+                fpath = str(fpath) + ".ifc"
+            opts = IFC4ExportOptions(
+                include_frame=bool(od.get("include_frame", True)),
+                include_grid=bool(od.get("include_grid", True)),
+                include_rigid_connections=bool(od.get("include_rigid_connections", True)),
+                include_simple_connections=bool(od.get("include_simple_connections", True)),
+                include_panel_zone=bool(od.get("include_panel_zone", True)),
+                include_bolts=bool(od.get("include_bolts", True)),
+                include_staircase=bool(od.get("include_staircase", True)),
+                story_filter=st_filt,
+            )
+            st = export_model_to_ifc4(
+                output_path=fpath,
+                project_name=self.config.project_name,
+                snap=self.snapshot,
+                typ_summary=self.typ_summary,
+                simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
+                pz_results=self.pz_results or None,
+                stair_package=self.stair_package,
+                options=opts,
+            )
+            return _ok(st.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در تولید مدل IFC4: {exc}")
             self.log.debug(traceback.format_exc())
             return _err(exc)
 

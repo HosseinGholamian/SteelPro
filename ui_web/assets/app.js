@@ -205,6 +205,7 @@ window.App = (() => {
     const sel = $('selPlanStory');
     sel.innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('stPlanStory')) $('stPlanStory').innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
+    _populateIfcStories(summary.stories);
     state.planData = null;
   }
 
@@ -731,6 +732,7 @@ window.App = (() => {
     state.planData = d;
     if ($('selPlanStory').options.length !== d.stories.length) {
       $('selPlanStory').innerHTML = d.stories.map((s) => `<option value="${s}" ${s === d.story ? 'selected' : ''}>${s}</option>`).join('');
+      _populateIfcStories(d.stories);
     }
     renderFloorPlan();
   }
@@ -1248,6 +1250,32 @@ window.App = (() => {
   async function exportWord() {
     const d = await callApi('export_word_dialog', [true], 'در حال تولید دفترچه محاسبات Word...');
     if (d && !d.cancelled) toast(`دفترچه محاسبات Word ذخیره شد: ${d.path}`);
+  }
+
+  async function exportIFC4() {
+    const opts = {
+      story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
+      include_frame: true,
+      include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
+      include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
+      include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
+      include_panel_zone: $('ifcPz') ? $('ifcPz').checked : true,
+      include_bolts: $('ifcBolts') ? $('ifcBolts').checked : true,
+      include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
+    };
+    const d = await callApi('export_ifc4_dialog', [opts], 'در حال ساخت مدل سه‌بعدی BIM استاندارد IFC4 با متریال و اتصالات (Tekla / Revit)...');
+    if (d && !d.cancelled && d.path) {
+      toast(`مدل سه‌بعدی IFC4 ذخیره شد (${d.file_size_kb} KB | ستون:${d.columns}، تیر:${d.beams}، ورق:${d.plates}، پیچ:${d.bolts}): ${d.path}`);
+    }
+  }
+
+  function _populateIfcStories(stories) {
+    const sel = $('ifcStoryFilter');
+    if (!sel || !Array.isArray(stories)) return;
+    const prev = sel.value || 'ALL';
+    sel.innerHTML = '<option value="ALL">کل ساختمان (همه طبقات)</option>' +
+      stories.map((s) => `<option value="${s}">فقط طبقه ${s}</option>`).join('');
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
   }
 
   async function exportDXFPackage() {
