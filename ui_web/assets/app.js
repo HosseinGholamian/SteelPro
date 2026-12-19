@@ -664,7 +664,7 @@ window.App = (() => {
         <td class="ltr">${g.beam_section}</td>
         <td class="num">${g.member_count}</td>
         <td class="num">${r.max_dcr.toFixed(3)}</td>
-        <td>${pill}</td>
+        <td>${pill} <button class="btn btn-sm" style="padding:1px 5px;font-size:10px;" onclick="event.stopPropagation();App.locateRigidTypeById('${g.type_id}')" title="مشاهده روی پلان">📍</button></td>
       </tr>`;
     }).join('');
   }
@@ -676,6 +676,9 @@ window.App = (() => {
   function selectType(tid) {
     const grp = state.typesData.find((g) => g.type_id === tid);
     if (!grp) return;
+    state.selectedTypeId = tid;
+    if ($('overrideRigidConnType')) $('overrideRigidConnType').value = grp.conn_type;
+    if ($('overrideRigidDuc')) $('overrideRigidDuc').value = grp.ductility;
     document.querySelectorAll('#tblTypesBody tr').forEach((tr) => tr.classList.remove('selected'));
     const rowEl = $('tr-type-' + tid);
     if (rowEl) rowEl.classList.add('selected');
@@ -737,7 +740,7 @@ window.App = (() => {
     const hlId = state.planHighlight.typeId;
     const fBeam = state.planHighlight.focusBeamName || '';
     const list = state.planData.beams.filter((b) =>
-      b.type_id === hlId || b.simple_type_i === hlId || b.simple_type_j === hlId || (fBeam && b.name === fBeam)
+      b.type_id === hlId || b.simple_type_i === hlId || b.simple_type_j === hlId || b.bolted_type_i === hlId || b.bolted_type_j === hlId || (fBeam && b.name === fBeam)
     );
     return list;
   }
@@ -791,7 +794,7 @@ window.App = (() => {
         ban.style.display = 'block';
         const onStoryEnds = state.planData.beams.reduce((acc, b) => {
           if (b.type_id === hlId) return acc + 1;
-          return acc + (b.simple_type_i === hlId ? 1 : 0) + (b.simple_type_j === hlId ? 1 : 0);
+          return acc + ((b.simple_type_i === hlId || b.bolted_type_i === hlId) ? 1 : 0) + ((b.simple_type_j === hlId || b.bolted_type_j === hlId) ? 1 : 0);
         }, 0);
         const focusNote = activeBm ? ` | فوکوس: ${activeBm.label} (${activeBm.section})` : '';
         $('planHlTitle').textContent = `📍 تیپ ${hlId} (${state.planHighlight.meta || ''}) — در ${state.planData.story}: ${onStoryEnds} مورد${focusNote}`;
@@ -854,10 +857,34 @@ window.App = (() => {
     toast(`تیپ ${typeId} روی پلان طبقه ${targetStory || ''} هایلایت شد.`);
   }
 
-  function locateSelectedRigidOnPlan() {
-    const grp = state.typesData.find((t) => t.type_id === state.selectedTypeId);
+  function locateRigidTypeById(tid) {
+    const grp = state.typesData.find((t) => t.type_id === tid);
     if (!grp) { toast('ابتدا یک تیپ صلب از جدول انتخاب کنید.', 'err'); return; }
-    locateTypeOnPlan(grp.type_id, grp.stories || [], 'rigid', `${grp.conn_type} | ${grp.member_count} تیر`, {});
+    state.selectedTypeId = tid;
+    locateTypeOnPlan(
+      grp.type_id,
+      grp.stories || [],
+      'rigid',
+      `${grp.conn_type} (${grp.ductility}) | ${grp.beam_section} | ${grp.member_count} تیر`,
+      grp.story_counts || {}
+    );
+  }
+
+  function locateSelectedRigidOnPlan() {
+    if (!state.selectedTypeId) { toast('ابتدا یک تیپ صلب از جدول انتخاب کنید.', 'err'); return; }
+    locateRigidTypeById(state.selectedTypeId);
+  }
+
+  async function overrideSelectedRigidType() {
+    if (!state.selectedTypeId) { toast('ابتدا یک تیپ صلب از جدول انتخاب کنید.', 'err'); return; }
+    const ct = $('overrideRigidConnType') ? $('overrideRigidConnType').value : 'RBS';
+    const duc = $('overrideRigidDuc') ? $('overrideRigidDuc').value : 'SMF';
+    const d = await callApi('override_rigid_type_connection', [state.selectedTypeId, ct, duc], `در حال طراحی مجدد تیپ ${state.selectedTypeId} به ${ct} (${duc})...`);
+    if (!d) return;
+    updateDesignResults(d);
+    if (d.updated_type_id) selectType(d.updated_type_id);
+    if (state.planData && state.hasSnap) refreshFloorPlanIfLoaded();
+    toast(`تیپ با موفقیت به ${d.updated_type_id || ct} (${ct}/${duc}) تغییر یافت.`);
   }
 
   function clearPlanHighlight() {
@@ -1254,7 +1281,7 @@ window.App = (() => {
     previewCustomSection, addCustomSection, clearSelectedSections, injectSections,
     previewCombos, injectCombos, previewCloner, executeCloner,
     runDesign, renderTypesTable, toggleMerge, selectType, mergeSelectedTypes, optimizeWaste,
-    loadFloorPlan, renderFloorPlan, resetPlanZoom, refreshFloorPlanIfLoaded, locateTypeOnPlan, locateSelectedRigidOnPlan, clearPlanHighlight, focusPlanInstance, jumpHighlightStory,
+    loadFloorPlan, renderFloorPlan, resetPlanZoom, refreshFloorPlanIfLoaded, locateTypeOnPlan, locateRigidTypeById, locateSelectedRigidOnPlan, overrideSelectedRigidType, clearPlanHighlight, focusPlanInstance, jumpHighlightStory,
     runSCWB, renderScwbTable, selectScwbRow,
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,

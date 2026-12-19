@@ -111,6 +111,7 @@ def export_full_excel_report(
     beam_bracing_results: Optional[List[Any]] = None,
     stair_package: Optional[Any] = None,
     simple_summary: Optional[Any] = None,
+    simple_bolted_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -134,6 +135,8 @@ def export_full_excel_report(
             ["Simple Pinned Ends Designed", simple_summary.total_pinned_ends if simple_summary else 0],
             ["Simple Connection Types", simple_summary.total_types if simple_summary else 0],
             ["Simple Types Passed", simple_summary.passed_types if simple_summary else 0],
+            ["Simple Bolted Types", simple_bolted_summary.total_types if simple_bolted_summary else 0],
+            ["Simple Bolted Types Passed", simple_bolted_summary.passed_types if simple_bolted_summary else 0],
             ["Panel Zone Joints Checked", len(pz_results) if pz_results else 0],
             ["Joints Needing Doubler Plate", sum(1 for j in (pz_results or []) if j.max_t_doubler_x_mm > 0 or j.max_t_doubler_y_mm > 0)],
             ["Joints Needing Continuity Plate", sum(1 for j in (pz_results or []) if j.max_t_continuity_mm > 0)],
@@ -393,6 +396,114 @@ def export_full_excel_report(
                 ])
             _style_table_sheet(ws_sm, sm_headers, sm_rows, status_col_indices=[13])
 
+        _append_simple_bolted_sheets(wb, simple_bolted_summary)
+
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")
     return out_path
+
+
+def _append_simple_bolted_sheets(wb: Any, simple_bolted_summary: Any) -> None:
+    """افزودن ۳ شیت تخصصی اتصالات مفصلی پیچی (Bolted_Types، Bolted_Members و Bolted_BOM) به Workbook اکسل."""
+    if simple_bolted_summary is None or not getattr(simple_bolted_summary, "types", None):
+        return
+
+    ws_bt = wb.create_sheet("Bolted_Types")
+    bt_headers = [
+        "Type ID", "Conn Type", "Beam Section", "Support", "Coped", "Skew (deg)",
+        "Qty (Ends)", "Ru Min (kN)", "Ru Max (kN)", "Primary Spec", "Bolt Spec",
+        "Behavior", "Hole", "Weld Spec", "Steel", "Max DCR", "Audit Failed", "Status",
+    ]
+    bt_rows = []
+    bom_agg: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for g in simple_bolted_summary.types:
+        dr = g.design_result
+        if dr is None:
+            continue
+        ok_all = dr.all_checks_ok and (getattr(g, "audit_failed_count", 0) == 0)
+        bt_rows.append([
+            g.type_id, g.conn_type, g.beam_section, g.support_kind,
+            "YES" if g.is_coped_top else "NO", g.skew_bucket_deg,
+            g.end_count, round(g.min_ru_kN, 1), round(g.max_ru_kN, 1),
+            dr.primary_spec, dr.bolt_spec, dr.bolt_behavior, dr.hole_type,
+            dr.weld_spec, dr.steel_grade, round(dr.max_dcr, 3),
+            getattr(g, "audit_failed_count", 0), "OK" if ok_all else "CHECK",
+        ])
+        for bi in (dr.bom_items or []):
+            nm = str(bi.get("item", ""))
+            mat = str(bi.get("material", dr.steel_grade))
+            qty = int(bi.get("qty", 0)) * g.end_count
+            ln = float(bi.get("length_mm", 0.0) or 0.0)
+            key = (nm, mat)
+            if key not in bom_agg:
+                bom_agg[key] = {"qty": 0, "total_len_m": 0.0}
+            bom_agg[key]["qty"] += qty
+            bom_agg[key]["total_len_m"] += (qty * ln) / 1000.0
+    _style_table_sheet(ws_bt, bt_headers, bt_rows, status_col_indices=[18])
+
+    ws_bm = wb.create_sheet("Bolted_Members")
+    bm_headers = [
+        "Story", "Beam Label", "End", "Beam Section", "Support Kind",
+        "Support Section", "Coped", "Skew (deg)", "Ru (kN)", "Demand Source",
+        "Type ID", "Conn Type", "Bolt Spec", "Status",
+    ]
+    bm_rows = []
+    type_map = {g.type_id: g for g in simple_bolted_summary.types}
+    for ekey, dm in sorted(simple_bolted_summary.end_demands.items(), key=lambda kv: (kv[1].story, kv[1].beam_label, kv[1].end_tag)):
+        tid = simple_bolted_summary.end_to_type_id.get(ekey, "-")
+        grp = type_map.get(tid)
+        dr = grp.design_result if grp else None
+        ok_m = bool(dr and dr.all_checks_ok)
+        bm_rows.append([
+            dm.story, dm.beam_label, dm.end_tag, dm.beam_section,
+            dm.support_kind, dm.support_section or "-",
+            "YES" if dm.is_coped_top else "NO", round(dm.skew_angle_deg, 1),
+            round(dm.ru_kN, 1), dm.demand_source,
+            tid, grp.conn_type if grp else "-", dr.bolt_spec if dr else "-",
+            "OK" if ok_m else "CHECK",
+        ])
+    _style_table_sheet(ws_bm, bm_headers, bm_rows, status_col_indices=[14])
+
+    ws_bb = wb.create_sheet("Bolted_BOM")
+    bb_headers = ["Item / Bolt / Plate", "Material / Grade", "Total Qty (pcs)", "Total Length (m)"]
+    bb_rows = [
+        [nm, mat, val["qty"], round(val["total_len_m"], 2)]
+        for (nm, mat), val in sorted(bom_agg.items(), key=lambda kv: ("پیچ" not in kv[0][0], -kv[1]["qty"]))
+    ]
+    _style_table_sheet(ws_bb, bb_headers, bb_rows)
+
+
+def export_simple_bolted_excel(
+    simple_bolted_summary: Any,
+    output_path: str | Path,
+    project_name: str = "SteelConnPro_Project",
+) -> Path:
+    """تولید فایل اکسل مستقل و کامل اتصالات مفصلی پیچی (خلاصه تیپ‌ها، لیست اعضا و متره پیچ و ورق)."""
+    log = get_logger("ExcelExporter")
+    out_path = Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with debug_step(f"تولید فایل Excel اتصالات مفصلی پیچی: {out_path.name}", "ExcelExporter"):
+        wb = Workbook()
+        ws0 = wb.active
+        ws0.title = "Bolted_Summary"
+        cfg = simple_bolted_summary.config
+        s_rows = [
+            ["Project Name", project_name],
+            ["Design Code", "Mabhas 10 (1401) / AISC 360 LRFD — Asghari Ch. 16"],
+            ["Bolt Grade / Behavior / Hole", f"{cfg.bolt_grade} / {cfg.bolt_behavior} / {cfg.hole_type}"],
+            ["Electrode / Steel Grade", f"{cfg.electrode} / {cfg.steel_grade}"],
+            ["Total Pinned Ends", simple_bolted_summary.total_pinned_ends],
+            ["Beam-to-Column Ends", simple_bolted_summary.total_beam_to_col_ends],
+            ["Beam-to-Beam Ends", simple_bolted_summary.total_beam_to_beam_ends],
+            ["Skewed Ends (>3 deg)", simple_bolted_summary.total_skewed_ends],
+            ["Total Bolted Types", simple_bolted_summary.total_types],
+            ["Types Passed (OK)", simple_bolted_summary.passed_types],
+            ["Types Check (NG)", simple_bolted_summary.failed_types],
+            ["Typification Reduction (%)", f"{simple_bolted_summary.reduction_pct:.1f}%"],
+        ]
+        _style_table_sheet(ws0, ["Parameter", "Value"], s_rows)
+        _append_simple_bolted_sheets(wb, simple_bolted_summary)
+        wb.save(out_path)
+        log.info(f"✔ فایل اکسل اتصالات مفصلی پیچی ذخیره شد: {out_path}")
+    return out_path
+

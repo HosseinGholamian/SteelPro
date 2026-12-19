@@ -19,6 +19,8 @@ from design.base import (
     calc_bolt_shear_capacity,
     calc_fillet_weld_strength_per_m,
     compute_beam_seismic_demands,
+    calc_beam_mass_kg_m,
+    check_seismic_steel_material,
     compute_beam_web_shear_capacity,
     get_beam_sec_and_mat,
     get_bolt_properties,
@@ -148,8 +150,8 @@ def _design_bfp_web_plate(
 
     if chosen is None:
         warnings.append("طراحی ورق تکی جان در اتصال BFP پاسخگوی برش Vf نبود.")
-        chosen = {"plate_height_mm": round(h_wp * 1000.0, 1), "bolt_type": "FAILED", "bolt_count": 0}
-        checks.append(CheckItem("طراحی ورق تکی جان", "10-3-7-6", vf, 0.0, "kN", passed=False))
+        chosen = {"plate_height_mm": round(h_wp * 1000.0, 1), "plate_width_mm": 100.0, "plate_thickness_mm": 0.0, "bolt_type": "FAILED", "bolt_count": 0}
+        checks.append(CheckItem("طراحی ورق تکی جان", "10-3-7-4", vf, 0.0, "kN", passed=False))
 
     return chosen, checks, warnings
 
@@ -163,20 +165,24 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
     duc = (ductility or (params.ductility_x if beam.direction == "X" else params.ductility_y)).upper()
     d, bf, tf, tw = sec.d, sec.bf, sec.tf, sec.tw
 
-    # ۱) کنترل‌های پیش‌نیاز آیین‌نامه (بند 10-3-7-6 مبحث ۱۰)
+    # ۱) کنترل‌های پیش‌نیاز آیین‌نامه (بند 10-3-7-4-1 مبحث دهم — ویرایش ۱۴۰۱)
     min_ld = 9.0 if duc == "SMF" else 7.0
+    mass_kg_m = calc_beam_mass_kg_m(sec)
     prequal = {
         "beam_depth_le_1000mm": d <= 1.00 + 1e-6,
+        "beam_mass_le_250kg_m": mass_kg_m <= 250.0 + 1e-3,
         "flange_thick_le_30mm": tf <= 0.030 + 1e-6,
         "span_to_depth_ok": (beam.length_real / d) >= min_ld if d > 0 else False,
     }
-    warnings: List[str] = []
+    warnings: List[str] = check_seismic_steel_material(mat, duc)
     if not prequal["beam_depth_le_1000mm"]:
-        warnings.append(f"عمق تیر ({d*1000:.0f}mm) از حد مجاز 1000mm برای BFP بیشتر است.")
+        warnings.append(f"بند 10-3-7-4-1: عمق تیر ({d*1000:.0f}mm) از حد مجاز 1000mm برای BFP بیشتر است.")
+    if not prequal["beam_mass_le_250kg_m"]:
+        warnings.append(f"بند 10-3-7-4-1: جرم تیر ({mass_kg_m:.0f} kg/m) از حد مجاز 250 kg/m برای BFP بیشتر است (پیشنهاد: RBS یا درختی).")
     if not prequal["flange_thick_le_30mm"]:
-        warnings.append(f"ضخامت بال ({tf*1000:.1f}mm) از حد مجاز 30mm برای BFP بیشتر است.")
+        warnings.append(f"بند 10-3-7-4-1: ضخامت بال ({tf*1000:.1f}mm) از حد مجاز 30mm برای BFP بیشتر است.")
     if not prequal["span_to_depth_ok"]:
-        warnings.append(f"نسبت دهانه به عمق ({beam.length_real/d:.2f}) از حداقل {min_ld} کمتر است.")
+        warnings.append(f"بند 10-3-7-4-1: نسبت دهانه به عمق ({beam.length_real/d:.2f}) از حداقل {min_ld} کمتر است.")
 
     bfa = bf
     bfa2 = round_up_mm(bfa / 0.75, 5.0)   # افزایش عرض ورق بالایی در محل اتصال به ستون
@@ -244,12 +250,16 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
             if rn_bolt_min <= 1e-6:
                 break
 
-            n_bolts = max(4, int(math.ceil(tu / rn_bolt_min)))
-            if n_bolts % 2 != 0:
-                n_bolts += 1
-            n_rows = n_bolts // 2
+            # قفل فیزیکی ضدواگرایی: sh هرگز نباید از min(1.25*d, 0.34*L_real) عبور کند (تا Lh به صفر میل نکند!)
+            sh_phys_cap = max(col_gap + le_long + s_rows, min(1.25 * d, 0.34 * beam.length_real))
+            max_rows_phys = max(2, min(16, int(math.floor((sh_phys_cap - col_gap - le_long) / max(1e-4, s_rows))) + 1))
 
-            # محاسبه قطعی برش قالبی + افزایش تعداد ردیف در صورت نیاز
+            n_bolts_req = max(4, int(math.ceil(tu / rn_bolt_min)))
+            if n_bolts_req % 2 != 0:
+                n_bolts_req += 1
+            n_rows = min(max_rows_phys, n_bolts_req // 2)
+            n_bolts = 2 * n_rows
+
             def _calc_flange_block_shear(rows_cnt: int) -> float:
                 len_shear_line = (rows_cnt - 1) * s_rows + le_long
                 agv = 2.0 * len_shear_line * tf
@@ -258,7 +268,7 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
                 return 0.9 * (min(0.6 * mat.fy * agv, 0.6 * mat.fu * anv) + 1.0 * mat.fu * ant)
 
             rn_block = _calc_flange_block_shear(n_rows)
-            while tu > rn_block and n_rows < 20:
+            while tu > rn_block and n_rows < max_rows_phys:
                 n_rows += 1
                 n_bolts = 2 * n_rows
                 rn_block = _calc_flange_block_shear(n_rows)
@@ -287,9 +297,9 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
         bolt_len_ok = sh_final <= d + 1e-6
         ru_bolt = tu / n_bolts
         cand_checks = [
-            CheckItem("طول گروه پیچ‌ها (sh <= d)", "10-3-7-6", sh_final * 1000.0, d * 1000.0, "mm"),
-            CheckItem("تسلیم کششی ورق بال", "10-3-7-6", tu, fy_p * bfa * t_plate, "kN"),
-            CheckItem("گسیختگی کششی ورق بال", "10-3-7-6", tu, 0.9 * fu_p * bfn * t_plate, "kN"),
+            CheckItem("طول گروه پیچ‌ها (sh <= d)", "10-3-7-4", sh_final * 1000.0, d * 1000.0, "mm"),
+            CheckItem("تسلیم کششی ورق بال", "10-3-7-4", tu, fy_p * bfa * t_plate, "kN"),
+            CheckItem("گسیختگی کششی ورق بال", "10-3-7-4", tu, 0.9 * fu_p * bfn * t_plate, "kN"),
             CheckItem("برش پیچ‌های بال", "10-2-9-3", ru_bolt, rn_bolt_shear, "kN/bolt"),
             CheckItem("لهیدگی در بال تیر", "10-2-9-3", ru_bolt, rn_bm_brg, "kN/bolt"),
             CheckItem("پارگی لبه در بال تیر", "10-2-9-3", ru_bolt, rn_bm_tear, "kN/bolt"),
@@ -329,7 +339,7 @@ def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
 
     sh_out = best_flange["sh_mm"] / 1000.0
     if sh_out > d + 1e-6:
-        warnings.append(f"طول گروه پیچ‌ها (sh={sh_out*1000:.0f}mm) از عمق تیر ({d*1000:.0f}mm) بیشتر شد (بند 10-3-7-6).")
+        warnings.append(f"طول گروه پیچ‌ها (sh={sh_out*1000:.0f}mm) از عمق تیر ({d*1000:.0f}mm) بیشتر شد (بند 10-3-7-4-3).")
 
     # ۳) کنترل برش جان تیر
     vn_beam, cv1, _ = compute_beam_web_shear_capacity(sec, mat)

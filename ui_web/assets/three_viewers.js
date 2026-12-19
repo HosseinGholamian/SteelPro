@@ -463,7 +463,7 @@ const ThreeViewers = (() => {
       }
       labels.push(
         { pos: [lp * 0.55, d / 2 + tp + 0.09, 0], text: `BFP: PL ${fl.plate_length_mm}×${fl.plate_thickness_mm}mm | ${fl.total_bolt_count}×${fl.bolt_type}`, color: '#fb923c' },
-        { pos: [wwp * 0.7, 0, bf * 0.6], text: `Web: ${wb.bolt_count}×${wb.bolt_type} PL${wb.plate_thickness_mm}mm`, color: '#34d399' }
+        { pos: [wwp * 0.7, 0, bf * 0.6], text: `Web: ${wb.bolt_count || 0}×${wb.bolt_type || '-'} PL${wb.plate_thickness_mm || 0}mm`, color: '#34d399' }
       );
 
     } else {

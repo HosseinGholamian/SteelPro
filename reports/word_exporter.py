@@ -1223,6 +1223,7 @@ def export_calculation_book_docx(
     params: Optional[DesignParameters] = None,
     stair_package: Any = None,
     simple_summary: Any = None,
+    simple_bolted_summary: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1373,6 +1374,14 @@ def export_calculation_book_docx(
             from reports.simple_word import add_simple_connections_chapter
             add_simple_connections_chapter(
                 b, simple_summary, chapter_num=8,
+                max_detailed_types=18, embed_schematics=embed_schematics, start_on_new_page=True,
+            )
+
+        # فصل ۹: طراحی تشریحی و تیپ‌بندی اتصالات ساده (مفصلی) پیچی (در صورت اجرا در منوی ۳)
+        if simple_bolted_summary is not None and getattr(simple_bolted_summary, 'types', None):
+            from reports.simple_bolted_word import add_simple_bolted_chapter
+            add_simple_bolted_chapter(
+                b, simple_bolted_summary, chapter_num=9,
                 max_detailed_types=18, embed_schematics=embed_schematics, start_on_new_page=True,
             )
 

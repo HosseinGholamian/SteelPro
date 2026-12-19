@@ -21,6 +21,8 @@ from design.base import (
     calc_bolt_slip_capacity,
     calc_fillet_weld_strength_per_m,
     compute_beam_seismic_demands,
+    calc_beam_mass_kg_m,
+    check_seismic_steel_material,
     compute_beam_web_shear_capacity,
     get_beam_sec_and_mat,
     get_bolt_properties,
@@ -59,8 +61,10 @@ def _design_rbs_web_shear_tab(
     allowed_bolts = get_allowed_bolts(params)
     chosen: Optional[Dict[str, Any]] = None
 
-    # مرحله ۱ و ۲: تلاش برای ورق تکی پیچی (اول ۱ ستون، سپس ۲ ستون)
-    for n_cols in (1, 2):
+    # مطابق بند 10-3-7-2-3-2 مبحث دهم (1401): در قاب خمشی ویژه (SMF) اتصال جان RBS باید جوش نفوذ کامل (CJP) + ورق پشت‌بند >=10mm باشد
+    # و ورق تکی پیچی لغزش بحرانی فقط در قاب خمشی متوسط (IMF) مجاز است (بند 10-3-7-2-3-3).
+    col_trials = () if ductility.upper() == "SMF" else (1, 2)
+    for n_cols in col_trials:
         for b_name in allowed_bolts:
             bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=True)
             d_b = bp["d_m"]
@@ -121,7 +125,7 @@ def _design_rbs_web_shear_tab(
 
             # طراحی ضخامت ورق تکی جان
             t_wp = snap_plate_thickness_m(
-                tw_beam, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
+                tw_beam, min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
             plate_ok = False
             rn_yield = rn_rupt = rn_pl_brg = rn_pl_tear = rn_block = 0.0
 
@@ -148,7 +152,7 @@ def _design_rbs_web_shear_tab(
                     plate_ok = True
                     break
                 t_next = snap_plate_thickness_m(
-                    t_wp + 0.002, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
+                    t_wp + 0.002, min_t_m=0.010, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
                 if t_next <= t_wp + 1e-6:
                     break
                 t_wp = t_next
@@ -225,12 +229,13 @@ def _design_rbs_web_shear_tab(
         }
         checks.append(
             CheckItem(
-                "جوش نفوذ کامل جان به بال ستون (CJP)", "10-3-7-3",
+                "جوش نفوذ کامل جان به بال ستون (CJP)", "10-3-7-2",
                 vf, max(vf, vn_cjp_web), "kN",
                 "CJP Web Weld + ورق پشت‌بند نصب", passed=(vf <= vn_cjp_web * 1.15),
             )
         )
-        warnings.append("به‌علت برش زیاد و ارتفاع جان، اتصال جان به «جوش نفوذ کامل مستقیم (CJP) + پیچ نصب» ارتقا یافت.")
+        if ductility.upper() != "SMF":
+            warnings.append("به‌علت برش زیاد و ارتفاع جان، اتصال جان به «جوش نفوذ کامل مستقیم (CJP) + ورق پشت‌بند 10mm» ارتقا یافت.")
 
     return chosen, checks, warnings
 
@@ -243,14 +248,18 @@ def design_rbs(beam: BeamData, params: DesignParameters, ductility: Optional[str
     duc = (ductility or (params.ductility_x if beam.direction == "X" else params.ductility_y)).upper()
     d, bf, tf, tw = sec.d, sec.bf, sec.tf, sec.tw
 
-    # ۱) کنترل‌های پیش‌نیاز آیین‌نامه
+    # ۱) کنترل‌های پیش‌نیاز آیین‌نامه (بند 10-3-7-2-1 مبحث دهم — ۱۴۰۱)
     min_ld = 7.0 if duc == "SMF" else 5.0
+    mass_kg_m = calc_beam_mass_kg_m(sec)
     prequal = {
         "beam_depth_le_1100mm": d <= 1.10 + 1e-6,
+        "beam_mass_le_600kg_m": mass_kg_m <= 600.0 + 1e-3,
         "flange_thick_le_55mm": tf <= 0.055 + 1e-6,
         "span_to_depth_ok": (beam.length_real / d) >= min_ld if d > 0 else False,
     }
-    warnings: List[str] = []
+    warnings: List[str] = check_seismic_steel_material(mat, duc)
+    if not prequal["beam_mass_le_600kg_m"]:
+        warnings.append(f"بند 10-3-7-2-1: جرم تیر ({mass_kg_m:.0f} kg/m) از حد مجاز 600 kg/m برای RBS بیشتر است.")
     if not prequal["beam_depth_le_1100mm"]:
         warnings.append(f"عمق تیر ({d*1000:.0f}mm) از حد مجاز 1100mm بیشتر است.")
     if not prequal["flange_thick_le_55mm"]:
@@ -300,7 +309,7 @@ def design_rbs(beam: BeamData, params: DesignParameters, ductility: Optional[str
     vn_beam, cv1, _ = compute_beam_web_shear_capacity(sec, mat)
 
     checks: List[CheckItem] = [
-        CheckItem("محدوده هندسی a, b, c در RBS", "10-3-7-3", 0.0, 1.0, "-", f"a={a*1000:.0f}, b={b*1000:.0f}, c={c*1000:.0f}mm", passed=dims_ok),
+        CheckItem("محدوده هندسی a, b, c در RBS", "10-3-7-2", 0.0, 1.0, "-", f"a={a*1000:.0f}, b={b*1000:.0f}, c={c*1000:.0f}mm", passed=dims_ok),
         CheckItem("ظرفیت خمشی تیر در بر ستون (Mf <= Mpe)", "AISC 358-5.8", demands.mf, mpe, "kN·m", "Ry * Fy * Z"),
         CheckItem("ظرفیت برشی جان تیر (Vf <= Vn)", "10-2-7-2", demands.vf, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
     ]

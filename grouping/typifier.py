@@ -313,9 +313,13 @@ class ConnectionTypifier:
                     continue
                 if bm.pin_status != "Fixed":
                     continue
+                if bm.section_name.upper().strip() in ("B0", "NONE", "NULL", "DUMMY", "WALL"):
+                    summary.skipped_beams.append((bname, f"عضو مجازی/غیرسازه‌ای ({bm.section_name})"))
+                    continue
                 if (
                     bm.section is None
                     or not bm.section.is_valid_geometry
+                    or bm.section.shape_family == "PIPE"
                     or bm.section.z33 <= 0
                     or bm.section.tf <= 1e-4
                     or bm.section.tw <= 1e-4
@@ -336,7 +340,10 @@ class ConnectionTypifier:
                     continue
 
                 dir_key = bm.direction if self.params.typify_separate_by_direction else "ALL"
-                bkey = (ctype, duc, bm.section_name, dir_key)
+                # جداسازی خودکار تیرهای فوق‌کوتاه (L/d < 4.5 مثل تیرک‌های 0.8m بام) تا L_min آن‌ها پوش تیرهای نرمال را خراب نکند!
+                ld_ratio = (bm.length_real / bm.section.d) if (bm.section and bm.section.d > 0.05) else 8.0
+                span_cls = "SHORT" if ld_ratio < 4.5 else "NORM"
+                bkey = (ctype, duc, bm.section_name, f"{dir_key}:{span_cls}")
                 buckets.setdefault(bkey, []).append((vf0, bm))
 
             # ۲) خوشه‌بندی هر سبد و طراحی یکباره روی تیر پوش
@@ -362,6 +369,52 @@ class ConnectionTypifier:
                 f"{summary.total_types_created} تیپ نهایی (کاهش {summary.reduction_ratio_pct:.1f}% تنوع اجرایی)"
             )
         return summary
+
+    def override_type_connection(
+        self,
+        summary: TypificationSummary,
+        type_id: str,
+        new_conn_type: str,
+        new_ductility: Optional[str],
+        snap: StructuralModelSnapshot,
+    ) -> ConnectionTypeGroup:
+        """تغییر نوع اتصال (RBS/BFP/WFP/TREE_SPLICE) و/یا شکل‌پذیری (SMF/IMF) برای یک تیپ صلب خاص."""
+        idx_target = next((i for i, g in enumerate(summary.types) if g.type_id == type_id), -1)
+        if idx_target < 0:
+            raise ValueError(f"تیپ '{type_id}' یافت نشد.")
+        old_grp = summary.types[idx_target]
+        ct_new = str(new_conn_type or old_grp.conn_type).upper().strip()
+        if ct_new not in DESIGNER_MAP:
+            raise ValueError(f"نوع اتصال نامعتبر است: {ct_new}")
+        duc_new = str(new_ductility or old_grp.ductility).upper().strip()
+        if duc_new not in ("SMF", "IMF"):
+            duc_new = old_grp.ductility
+
+        cl_beams = [snap.beams[bn] for bn in old_grp.member_names if bn in snap.beams]
+        if not cl_beams:
+            raise ValueError("هیچ عضو معتبری در این تیپ یافت نشد.")
+
+        if ct_new == old_grp.conn_type:
+            new_tid = old_grp.type_id
+        else:
+            pref = TYPE_PREFIX_MAP.get(ct_new, ct_new)
+            existing = {g.type_id for g in summary.types}
+            n = 1
+            while f"{pref}-T{n}" in existing:
+                n += 1
+            new_tid = f"{pref}-T{n}"
+
+        new_grp, per_beam = self._design_cluster_as_type(new_tid, ct_new, duc_new, cl_beams)
+        summary.types[idx_target] = new_grp
+        for bn, br in per_beam.items():
+            summary.beam_to_type_id[bn] = new_tid
+            summary.beam_results[bn] = br
+            self.config.beam_connection_overrides[bn] = ct_new
+
+        self.log.info(
+            f"✔ تیپ '{type_id}' به '{new_tid}' ({ct_new}/{duc_new} — Max DCR={new_grp.design_result.max_dcr:.3f}) تغییر یافت."
+        )
+        return new_grp
 
     def merge_types(
         self,

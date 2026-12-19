@@ -240,6 +240,7 @@
           <div class="subtabs" style="margin-bottom:10px;">
             <button class="subtab-btn active" onclick="App.switchSubtab(this,'des-rigid')">۱. اتصالات صلب (گیردار لرزه‌ای)</button>
             <button class="subtab-btn" onclick="App.switchSubtab(this,'des-simple')">۲. اتصالات مفصلی جوشی (تیر-ستون / تیر فرعی / مورب)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'des-bolted')">۳. اتصالات مفصلی پیچی (Bolted — فصل ۱۶ اصغری / زاگرس)</button>
           </div>
 
           <div id="des-rigid" class="subtab-pane active" style="display:flex;flex-direction:column;gap:10px;">
@@ -295,7 +296,7 @@
           </div>
 
           <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-            <div class="card-title" style="flex-wrap:wrap;gap:6px;"><span id="selTypeTitle">نمای ۳بعدی / ۲بعدی و جزئیات کنترل‌های تیپ</span><div class="toolbar"><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span><button class="btn btn-sm btn-primary" onclick="App.locateSelectedRigidOnPlan()">📍 روی پلان</button></div></div>
+            <div class="card-title" style="flex-wrap:wrap;gap:6px;"><span id="selTypeTitle">نمای ۳بعدی / ۲بعدی و جزئیات کنترل‌های تیپ</span><div class="toolbar" style="gap:6px;"><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span><select id="overrideRigidConnType" style="font-size:11px;padding:3px 6px;"><option value="RBS">RBS</option><option value="BFP">BFP</option><option value="WFP">WFP (IMF)</option><option value="TREE_SPLICE">TREE_SPLICE</option></select><select id="overrideRigidDuc" style="font-size:11px;padding:3px 6px;"><option value="SMF">SMF</option><option value="IMF">IMF</option></select><button class="btn btn-sm btn-warn" onclick="App.overrideSelectedRigidType()" title="تغییر نوع اتصال و شکل‌پذیری فقط برای همین تیپ">🔄 تغییر اتصال</button><button class="btn btn-sm btn-primary" onclick="App.locateSelectedRigidOnPlan()" title="نمایش و هایلایت موقعیت این تیپ روی پلان طبقات">📍 روی پلان</button></div></div>
             <div id="connSvgBox" class="svg-box" style="height:350px;"><span style="color:var(--muted)">روی یکی از تیپ‌های جدول کلیک کنید</span></div>
             <div class="table-wrap" style="max-height:210px;">
               <table>
@@ -474,6 +475,181 @@
                   </table>
                 </div>
               </div>
+            </div>
+          </div>
+          <div id="des-bolted" class="subtab-pane" style="display:none;flex-direction:column;gap:10px;">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <span style="font-size:12px;color:#facc15;font-weight:700;">طراحی LRFD ده خانواده اتصال مفصلی پیچی (فصل ۱۶ کتاب اصغری، AISC 360، مبحث ۱۰ و دیتیل‌های زاگرس)</span>
+              <div class="toolbar">
+                <button class="btn btn-success" onclick="SimpleBoltedUI.runDesign()">▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی</button>
+                <button class="btn btn-primary" onclick="SimpleBoltedUI.mergeSelected()">ادغام دستی تیپ‌ها (Merge)</button>
+                <button class="btn btn-warn" onclick="SimpleBoltedUI.exportWord()">📄 دفترچه محاسبات Word پیچی</button>
+                <button class="btn btn-info" onclick="SimpleBoltedUI.exportExcel()">📊 گزارش Excel و متره پیچ/ورق</button>
+              </div>
+            </div>
+
+            <div class="card" style="padding:10px 12px;">
+              <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
+                <div class="field"><label>تیر به ستون:</label>
+                  <select id="bsStratCol" style="width:155px;">
+                    <option value="AUTO" selected>هوشمند (AUTO)</option>
+                    <option value="BOLT_STIFF_SEAT">نشیمن سخت‌شده + ورق جان</option>
+                    <option value="BOLT_SHEAR_TAB">ورق تکی جان (Shear Tab)</option>
+                    <option value="BOLT_2L_WB">نبشی دوبل جوشی-پیچی</option>
+                    <option value="BOLT_2L_ALL">نبشی دوبل تمام‌پیچی</option>
+                    <option value="BOLT_SEAT">نبشی نشیمن پیچی</option>
+                    <option value="BOLT_ENDPLATE">ورق انتهایی برشی</option>
+                    <option value="BOLT_1L">نبشی تک جان</option>
+                    <option value="BOLT_TEE">سپری ½IPE</option>
+                  </select>
+                </div>
+                <div class="field"><label>تیر به تیر:</label>
+                  <select id="bsStratBeam" style="width:155px;">
+                    <option value="AUTO" selected>هوشمند (AUTO)</option>
+                    <option value="BOLT_DBL_PLATE">دوورقه پیچی (زاگرس)</option>
+                    <option value="BOLT_SHEAR_TAB">ورق تکی جان (Shear Tab)</option>
+                    <option value="BOLT_2L_ALL">نبشی دوبل تمام‌پیچی</option>
+                    <option value="BOLT_2L_WB">نبشی دوبل جوشی-پیچی</option>
+                    <option value="BOLT_TEE">سپری ½IPE پیچی</option>
+                    <option value="BOLT_1L">نبشی تک جان</option>
+                    <option value="BOLT_ENDPLATE">ورق انتهایی برشی</option>
+                  </select>
+                </div>
+                <div class="field"><label>رده پیچ:</label>
+                  <select id="bsBoltGrade" style="width:82px;">
+                    <option value="10.9" selected>10.9</option>
+                    <option value="8.8">8.8</option>
+                    <option value="A490">A490</option>
+                    <option value="A325">A325</option>
+                  </select>
+                </div>
+                <div class="field"><label>رفتار پیچ:</label>
+                  <select id="bsBoltBehavior" style="width:142px;">
+                    <option value="BEARING_PT" selected>اتکایی پیش‌تنیده (PT)</option>
+                    <option value="SLIP_CRITICAL">لغزش بحرانی (SC-A)</option>
+                  </select>
+                </div>
+                <div class="field"><label>سوراخ:</label>
+                  <select id="bsHoleType" style="width:92px;">
+                    <option value="STD" selected>STD استاندارد</option>
+                    <option value="SSLT">SSLT لوبیایی</option>
+                  </select>
+                </div>
+                <div class="field"><label>الکترود:</label>
+                  <select id="bsElectrode" style="width:72px;">
+                    <option value="E70" selected>E70</option>
+                    <option value="E80">E80</option>
+                    <option value="E60">E60</option>
+                  </select>
+                </div>
+                <div class="field"><label>فولاد:</label>
+                  <select id="bsSteelGrade" style="width:78px;">
+                    <option value="ST37" selected>ST37</option>
+                    <option value="ST52">ST52</option>
+                  </select>
+                </div>
+                <div class="field"><label>سقف تیپ/مقطع:</label>
+                  <input type="number" id="bsMaxTypes" min="1" max="4" value="1" class="ltr" style="width:52px;" />
+                </div>
+                <div class="field"><label>حداقل برش %:</label>
+                  <input type="number" id="bsMinPct" min="0" max="100" value="45" class="ltr" style="width:58px;" />
+                </div>
+              </div>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi info"><div class="k-lbl">کل انتهاهای مفصلی</div><div class="k-val" id="kpiBsEnds">-</div></div>
+              <div class="kpi"><div class="k-lbl">تعداد تیپ پیچی</div><div class="k-val" id="kpiBsTypes">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">کاهش تنوع اجرایی</div><div class="k-val" id="kpiBsRed">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">تیپ‌های قبول (PASS)</div><div class="k-val" id="kpiBsPass">-</div></div>
+              <div class="kpi bad"><div class="k-lbl">نیازمند بررسی (CHECK)</div><div class="k-val" id="kpiBsFail">-</div></div>
+            </div>
+
+            <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+                <span id="selBoltedTitle">نمای ۳بعدی تعاملی و مشخصات اتصال مفصلی پیچی</span>
+                <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
+                  <select id="ovBsConnType" style="font-size:11px;padding:3px 6px;">
+                    <option value="BOLT_SHEAR_TAB">ورق تکی جان (Shear Tab)</option>
+                    <option value="BOLT_DBL_PLATE">دوورقه پیچی (زاگرس)</option>
+                    <option value="BOLT_2L_ALL">نبشی دوبل تمام‌پیچی</option>
+                    <option value="BOLT_2L_WB">نبشی دوبل جوشی-پیچی</option>
+                    <option value="BOLT_1L">نبشی تک جان</option>
+                    <option value="BOLT_TEE">سپری ½IPE پیچی</option>
+                    <option value="BOLT_ENDPLATE">ورق انتهایی برشی</option>
+                    <option value="BOLT_SEAT">نبشی نشیمن پیچی</option>
+                    <option value="BOLT_STIFF_SEAT">نشیمن سخت‌شده + ورق جان</option>
+                    <option value="BOLT_SKEW_TAB">مورب پیچی</option>
+                  </select>
+                  <select id="ovBsSteel" style="font-size:11px;padding:3px 6px;">
+                    <option value="AUTO">فولاد خودکار</option>
+                    <option value="ST37">ST37</option>
+                    <option value="ST52">ST52</option>
+                  </select>
+                  <select id="ovBsBehavior" style="font-size:11px;padding:3px 6px;">
+                    <option value="BEARING_PT">اتکایی (PT)</option>
+                    <option value="SLIP_CRITICAL">لغزش بحرانی (SC)</option>
+                  </select>
+                  <button class="btn btn-sm btn-warn" onclick="SimpleBoltedUI.overrideSelectedType()">🔄 تغییر تکی</button>
+                  <button class="btn btn-sm btn-danger" id="btnBsSplitFailed" style="display:none;" onclick="SimpleBoltedUI.splitFailedSelected()">✂️ تفکیک ردشده‌ها</button>
+                  <button class="btn btn-sm btn-primary" onclick="SimpleBoltedUI.locateOnPlan()">📍 روی پلان</button>
+                </div>
+              </div>
+              <div id="selBoltedMeta" style="font-size:11.5px;color:var(--muted);"></div>
+              <div id="boltedCombosBar" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+              <div id="boltedSimple3dBox" class="svg-box" style="height:370px;"><span style="color:var(--muted)">دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی» را بزنید و یک تیپ انتخاب کنید</span></div>
+            </div>
+
+            <div class="card" style="padding:8px 12px;">
+              <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                <span style="font-size:11.5px;color:var(--muted);">نحوه نمایش جدول‌های پایین:</span>
+                <div class="toolbar" style="gap:4px;">
+                  <button class="btn btn-sm btn-primary" id="btnBsViewBoth" onclick="SimpleBoltedUI.setBottomViewMode('both')">هر دو (تمام‌عرض)</button>
+                  <button class="btn btn-sm" id="btnBsViewChecks" onclick="SimpleBoltedUI.setBottomViewMode('checks')">فقط کنترل‌ها</button>
+                  <button class="btn btn-sm" id="btnBsViewTypes" onclick="SimpleBoltedUI.setBottomViewMode('types')">فقط لیست تیپ‌ها</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="boltedBottomGrid" style="display:grid;grid-template-columns:1fr;gap:12px;">
+            <div id="boltedChecksCard" class="card" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="card-title"><span>کنترل‌های آیین‌نامه‌ای LRFD (فصل ۱۶ اصغری / AISC 360 / مبحث ۱۰)</span></div>
+              <div class="table-wrap" style="max-height:260px;">
+                <table>
+                  <thead><tr><th>عنوان کنترل</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblBoltedChecks"></tbody>
+                </table>
+              </div>
+              <ul id="boltedWarnsList" class="warn-list"></ul>
+            </div>
+
+            <div id="boltedTypesCard" class="card">
+              <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+                <span>فهرست تیپ‌های مفصلی پیچی</span>
+                <div class="toolbar">
+                  <select id="filterBoltedType" onchange="SimpleBoltedUI.renderTypesTable()" style="width:140px;">
+                    <option value="ALL">همه تیپ‌های پیچی</option>
+                    <option value="BOLT_SHEAR_TAB">ورق تکی (Shear Tab)</option>
+                    <option value="BOLT_DBL_PLATE">دوورقه زاگرس</option>
+                    <option value="BOLT_STIFF_SEAT">نشیمن سخت‌شده</option>
+                    <option value="BOLT_SEAT">نبشی نشیمن</option>
+                    <option value="BOLT_2L_WB">2L جوشی-پیچی</option>
+                    <option value="BOLT_2L_ALL">2L تمام‌پیچی</option>
+                    <option value="BOLT_1L">نبشی تک</option>
+                    <option value="BOLT_TEE">سپری ½IPE</option>
+                    <option value="BOLT_ENDPLATE">ورق انتهایی</option>
+                    <option value="BOLT_SKEW_TAB">مورب پیچی</option>
+                  </select>
+                  <input type="text" id="searchBoltedTypes" placeholder="فیلتر تیپ/مقطع..." oninput="SimpleBoltedUI.renderTypesTable()" style="width:155px;" />
+                </div>
+              </div>
+              <div class="table-wrap" style="max-height:330px;">
+                <table>
+                  <thead><tr><th style="width:26px;"></th><th>شناسه</th><th>نوع</th><th>مقطع</th><th>تکیه‌گاه</th><th>تعداد</th><th>Ru (kN)</th><th>DCR</th><th>وضعیت</th><th style="width:46px;">پلان</th></tr></thead>
+                  <tbody id="tblBoltedTypesBody"><tr><td colspan="10" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی» را بزنید.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
             </div>
           </div>
         </div>
@@ -1252,6 +1428,8 @@
 <script src="stair_ui.js"></script>
 <script src="simple_3d.js"></script>
 <script src="simple_ui.js"></script>
+<script src="simple_bolted_3d.js"></script>
+<script src="simple_bolted_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

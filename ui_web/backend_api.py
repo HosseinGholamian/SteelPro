@@ -48,15 +48,18 @@ from design.staircase import (
 from grouping.nesting_optimizer import NestingOptimizer, ProjectBOMReport
 from design.simple_welded import SimpleWeldedConfig
 from grouping.simple_typifier import SimpleTypificationSummary, SimpleWeldedTypifier
+from design.simple_bolted import SimpleBoltedConfig
+from grouping.simple_bolted_typifier import SimpleBoltedTypificationSummary, SimpleBoltedTypifier
 from grouping.typifier import (
     ConnectionTypifier,
     TypificationSummary,
     optimize_typification_for_waste,
 )
-from reports.excel_exporter import export_full_excel_report
+from reports.excel_exporter import export_full_excel_report, export_simple_bolted_excel
 from reports.word_exporter import export_calculation_book_docx
 from reports.staircase_word import export_staircase_word_docx
 from reports.simple_word import export_simple_word_docx
+from reports.simple_bolted_word import export_simple_bolted_word_docx
 from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
 from reports.dxf.sheet_staircase import export_staircase_dxf
 from reports.dxf.sheet_simple_connections import export_simple_connections_dxf
@@ -113,6 +116,7 @@ class SteelConnBridgeAPI:
         self.snapshot: Optional[StructuralModelSnapshot] = None
         self.typ_summary: Optional[TypificationSummary] = None
         self.simple_summary: Optional[SimpleTypificationSummary] = None
+        self.simple_bolted_summary: Optional[SimpleBoltedTypificationSummary] = None
         self.pz_results: List[JointPanelZoneResult] = []
         self.scwb_results: List[JointSCWBResult] = []
         self.stiffener_results: List[BeamWebReinforcementResult] = []
@@ -641,6 +645,7 @@ class SteelConnBridgeAPI:
             if changed_count > 0:
                 self.typ_summary = None
                 self.simple_summary = None
+                self.simple_bolted_summary = None
                 self.pz_results = []
                 self.scwb_results = []
                 self.stiffener_results = []
@@ -672,6 +677,7 @@ class SteelConnBridgeAPI:
         self._available_combos = snap.available_load_combos
         self.typ_summary = None
         self.simple_summary = None
+        self.simple_bolted_summary = None
         self.pz_results = []
         self.scwb_results = []
         self.stiffener_results = []
@@ -901,6 +907,23 @@ class SteelConnBridgeAPI:
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
+    def override_rigid_type_connection(
+        self, type_id: str, new_conn_type: str, new_ductility: str = ""
+    ) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None or self.typ_summary is None:
+                return _err("ابتدا طراحی اتصالات گیردار را اجرا کنید.")
+            updated = ConnectionTypifier(self.config).override_type_connection(
+                self.typ_summary, str(type_id), str(new_conn_type), str(new_ductility or "") or None, self.snapshot
+            )
+            data = self._serialize_typification_summary()
+            data["updated_type_id"] = updated.type_id
+            return _ok(data)
+        except Exception as exc:
+            self.log.error(f"خطا در تغییر نوع اتصال تیپ صلب '{type_id}': {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
     def merge_connection_types(self, type_ids: List[str]) -> Dict[str, Any]:
         try:
             if self.snapshot is None or self.typ_summary is None:
@@ -986,6 +1009,12 @@ class SteelConnBridgeAPI:
             d = grp.to_dict()
             d["beam_dims"] = sec_dims
             d["col_dims"] = col_dims
+            st_cnts: Dict[str, int] = {}
+            for _bn in grp.member_names:
+                _bm = self.snapshot.beams.get(_bn) if self.snapshot else None
+                if _bm:
+                    st_cnts[_bm.story] = st_cnts.get(_bm.story, 0) + 1
+            d["story_counts"] = dict(sorted(st_cnts.items(), key=lambda kv: (-kv[1], kv[0])))
             d["member_tags_preview"] = grp.member_tags[:40]
             del d["member_names"]
             del d["member_tags"]
@@ -1097,6 +1126,94 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در ادغام تیپ‌های مفصلی: {exc}")
             return _err(exc)
 
+    # --------------------------------------------------------------------------
+    # ۴-ب. موتور کامل اتصالات ساده (مفصلی) پیچی (فصل ۱۶ اصغری / AISC 360 / زاگرس)
+    # --------------------------------------------------------------------------
+    def _dict_to_bolted_cfg(self, d: Dict[str, Any]) -> SimpleBoltedConfig:
+        grade = str(d.get("steel_grade", "ST37")).upper()
+        fy_def = 360.0 if grade == "ST52" else 240.0
+        fu_def = 520.0 if grade == "ST52" else 370.0
+        plates = list(self.config.design.available_plate_thicknesses_mm or [6, 8, 10, 12, 15, 20, 25, 30, 35, 40])
+        return SimpleBoltedConfig(
+            strategy_beam_to_col=str(d.get("strategy_beam_to_col", "AUTO")).upper(),
+            strategy_beam_to_beam=str(d.get("strategy_beam_to_beam", "AUTO")).upper(),
+            strategy_skewed=str(d.get("strategy_skewed", "BOLT_SKEW_TAB")).upper(),
+            bolt_grade=str(d.get("bolt_grade", "10.9")).upper(),
+            bolt_behavior=str(d.get("bolt_behavior", "BEARING_PT")).upper(),
+            hole_type=str(d.get("hole_type", "STD")).upper(),
+            electrode=str(d.get("electrode", "E70")).upper(),
+            steel_grade=grade,
+            fy_conn_mpa=float(d.get("fy_conn_mpa", fy_def)),
+            fu_conn_mpa=float(d.get("fu_conn_mpa", fu_def)),
+            gap_mm=float(d.get("gap_mm", 15.0)),
+            min_shear_capacity_pct=float(d.get("min_shear_capacity_pct", 0.45)),
+            available_plates_mm=[float(x) for x in plates],
+            max_plate_thickness_mm=float(d.get("max_plate_thickness_mm", self.config.design.max_plate_thickness_mm or 35.0)),
+            max_types_per_group=max(1, min(4, int(d.get("max_types_per_group", 1)))),
+            seismic_project=bool(d.get("seismic_project", True)),
+        )
+
+    def run_simple_bolted_design(self, cfg_dict: Optional[Dict[str, Any]] = None, limit_beams: int = 0) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل ETABS را استخراج یا بارگذاری کنید.")
+            cfg = self._dict_to_bolted_cfg(cfg_dict or {})
+            typ = SimpleBoltedTypifier(cfg)
+            summary = typ.run(self.snapshot, limit_beams=int(limit_beams or 0), excluded_beams=self.config.excluded_beams)
+            self.simple_bolted_summary = summary
+            return _ok(summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی اتصالات مفصلی پیچی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def get_simple_bolted_summary(self) -> Dict[str, Any]:
+        if self.simple_bolted_summary is None:
+            return _ok({"types": [], "total_pinned_ends": 0, "total_types": 0})
+        return _ok(self.simple_bolted_summary.to_dict())
+
+    def override_simple_bolted_type(
+        self, type_id: str, new_conn_type: str, steel_grade: str = "AUTO", bolt_behavior: str = "AUTO"
+    ) -> Dict[str, Any]:
+        try:
+            if self.simple_bolted_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی پیچی را اجرا کنید.")
+            typ = SimpleBoltedTypifier(self.simple_bolted_summary.config)
+            grp = typ.override_type_connection(
+                self.simple_bolted_summary, str(type_id), str(new_conn_type),
+                str(steel_grade or "AUTO"), str(bolt_behavior or "AUTO"),
+            )
+            return _ok({"summary": self.simple_bolted_summary.to_dict(), "updated_type": grp.to_dict()})
+        except Exception as exc:
+            self.log.error(f"خطا در تغییر تکی تیپ پیچی '{type_id}': {exc}")
+            return _err(exc)
+
+    def split_failed_simple_bolted_type(self, type_id: str) -> Dict[str, Any]:
+        try:
+            if self.simple_bolted_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی پیچی را اجرا کنید.")
+            typ = SimpleBoltedTypifier(self.simple_bolted_summary.config)
+            grp, new_grp = typ.split_failed_from_type(self.simple_bolted_summary, str(type_id))
+            return _ok({
+                "summary": self.simple_bolted_summary.to_dict(),
+                "updated_type": grp.to_dict(),
+                "new_type": new_grp.to_dict() if new_grp else None,
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در تفکیک اعضای ردشده تیپ پیچی '{type_id}': {exc}")
+            return _err(exc)
+
+    def merge_simple_bolted_types(self, type_ids: List[str]) -> Dict[str, Any]:
+        try:
+            if self.simple_bolted_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی پیچی را اجرا کنید.")
+            typ = SimpleBoltedTypifier(self.simple_bolted_summary.config)
+            typ.merge_types(self.simple_bolted_summary, list(type_ids or []))
+            return _ok(self.simple_bolted_summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در ادغام تیپ‌های پیچی: {exc}")
+            return _err(exc)
+
     # ==========================================================================
     # ۵. منوی ۴: نقشه پلان تعاملی طبقات از ETABS (Floor Plan Type Map)
     # ==========================================================================
@@ -1112,6 +1229,8 @@ class SteelConnBridgeAPI:
             typ_map = self.typ_summary.beam_results if self.typ_summary else {}
             simp_end_map = self.simple_summary.beam_to_end_types if self.simple_summary else {}
             simp_grp_map = {g.type_id: g for g in self.simple_summary.types} if self.simple_summary else {}
+            bolted_end_map = self.simple_bolted_summary.beam_to_end_types if self.simple_bolted_summary else {}
+            bolted_grp_map = {g.type_id: g for g in self.simple_bolted_summary.types} if self.simple_bolted_summary else {}
             scwb_map = {s.joint_name: s for s in self.scwb_results}
             pz_map = {j.joint_name: j for j in self.pz_results}
 
@@ -1127,8 +1246,12 @@ class SteelConnBridgeAPI:
                 cr = typ_map.get(bm.name)
                 se = simp_end_map.get(bm.name, {})
                 sti, stj = se.get("I", ""), se.get("J", "")
-                g_i = simp_grp_map.get(sti) if sti else None
-                g_j = simp_grp_map.get(stj) if stj else None
+                be = bolted_end_map.get(bm.name, {})
+                bti, btj = be.get("I", ""), be.get("J", "")
+                if not sti and bti: sti = bti
+                if not stj and btj: stj = btj
+                g_i = (simp_grp_map.get(sti) or bolted_grp_map.get(sti)) if sti else None
+                g_j = (simp_grp_map.get(stj) or bolted_grp_map.get(stj)) if stj else None
                 s_grps = [g for g in (g_i, g_j) if g is not None]
                 if sti and stj and sti == stj:
                     s_lbl = sti
@@ -1154,6 +1277,8 @@ class SteelConnBridgeAPI:
                     "ok": cr.all_checks_ok if cr else None,
                     "simple_type_i": sti,
                     "simple_type_j": stj,
+                    "bolted_type_i": bti,
+                    "bolted_type_j": btj,
                     "simple_type_label": s_lbl,
                     "simple_conn_type": s_gov.conn_type if s_gov else "",
                     "simple_primary_spec": (s_gov.design_result.primary_spec if (s_gov and s_gov.design_result) else ""),
@@ -1565,6 +1690,7 @@ class SteelConnBridgeAPI:
             bom = NestingOptimizer(self.config.design).run(
                 typ_summary=self.typ_summary, pz_results=pz_arg, snap=self.snapshot,
                 simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
             )
             self.bom_report = bom
 
@@ -1632,7 +1758,7 @@ class SteelConnBridgeAPI:
 
     def export_excel_dialog(self) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report]):
                 return _err("ابتدا حداقل یک بخش طراحی یا کنترل را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_FullReport.xlsx", ("Excel Workbook (*.xlsx)",))
             if not fpath:
@@ -1647,6 +1773,7 @@ class SteelConnBridgeAPI:
                 stiffener_results=self.stiffener_results or None,
                 stair_package=self.stair_package,
                 simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
                 bom_report=self.bom_report,
             )
             return _ok({"path": str(out)})
@@ -1698,6 +1825,50 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در تولید Word راهپله: {exc}")
             return _err(exc)
 
+    def export_simple_bolted_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.simple_bolted_summary is None or not self.simple_bolted_summary.types:
+                return _err("ابتدا در زیرتب اتصالات مفصلی پیچی دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_SimpleBolted_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            out = export_simple_bolted_word_docx(
+                self.simple_bolted_summary,
+                fpath,
+                project_name=self.config.project_name,
+                embed_schematics=bool(embed_schematics),
+            )
+            out_p = Path(out).resolve()
+            if not out_p.exists() or out_p.stat().st_size == 0:
+                return _err(f"فایل Word اتصالات مفصلی پیچی در مسیر {out_p} ایجاد نشد!")
+            return _ok({"path": str(out_p)})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Word اتصالات مفصلی پیچی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def export_simple_bolted_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.simple_bolted_summary is None or not self.simple_bolted_summary.types:
+                return _err("ابتدا در زیرتب اتصالات مفصلی پیچی دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_SimpleBolted_Report.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            out = export_simple_bolted_excel(
+                self.simple_bolted_summary,
+                fpath,
+                project_name=self.config.project_name,
+            )
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Excel اتصالات مفصلی پیچی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
     def export_simple_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
             if self.simple_summary is None or not self.simple_summary.types:
@@ -1724,7 +1895,7 @@ class SteelConnBridgeAPI:
 
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package]):
                 return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
             if not fpath:

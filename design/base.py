@@ -248,6 +248,27 @@ def get_plate_fy_fu(params: DesignParameters, upgraded_st52: bool = False) -> Tu
         return max(params.plate_fy_mpa, 360.0) * 1000.0, max(params.plate_fu_mpa, 520.0) * 1000.0
     return params.plate_fy_mpa * 1000.0, params.plate_fu_mpa * 1000.0
 
+def calc_beam_mass_kg_m(sec: SectionGeometry) -> float:
+    """محاسبه جرم واحد طول تیر (kg/m) جهت کنترل محدودیت‌های پیش‌تأیید مبحث ۱۰ (فصل ۱۰-۳-۷)."""
+    if sec.area and sec.area > 1e-6:
+        return round(sec.area * 7850.0, 2)
+    a_est = 2.0 * sec.bf * sec.tf + max(0.0, sec.d - 2.0 * sec.tf) * sec.tw
+    return round(a_est * 7850.0, 2)
+
+
+def check_seismic_steel_material(mat: MaterialProps, ductility: str) -> List[str]:
+    """کنترل محدودیت لرزه‌ای فولاد تیر مطابق بند ۱۰-۳-۲-۱-۱ مبحث دهم (Fy <= 355 MPa و Fy/Fu <= 0.80 در SMF/IMF)."""
+    warns: List[str] = []
+    fy_mpa = mat.fy / 1000.0
+    fu_mpa = mat.fu / 1000.0
+    if ductility.upper() in ("SMF", "IMF"):
+        if fy_mpa > 355.0 + 1e-3:
+            warns.append(f"بند 10-3-2-1-1: تنش تسلیم تیر ({fy_mpa:.0f} MPa) از حد مجاز 355 MPa برای قاب {ductility} بیشتر است.")
+        if fu_mpa > 0 and (fy_mpa / fu_mpa) > 0.80 + 1e-4:
+            warns.append(f"بند 10-3-2-1-1: نسبت Fy/Fu تیر ({fy_mpa/fu_mpa:.2f}) از حد مجاز 0.80 بیشتر است.")
+    return warns
+
+
 def get_weld_fue(params: DesignParameters) -> float:
     """برگشت مقاومت نهایی فلز جوش Fue بر حسب kN/m²."""
     return WELD_ELECTRODES.get(params.weld_electrode.upper(), 485_000.0)

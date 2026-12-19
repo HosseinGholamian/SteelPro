@@ -31,7 +31,7 @@ from reports.dxf.cad_standards import (
 
 
 _NON_STRUCTURAL_RE = re.compile(
-    r"^(NONE|NULL|RIGID|LINK|DUMMY|DAMPER|D\d+KN|BRB|FVD)",
+    r"^(B0$|NONE|NULL|RIGID|LINK|DUMMY|DAMPER|D\d+KN|BRB|FVD)",
     re.IGNORECASE,
 )
 

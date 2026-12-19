@@ -27,7 +27,7 @@ class DesignParameters:
     plate_fy_mpa: float = 240.0
     plate_fu_mpa: float = 370.0
     plate_ry: float = 1.15
-    plate_rt: float = 1.15
+    plate_rt: float = 1.10  # جدول 10-3-2-1 مبحث دهم (1401)
 
     bolt_grade: str = "10.9"              # "A325" | "A490" | "8.8" | "10.9"
     slip_mu: float = 0.30                 # ضریب اصطکاک رده A (جدول 10-2-9-6)

@@ -431,8 +431,8 @@ const SVGDrawers = (() => {
       // حالت هایلایت هوشمند یک تیپ مشخص (صلب یا مفصلی) روی پلان
       const hl = (highlightTypeId || '').trim();
       const matchRigid = hl && bm.type_id === hl;
-      const matchI = hl && bm.simple_type_i === hl;
-      const matchJ = hl && bm.simple_type_j === hl;
+      const matchI = hl && (bm.simple_type_i === hl || bm.bolted_type_i === hl);
+      const matchJ = hl && (bm.simple_type_j === hl || bm.bolted_type_j === hl);
       const isMatch = Boolean(matchRigid || matchI || matchJ);
       const isFocused = Boolean(focusBeamName && bm.name === focusBeamName);
       const grpOpacity = hl ? (isMatch ? '1' : '0.14') : '1';

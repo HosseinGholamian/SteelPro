@@ -18,6 +18,8 @@ from design.base import (
     ConnectionDesignResult,
     calc_fillet_weld_strength_per_m,
     compute_beam_seismic_demands,
+    calc_beam_mass_kg_m,
+    check_seismic_steel_material,
     compute_beam_web_shear_capacity,
     get_beam_sec_and_mat,
     get_plate_fy_fu,
@@ -137,20 +139,27 @@ def design_wfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
     duc = (ductility or (params.ductility_x if beam.direction == "X" else params.ductility_y)).upper()
     d, bf, tf, tw = sec.d, sec.bf, sec.tf, sec.tw
 
-    # ۱) کنترل‌های پیش‌نیاز آیین‌نامه (بند 10-3-7-5-1 مبحث ۱۰)
-    min_ld = 7.0 if duc == "SMF" else 5.0
+    # ۱) کنترل‌های پیش‌نیاز آیین‌نامه (بند 10-3-7-5 مبحث دهم — ویرایش ۱۴۰۱: کاربرد WFP فقط در قاب خمشی متوسط IMF مجاز است!)
+    min_ld = 5.0
+    mass_kg_m = calc_beam_mass_kg_m(sec)
     prequal = {
+        "ductility_imf_only": duc != "SMF",
         "beam_depth_le_900mm": d <= 0.90 + 1e-6,
+        "beam_mass_le_250kg_m": mass_kg_m <= 250.0 + 1e-3,
         "flange_thick_le_30mm": tf <= 0.030 + 1e-6,
         "span_to_depth_ok": (beam.length_real / d) >= min_ld if d > 0 else False,
     }
-    warnings: List[str] = []
+    warnings: List[str] = check_seismic_steel_material(mat, duc)
+    if not prequal["ductility_imf_only"]:
+        warnings.append("بند 10-3-7-5 (جدول 10-3-7-1): کاربرد اتصال WFP فقط در قاب خمشی متوسط (IMF) مجاز است؛ برای SMF از RBS، BFP یا درختی استفاده کنید.")
     if not prequal["beam_depth_le_900mm"]:
-        warnings.append(f"عمق تیر ({d*1000:.0f}mm) از حد مجاز 900mm برای WFP بیشتر است (10-3-7-5-1).")
+        warnings.append(f"بند 10-3-7-5-1: عمق تیر ({d*1000:.0f}mm) از حد مجاز 900mm برای WFP بیشتر است.")
+    if not prequal["beam_mass_le_250kg_m"]:
+        warnings.append(f"بند 10-3-7-5-1: جرم تیر ({mass_kg_m:.0f} kg/m) از حد مجاز 250 kg/m برای WFP بیشتر است.")
     if not prequal["flange_thick_le_30mm"]:
-        warnings.append(f"ضخامت بال تیر ({tf*1000:.1f}mm) از حد مجاز 30mm برای WFP بیشتر است.")
+        warnings.append(f"بند 10-3-7-5-1: ضخامت بال تیر ({tf*1000:.1f}mm) از حد مجاز 30mm برای WFP بیشتر است.")
     if not prequal["span_to_depth_ok"]:
-        warnings.append(f"نسبت دهانه به عمق ({beam.length_real/d:.2f}) از حداقل {min_ld} کمتر است.")
+        warnings.append(f"بند 10-3-7-5-1: نسبت دهانه به عمق ({beam.length_real/d:.2f}) از حداقل {min_ld} کمتر است.")
 
     # ۲) تکرار همگرایی روی فاصله مفصل پلاستیک sh = max(LA, LB)
     sh = min(0.60, 0.25 * beam.length_real)
@@ -228,6 +237,9 @@ def design_wfp(beam: BeamData, params: DesignParameters, ductility: Optional[str
         la = _extend_for_base_metal(la, lp, ta)
         lb = _extend_for_base_metal(lb, x_gap_bot, tb)
 
+        l_phys_cap = max(lp + 0.12, min(1.50 * d, 0.34 * beam.length_real))
+        la = min(la, l_phys_cap)
+        lb = min(lb, l_phys_cap)
         sh_new = round_up_mm(max(la, lb), 5.0)
         if abs(sh_new - sh) <= 0.005:
             sh = sh_new

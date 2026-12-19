@@ -388,18 +388,26 @@ def _evaluate_panel_zone_direction(
         rn_web_buck *= 0.5
 
     min_local_rn = min(rn_flange_bend, rn_web_yield, rn_web_crip, rn_web_buck)
-    cp_needed = max_t > min_local_rn + 1e-6
+    is_box_col = (col_bot.section.shape_family == "BOX")
+    # بند 10-3-3-3-10-الف مبحث دهم (1401): در ستون قوطی‌شکل (BOX/HSS) ورق پیوستگی همواره الزامی است و برای کل نیروی max_t طراحی می‌شود!
+    cp_needed = is_box_col or (max_t > min_local_rn + 1e-6)
 
     t_cp_req_m = 0.0
     t_cp_sel_m = 0.0
     if cp_needed:
-        b_cp_eff = max(0.04, d_c - 2.0 * tf_c) if col_bot.section.shape_family == "BOX" else max(0.04, bf_c - tw_eff)
-        t_strength = (max_t - min_local_rn) / max(1e-6, fy_p * b_cp_eff)
-        # حداقل ضخامت آیین‌نامه‌ای ورق پیوستگی در قاب خمشی (نصف بال تیر یک‌طرفه / ۰.۷۵ بال تیر دوطرفه)
+        b_cp_eff = max(0.04, d_c - 2.0 * tf_c) if is_box_col else max(0.04, bf_c - tw_eff)
+        f_cp_net = max_t if is_box_col else max(0.0, max_t - min_local_rn)
+        t_strength = f_cp_net / max(1e-6, fy_p * b_cp_eff)
+        # بند 10-3-3-3-10-ث-3: حداقل ضخامت ورق پیوستگی (0.50 یک‌طرفه / 0.75 دوطرفه)
         t_code_min = (0.75 if len(beam_names) >= 2 else 0.50) * crit_lb
-        # ضابطه فشردگی سخت‌کننده (b_st / t_cp <= 0.56 * sqrt(E / Fy))
-        b_st_half = max(0.02, (bf_c - tw_eff) / 2.0)
-        t_slender_min = b_st_half / (0.56 * math.sqrt(e_c / fy_p))
+        # بند 10-3-3-3-10-ث-6: نسبت پهنا به ضخامت با Ry*Fy (0.56 برای یک لبه مقید H و 1.49 برای دو لبه مقید BOX)
+        ry_pl = getattr(params, "plate_ry", 1.15)
+        if is_box_col:
+            b_sl = max(0.04, bf_c - 2.0 * tw_eff)
+            t_slender_min = b_sl / (1.49 * math.sqrt(e_c / (ry_pl * fy_p)))
+        else:
+            b_sl = max(0.02, (bf_c - tw_eff) / 2.0)
+            t_slender_min = b_sl / (0.56 * math.sqrt(e_c / (ry_pl * fy_p)))
 
         t_cp_req_m = max(t_strength, t_code_min, t_slender_min)
         if (
@@ -407,8 +415,9 @@ def _evaluate_panel_zone_direction(
             and getattr(params, "auto_upgrade_plate_to_st52", True)
             and fy_p < 350_000.0
         ):
-            t_strength_52 = (max_t - min_local_rn) / max(1e-6, 360_000.0 * b_cp_eff)
-            t_slender_52 = b_st_half / (0.56 * math.sqrt(e_c / 360_000.0))
+            t_strength_52 = f_cp_net / max(1e-6, 360_000.0 * b_cp_eff)
+            k_sl = 1.49 if is_box_col else 0.56
+            t_slender_52 = b_sl / (k_sl * math.sqrt(e_c / (ry_pl * 360_000.0)))
             t_cp_req_m = max(t_strength_52, t_code_min, t_slender_52)
             res.warnings.append("ورق پیوستگی به ST52 ارتقا یافت تا از سقف ضخامت کارگاه تجاوز نکند.")
         t_cp_sel_m = snap_plate_thickness_m(
