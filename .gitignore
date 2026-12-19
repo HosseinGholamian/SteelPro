@@ -1,50 +1,50 @@
-
-# Backup files
-*.bak
-*.old
-*.backup
-*.tmp
-*.temp
-
-# Log files
-*.log
-
-# AutoCAD files
-*.dwg
-*.dxf
-*.dwt
-*.dws
-*.sv$
-*.ac$
-
-# Microsoft Word
-*.doc
-*.docx
-*.docm
-*.dot
-*.dotx
-
-# Microsoft Excel
-*.xls
-*.xlsx
-*.xlsm
-*.xlsb
-*.xlt
-*.xltx
-*.xltm
-
-# Temporary and cache files
-Thumbs.db
-.DS_Store
-desktop.ini
-
-# IDE files
-.vs/
-.idea/
+
+# Backup files
+*.bak
+*.old
+*.backup
+*.tmp
+*.temp
+
+# Log files
+*.log
+
+# AutoCAD files
+*.dwg
+*.dxf
+*.dwt
+*.dws
+*.sv$
+*.ac$
+
+# Microsoft Word
+*.doc
+*.docx
+*.docm
+*.dot
+*.dotx
+
+# Microsoft Excel
+*.xls
+*.xlsx
+*.xlsm
+*.xlsb
+*.xlt
+*.xltx
+*.xltm
+
+# Temporary and cache files
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# IDE files
+.vs/
+.idea/
 .vscode/
 
-# Python bytecode & cache
+# Python cache & runtime logs
 __pycache__/
 *.py[cod]
-*$py.class
+logs/
 _archive_patches/

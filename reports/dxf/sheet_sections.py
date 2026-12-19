@@ -337,36 +337,66 @@ def _build_column_typical_elevation_sheets(
     snap: StructuralModelSnapshot,
     sheet_code_prefix: str = "S-02B",
 ) -> int:
-    """ترسیم تیپ‌بندی ارتفاعی ستون‌ها (COLUMN TYPICAL 'C-1', 'C-2', ...) روی شیت A1."""
+    """تیپ‌بندی ارتفاعی ستون‌ها با مقیاس ۱۰۰٪ واقعی (Ver 1:50 یا Ver 1:100 برای برج‌ها / Hor 1:25) و بدون تداخل متن."""
     per_sheet = 4
     sheets_created = 0
 
-    for start in range(0, len(col_stacks), per_sheet):
-        chunk = col_stacks[start : start + per_sheet]
-        sheets_created += 1
-        code = sheet_code_prefix if len(col_stacks) <= per_sheet else f"{sheet_code_prefix}-{sheets_created}"
+    render_slots: List[Dict[str, Any]] = []
+    for st in col_stacks:
+        cols_all: List[ColumnData] = st["cols"]
+        z_bot_all = min(min(c.coord_i[2], c.coord_j[2]) for c in cols_all)
+        z_top_all = max(max(c.coord_i[2], c.coord_j[2]) for c in cols_all)
+        tot_h = max(0.5, z_top_all - z_bot_all)
 
-        max_h_m = max(
-            max(0.5, max(max(c.coord_i[2], c.coord_j[2]) for c in st["cols"]) - min(min(c.coord_i[2], c.coord_j[2]) for c in st["cols"]))
-            for st in chunk
-        )
+        if tot_h <= 20.5:
+            render_slots.append({
+                "type_id": st["type_id"], "count": st["count"], "cols": cols_all,
+                "part_num": 1, "total_parts": 1,
+                "v_scale": 200.0, "h_scale": 0.40, "scale_lbl": "Ver 1:50  Hor 1:25",
+                "is_base_part": True,
+            })
+        else:
+            parts: List[List[ColumnData]] = []
+            cur_p: List[ColumnData] = []
+            for col in cols_all:
+                z1_p = min(col.coord_i[2], col.coord_j[2])
+                z2_p = max(col.coord_i[2], col.coord_j[2])
+                z0_cur = min(cur_p[0].coord_i[2], cur_p[0].coord_j[2]) if cur_p else z1_p
+                if cur_p and (z2_p - z0_cur) > 39.5:
+                    parts.append(cur_p)
+                    cur_p = [col]
+                else:
+                    cur_p.append(col)
+            if cur_p:
+                parts.append(cur_p)
+
+            for pi, p_cols in enumerate(parts, 1):
+                render_slots.append({
+                    "type_id": st["type_id"], "count": st["count"], "cols": p_cols,
+                    "part_num": pi, "total_parts": len(parts),
+                    "v_scale": 100.0, "h_scale": 0.40, "scale_lbl": "Ver 1:100  Hor 1:25",
+                    "is_base_part": (pi == 1),
+                })
+
+    for start in range(0, len(render_slots), per_sheet):
+        chunk = render_slots[start : start + per_sheet]
+        sheets_created += 1
+        code = sheet_code_prefix if len(render_slots) <= per_sheet else f"{sheet_code_prefix}-{sheets_created}"
         box = sheet_mgr.add_sheet(
             sheet_title=f"COLUMN TYPICAL ELEVATIONS ({chunk[0]['type_id']} .. {chunk[-1]['type_id']})",
             sheet_code=code,
-            scale_label="Ver 1:50 / Hor 1:25",
+            scale_label=chunk[0]["scale_lbl"],
         )
         msp = sheet_mgr.msp
         usable_w = box["x_max"] - box["x_min"]
-        usable_h = (box["y_max"] - box["y_min"]) - 350.0
         col_slot_w = usable_w / per_sheet
 
-        v_scale = min(180.0, usable_h / max(4.0, max_h_m))
-        h_scale = 0.55
-
-        for idx, st in enumerate(chunk):
-            cols: List[ColumnData] = st["cols"]
-            cx = box["x_min"] + (idx + 0.46) * col_slot_w
-            y_base = box["y_min"] + 240.0
+        for idx, slot in enumerate(chunk):
+            cols: List[ColumnData] = slot["cols"]
+            v_scale = slot["v_scale"]
+            h_scale = slot["h_scale"]
+            cx = box["x_min"] + (idx + 0.56) * col_slot_w
+            y_base = box["y_min"] + 260.0
             z_min = min(min(c.coord_i[2], c.coord_j[2]) for c in cols)
             z_max = max(max(c.coord_i[2], c.coord_j[2]) for c in cols)
 
@@ -377,15 +407,17 @@ def _build_column_typical_elevation_sheets(
 
             sec0 = cols[0].section
             w0 = (sec0.bf * 1000.0 if sec0 else 400.0) * h_scale
-            msp.add_lwpolyline(
-                [(cx - w0 * 0.72, y_base), (cx + w0 * 0.72, y_base), (cx + w0 * 0.65, y_base + 22.0), (cx - w0 * 0.65, y_base + 22.0)],
-                close=True, dxfattribs={"layer": "S-STEEL-MAIN"},
-            )
+            if slot["is_base_part"]:
+                msp.add_lwpolyline(
+                    [(cx - w0 * 0.72, y_base), (cx + w0 * 0.72, y_base), (cx + w0 * 0.65, y_base + 24.0), (cx - w0 * 0.65, y_base + 24.0)],
+                    close=True, dxfattribs={"layer": "S-STEEL-MAIN"},
+                )
 
-            x_lvl = cx - max(290.0, w0 * 0.9 + 170.0)
-            x_dim = cx - max(220.0, w0 * 0.9 + 95.0)
+            # فاصله آزاد کافی بین نام مقطع سمت چپ ستون، خط اندازه قرمز (x_dim) و تراز (x_lvl)
+            x_dim = cx - max(420.0, w0 * 0.5 + 310.0)
+            x_lvl = x_dim - 155.0
             msp.add_line((x_lvl - 40.0, y_base), (cx + w0 * 0.8 + 150.0, y_base), dxfattribs={"layer": "S-GRID"})
-            add_level_marker(msp, x_lvl, y_base, z_min, tag="T.O.F.", scale=0.65)
+            add_level_marker(msp, x_lvl, y_base, z_min, tag="T.O.F." if slot["is_base_part"] else "T.O.S.", scale=0.55)
 
             prev_sec_name = ""
             prev_w = w0
@@ -401,13 +433,13 @@ def _build_column_typical_elevation_sheets(
                 tf_mm = (sec.tf * 1000.0) if sec else 20.0
                 tw_mm = (sec.tw * 1000.0) if sec else 20.0
                 w_vis = bf_mm * h_scale
-                t_vis = max(8.0, tw_mm * h_scale)
+                t_vis = max(7.0, tw_mm * h_scale)
 
                 dy_st = y2 - y1
                 has_splice = (i > 0 and col.section_name != prev_sec_name)
-                if has_splice and dy_st > 25.0:
-                    y_sp = y1 + min(1.30, (z2 - z1) * 0.36) * v_scale
-                    y_tap = y_sp + min(0.45, (z2 - z1) * 0.16) * v_scale
+                if has_splice and dy_st > 40.0:
+                    y_sp = y1 + min(1.30, (z2 - z1) * 0.35) * v_scale
+                    y_tap = y_sp + min(0.45, (z2 - z1) * 0.14) * v_scale
                     for sx in (-1.0, 1.0):
                         msp.add_line((cx + sx * prev_w / 2.0, y1), (cx + sx * prev_w / 2.0, y_sp), dxfattribs={"layer": "S-STEEL-COL"})
                         msp.add_line((cx + sx * prev_w / 2.0, y_sp), (cx + sx * w_vis / 2.0, y_tap), dxfattribs={"layer": "S-STEEL-COL"})
@@ -415,59 +447,51 @@ def _build_column_typical_elevation_sheets(
                     msp.add_line((cx - prev_w / 2.0, y_sp), (cx + prev_w / 2.0, y_sp), dxfattribs={"layer": "S-STEEL-COL"})
                     msp.add_line((cx - w_vis / 2.0, y_tap), (cx + w_vis / 2.0, y_tap), dxfattribs={"layer": "S-STEEL-COL"})
 
-                    # دایره وصله محدود به ارتفاع همان طبقه (دیگر ۳ طبقه را نمی‌بلعد)
-                    r_sp = min(max(prev_w, w_vis) * 0.54, max(24.0, dy_st * 0.34))
+                    r_sp = min(max(prev_w, w_vis) * 0.48, max(28.0, dy_st * 0.22))
                     ym_sp = (y_sp + y_tap) / 2.0
                     msp.add_circle((cx, ym_sp), radius=r_sp, dxfattribs={"layer": "S-WELD-DIM"})
                     det_tag = "Detail C2a" if abs(w_vis - prev_w) > 4.0 else "Detail C1"
-                    add_leader_callout(msp, (cx + r_sp, ym_sp), (cx + max(prev_w, w_vis) / 2.0 + 45.0, ym_sp), 160.0, det_tag, text_h=20.0)
-                    add_text(msp, "130", cx - prev_w / 2.0 - 24.0, (y1 + y_sp) / 2.0, 16.0, layer="S-TEXT-NOTE", rotation=90.0, center=True)
+                    add_leader_callout(msp, (cx + r_sp, ym_sp), (cx + max(prev_w, w_vis) / 2.0 + 48.0, ym_sp), 165.0, det_tag, text_h=20.0)
+                    add_text(msp, "130", cx - prev_w / 2.0 - 24.0, (y1 + y_sp) / 2.0, 17.0, layer="S-TEXT-NOTE", rotation=90.0, center=True)
                 else:
                     for sx in (-1.0, 1.0):
                         msp.add_line((cx + sx * w_vis / 2.0, y1), (cx + sx * w_vis / 2.0, y2), dxfattribs={"layer": "S-STEEL-COL"})
                         msp.add_line((cx + sx * (w_vis / 2.0 - t_vis), y1), (cx + sx * (w_vis / 2.0 - t_vis), y2), dxfattribs={"layer": "S-STEEL-COL"})
 
-                # دال سقف ظریف خاکستری (به‌جای کادر قرمز پهن) + براکت‌های کوتاه کنار ستون
-                slab_h = min(22.0, dy_st * 0.14)
-                slab_w = w_vis * 0.55 + 65.0
+                slab_h = max(14.0, min(28.0, 0.15 * v_scale))
+                slab_w = w_vis * 0.55 + 70.0
                 msp.add_line((x_lvl - 25.0, y2), (cx + slab_w + 35.0, y2), dxfattribs={"layer": "S-GRID"})
                 _draw_rect_poly(msp, cx - slab_w, y2 - slab_h, 2.0 * slab_w, slab_h, layer="S-HIDDEN")
-                add_rect_hatch(msp, cx - slab_w, y2 - slab_h, 2.0 * slab_w, slab_h, pattern="AR-CONC", scale=2.0, layer="S-HATCH-CONC", color=8)
-                br_h = min(28.0, dy_st * 0.18)
+                br_h = min(32.0, dy_st * 0.14)
                 msp.add_line((cx - slab_w * 0.85, y2 - slab_h), (cx - w_vis / 2.0, y2 - slab_h - br_h), dxfattribs={"layer": "S-WELD-DIM"})
                 msp.add_line((cx + slab_w * 0.85, y2 - slab_h), (cx + w_vis / 2.0, y2 - slab_h - br_h), dxfattribs={"layer": "S-WELD-DIM"})
 
-                # نمایش تراز T.O.S. برای همه طبقات با مقیاس متناسب با ارتفاع طبقه (هیچ طبقه‌ای بدون تراز نمی‌ماند)
-                lvl_sc = min(0.55, max(0.28, dy_st / 240.0))
-                if dy_st >= 36.0 or i == len(cols) - 1:
-                    add_level_marker(msp, x_lvl, y2, z2, tag="T.O.S.", scale=lvl_sc)
-                if dy_st >= 52.0:
-                    add_linear_dim(msp, (x_dim, y1), (x_dim, y2), distance=0.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"{h_story_cm}")
+                add_level_marker(msp, x_lvl, y2, z2, tag="T.O.S.", scale=0.52)
+                add_linear_dim(msp, (x_dim, y1), (x_dim, y2), distance=0.0, angle=90.0, dimstyle="DIM_1_10", override_text=f"{h_story_cm}")
 
-                # لیدر مشخصات ورق ستون بدون تداخل با دایره وصله (در طبقه وصله، بالاتر از وصله قرار می‌گیرد)
                 ym_st = (y1 + dy_st * 0.72) if has_splice else (y1 + y2) / 2.0
-                if (i == 0 or has_splice or i == len(cols) - 1) and dy_st >= 70.0:
-                    tx_l = cx - w_vis / 2.0 - 18.0
-                    msp.add_solid([(tx_l - 18, ym_st - 8), (tx_l - 7, ym_st + 5), (tx_l + 4, ym_st - 8)], dxfattribs={"layer": "S-PLATE", "color": 2})
-                    add_text(msp, col.section_name, tx_l - 22.0, ym_st, 18.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_RIGHT)
+                if (i == 0 or has_splice or i == len(cols) - 1) and dy_st >= 90.0:
+                    tx_l = cx - w_vis / 2.0 - 16.0
+                    msp.add_solid([(tx_l - 16, ym_st - 7), (tx_l - 6, ym_st + 5), (tx_l + 4, ym_st - 7)], dxfattribs={"layer": "S-PLATE", "color": 2})
+                    add_text(msp, col.section_name, tx_l - 20.0, ym_st, 17.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_RIGHT)
 
-                    if not has_splice or dy_st >= 150.0:
-                        iw_mm = max(10.0, bf_mm - 2.0 * tw_mm)
-                        add_leader_callout(msp, (cx + w_vis / 2.0, ym_st + 16.0), (cx + w_vis / 2.0 + 40.0, ym_st + 16.0), 195.0, f"2PL {d_mm:.0f}x{tw_mm:.0f}", text_h=17.0)
-                        add_leader_callout(msp, (cx + w_vis * 0.2, ym_st - 16.0), (cx + w_vis / 2.0 + 40.0, ym_st - 16.0), 195.0, f"2PL {iw_mm:.0f}x{tf_mm:.0f}", text_h=17.0, dot_head=True)
+                    iw_mm = max(10.0, bf_mm - 2.0 * tw_mm)
+                    add_leader_callout(msp, (cx + w_vis / 2.0, ym_st + 18.0), (cx + w_vis / 2.0 + 40.0, ym_st + 18.0), 195.0, f"2PL {d_mm:.0f}x{tw_mm:.0f}", text_h=17.0)
+                    add_leader_callout(msp, (cx + w_vis * 0.2, ym_st - 18.0), (cx + w_vis / 2.0 + 40.0, ym_st - 18.0), 195.0, f"2PL {iw_mm:.0f}x{tf_mm:.0f}", text_h=17.0, dot_head=True)
 
                 prev_sec_name = col.section_name
                 prev_w = w_vis
 
+            part_sfx = f" — PART {slot['part_num']}/{slot['total_parts']}" if slot["total_parts"] > 1 else ""
             add_detail_title(
                 msp,
-                title=f'COLUMN TYPICAL "{st["type_id"]}"',
-                scale_text="SC. Ver 1:50  Hor 1:25",
+                title=f'COLUMN TYPICAL "{slot["type_id"]}"{part_sfx}',
+                scale_text=f"SC. {slot['scale_lbl']} (TRUE)",
                 x_center=cx,
                 y_line=box["y_min"] + 95.0,
-                width=col_slot_w * 0.78,
-                title_h=40.0,
-                right_note=f"NO: {st['count']}",
+                width=col_slot_w * 0.84,
+                title_h=34.0,
+                right_note=f"NO: {slot['count']}",
             )
 
     return sheets_created

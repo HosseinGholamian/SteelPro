@@ -497,8 +497,7 @@ def _upgrade_plate_thickness_in_result(res: ConnectionDesignResult, t_from_mm: f
                     ck.demand, ck.capacity = f_bot_new, round(0.9 * fu_m * max(1.0, w_b - dh) * tp_b / 1000.0, 2)
                 elif "لغزش بحرانی پیچ‌های بال" in ck.name:
                     ck.demand = f_top_new
-                ck.dcr = round(ck.demand / ck.capacity, 3) if ck.capacity > 1e-6 else 999.0
-                ck.is_ok = ck.demand <= ck.capacity + 1e-6
+                ck.passed = None  # dcr و is_ok به‌صورت property خودکار محاسبه می‌شوند
 
     if changed:
         res.warnings.append(

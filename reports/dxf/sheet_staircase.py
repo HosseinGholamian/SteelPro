@@ -1325,15 +1325,26 @@ def _draw_etabs_context_in_plan(
                 add_text(space, lbl, gp[0], oy + ph + 310.0 + r_bub, 34.0, layer="S-TEXT-NOTE", style="STYLE_TITLE", center=True)
 
 
+def _draw_break_line(space, x0: float, x1: float, y: float) -> None:
+    """خط برش استاندارد معماری/سازه‌ای (زیگزاگ قرمز) در بالا و پایین Partهای پیوسته."""
+    xm = 0.5 * (x0 + x1)
+    space.add_lwpolyline([
+        (x0, y), (xm - 45.0, y), (xm - 20.0, y + 38.0),
+        (xm + 20.0, y - 38.0), (xm + 45.0, y), (x1, y),
+    ], dxfattribs={"layer": "S-WELD-DIM"})
+
+
 def _draw_multistory_elevation_sheets(
     mgr: A1SheetManager,
     pkg: StaircaseDesignPackage,
     sheet_code_prefix: str = "S-08C",
 ) -> int:
     """
-    برش ارتفاعی کامل تمام طبقات ETABS (SECTION S2 — Part 1, Part 2, ...) در مقیاس ۱۰۰٪ واقعی و ایزوتروپیک 1:50:
-      - روی شیت A1 با scale=10.0، مقیاس دقیق 1:50 برابر 200 units به ازای هر متر در هر دو جهت X و Y است!
-      - هر ستون (Part) بر اساس ارتفاع واقعی تجمعی (حداکثر 20.5m واقعی = 4100 units) صفحه‌بندی می‌شود.
+    برش ارتفاعی پیوسته تمام طبقات ETABS (SECTION S2 — Part 1..N) در مقیاس ۱۰۰٪ واقعی 1:50 (200 units/m):
+      - طبقات عادی (<= 4.65m): ۲ بازوی متقارن (H/2 و H/2)
+      - طبقات بلند (> 4.65m مثل لابی 553cm یا پارکینگ 595cm): ۴ بازوی متقارن (۳ پاگرد میانی، مشابه نقشه مرجع زاگرس)
+      - پای Part 1 دقیقاً روی T.O.F. فونداسیون بدون فرو رفتن در بتن
+      - خط برش زیگزاگ + برچسب تراز شروع در کف Part 2..N برای پیوستگی کامل
     """
     a = pkg.architecture
     levels = list(a.story_levels or [])
@@ -1341,7 +1352,7 @@ def _draw_multistory_elevation_sheets(
         return 0
 
     SC_TRUE_1_50 = 200.0
-    MAX_H_PER_PART_M = 20.5
+    MAX_H_PER_PART_M = 19.5
     parts: List[List[Any]] = []
     cur_part: List[Any] = []
     for lv in levels:
@@ -1354,12 +1365,13 @@ def _draw_multistory_elevation_sheets(
     if cur_part:
         parts.append(cur_part)
 
+    total_parts = len(parts)
     L_clear_m = max(2.2, a.used_length_m or a.box_length_clear_m)
     lf_m = a.landing_floor_len_m
     rm_m = a.ramp_horiz_len_m
     n_sheets = 0
 
-    for sh_idx in range(0, len(parts), 3):
+    for sh_idx in range(0, total_parts, 3):
         sh_parts = parts[sh_idx:sh_idx + 3]
         code = f"{sheet_code_prefix}" if sh_idx == 0 else f"{sheet_code_prefix}{sh_idx // 3 + 1}"
         sb = mgr.add_sheet(
@@ -1370,7 +1382,7 @@ def _draw_multistory_elevation_sheets(
         msp = mgr.msp
         dx0 = sb["sheet_x0"]
         col_w, col_gap = 2480.0, 120.0
-        y_bot_zone = 1040.0
+        y_bot_zone = 1080.0
 
         for p_loc, part_levels in enumerate(sh_parts):
             part_num = sh_idx + p_loc + 1
@@ -1381,7 +1393,7 @@ def _draw_multistory_elevation_sheets(
             z_start = part_levels[0].z_bottom_m
             z_end = part_levels[-1].z_top_m
             tot_h_m = max(2.5, z_end - z_start)
-            y_draw0 = y_bot_zone + (220.0 if part_num == 1 else 60.0)
+            y_draw0 = y_bot_zone + (220.0 if part_num == 1 else 160.0)
             sc = SC_TRUE_1_50
 
             sh_w = min(1160.0, L_clear_m * sc)
@@ -1391,75 +1403,133 @@ def _draw_multistory_elevation_sheets(
             cw_s = 68.0
             x_k1 = x_sh0 + lf_m * sc_x
             x_k2 = x_sh0 + (lf_m + rm_m) * sc_x
+            slab_t_s = 24.0
+            str_th = 34.0
 
-            y_top_col = y_draw0 + tot_h_m * sc + 100.0
-            y_bot_col = y_draw0 - (24.0 if part_num == 1 else 60.0)
+            y_top_col = y_draw0 + tot_h_m * sc + (180.0 if part_num < total_parts else 110.0)
+            y_bot_col = y_draw0 - (0.0 if part_num == 1 else 150.0)
+
             for c_x0 in (x_sh0 - cw_s, x_sh1):
                 _rect(msp, c_x0, y_bot_col, cw_s, y_top_col - y_bot_col, layer="S-STEEL-COL")
                 msp.add_line((c_x0 + cw_s * 0.5, y_bot_col), (c_x0 + cw_s * 0.5, y_top_col), dxfattribs={"layer": "S-GRID"})
 
+            # خط برش زیگزاگ بالای Part (برای اتصال به Part بعدی)
+            if part_num < total_parts:
+                _draw_break_line(msp, x_sh0 - cw_s - 40.0, x_sh1 + cw_s + 40.0, y_top_col)
+                add_text(msp, f"CONT. IN PART {part_num + 1}", 0.5 * (x_sh0 + x_sh1), y_top_col + 52.0, 20.0, layer="S-WELD-DIM", color=1, center=True)
+
+            # کف Part 1: فونداسیون بتنی T.O.F. (شمشیری دقیقاً روی T.O.F. می‌نشیند، داخل بتن نمی‌رود!)
             if part_num == 1:
                 _rect(msp, x_sh0 - 170.0, y_draw0 - 195.0, sh_w + 340.0, 195.0, layer="S-STEEL-MAIN")
                 add_rect_hatch(msp, x_sh0 - 170.0, y_draw0 - 195.0, sh_w + 340.0, 195.0, pattern="ANSI31", scale=22.0, layer="S-HATCH-CONC", color=8)
                 add_level_marker(msp, px0 + 895.0, y_draw0, z_start, tag="T.O.F.", scale=0.45)
                 _draw_callout_bubble(msp, x_sh0 + sh_w * 0.62, y_draw0 + 75.0, 44.0, "D-FT", (x_k1, y_draw0))
+            else:
+                # کف Part 2..N: خط برش زیگزاگ + برچسب تراز شروع طبقه (ادامه دقیق بالای Part قبلی!)
+                _draw_break_line(msp, x_sh0 - cw_s - 40.0, x_sh1 + cw_s + 40.0, y_bot_col)
+                add_text(msp, f"CONT. FROM PART {part_num - 1}", 0.5 * (x_sh0 + x_sh1), y_bot_col - 48.0, 19.0, layer="S-WELD-DIM", color=1, center=True)
+                prev_st_name = parts[part_num - 2][-1].story_name
+                fin0 = part_levels[0].finish_thick_m
+                msp.add_line((px0 + 25.0, y_draw0), (x_sh1 + cw_s + 50.0, y_draw0), dxfattribs={"layer": "S-GRID"})
+                add_text(msp, prev_st_name[:11], px0 + 18.0, y_draw0 + 22.0, 21.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{z_start + fin0:+.2f} AFL", px0 + 355.0, y_draw0 + 22.0, 19.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{z_start:+.2f} TOS", px0 + 655.0, y_draw0 + 22.0, 19.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
 
-            for lv in part_levels:
+            def _draw_one_pair(ya: float, y_mid: float, yb: float, z_mid_m: float, fin_m: float, prof_lbl: str, tid: str, det_lbl: str, on_foundation: bool = False):
+                # خط تراز پاگرد میانی
+                msp.add_line((px0 + 25.0, y_mid), (x_sh1 + cw_s + 50.0, y_mid), dxfattribs={"layer": "S-GRID"})
+                add_text(msp, "MID LAND", px0 + 18.0, y_mid + 22.0, 20.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{z_mid_m + fin_m:+.2f} AFL", px0 + 355.0, y_mid + 22.0, 19.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{z_mid_m:+.2f} TOS", px0 + 655.0, y_mid + 22.0, 19.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
+
+                _rect(msp, x_sh1 - 26.0, y_mid - slab_t_s - str_th, 26.0, str_th, layer="S-PLATE")
+                # بازوی رفت (از چپ ya به راست y_mid) — اگر روی فونداسیون است، روی ya بنشیند و پایین‌تر نرود!
+                y_str_bot_a = ya if on_foundation else (ya - slab_t_s - str_th)
+                y_str_top_a = (ya + str_th * 0.4) if on_foundation else (ya - slab_t_s)
+                if on_foundation:
+                    # صفحه ستون پای رمپ روی T.O.F.
+                    _rect(msp, x_k1 - 45.0, ya, 90.0, 14.0, layer="S-PLATE")
+                    msp.add_lwpolyline([(x_k1, ya + 14.0), (x_k2, y_mid - slab_t_s), (x_sh1, y_mid - slab_t_s)], dxfattribs={"layer": "S-STEEL-MAIN"})
+                    msp.add_lwpolyline([(x_k1 + 28.0, ya + 14.0), (x_k2 + 12.0, y_mid - slab_t_s - str_th), (x_sh1, y_mid - slab_t_s - str_th)], dxfattribs={"layer": "S-STEEL-MAIN"})
+                else:
+                    msp.add_lwpolyline([(x_sh0, y_str_top_a), (x_k1, y_str_top_a), (x_k2, y_mid - slab_t_s), (x_sh1, y_mid - slab_t_s)], dxfattribs={"layer": "S-STEEL-MAIN"})
+                    msp.add_lwpolyline([(x_sh0, y_str_bot_a), (x_k1 + 12.0, y_str_bot_a), (x_k2 + 12.0, y_mid - slab_t_s - str_th), (x_sh1, y_mid - slab_t_s - str_th)], dxfattribs={"layer": "S-STEEL-MAIN"})
+
+                n_s = max(5, min(11, int(round(((y_mid - ya) / sc) / 0.175)) - 1))
+                saw1 = [(x_sh0, ya), (x_k1, ya)]
+                for k_i in range(n_s):
+                    xs0 = x_k1 + (x_k2 - x_k1) * (k_i / n_s)
+                    xs1 = x_k1 + (x_k2 - x_k1) * ((k_i + 1) / n_s)
+                    ys1 = ya + (y_mid - ya) * ((k_i + 1) / n_s)
+                    saw1.extend([(xs0, ys1), (xs1, ys1)])
+                saw1.append((x_sh1, y_mid))
+                msp.add_lwpolyline(saw1, dxfattribs={"layer": "S-STEEL-SEC"})
+
+                # بازوی برگشت (از راست y_mid به چپ yb)
+                msp.add_lwpolyline([(x_sh1, y_mid - slab_t_s), (x_k2, y_mid - slab_t_s), (x_k1, yb - slab_t_s), (x_sh0, yb - slab_t_s)], dxfattribs={"layer": "S-PLATE"})
+                msp.add_lwpolyline([(x_sh1, y_mid - slab_t_s - str_th), (x_k2 - 12.0, y_mid - slab_t_s - str_th), (x_k1 - 12.0, yb - slab_t_s - str_th), (x_sh0, yb - slab_t_s - str_th)], dxfattribs={"layer": "S-PLATE"})
+                saw2 = [(x_sh1, y_mid), (x_k2, y_mid)]
+                for k_i in range(n_s):
+                    xs0 = x_k2 + (x_k1 - x_k2) * (k_i / n_s)
+                    xs1 = x_k2 + (x_k1 - x_k2) * ((k_i + 1) / n_s)
+                    ys1 = y_mid + (yb - y_mid) * ((k_i + 1) / n_s)
+                    saw2.extend([(xs0, ys1), (xs1, ys1)])
+                saw2.append((x_sh0, yb))
+                msp.add_lwpolyline(saw2, dxfattribs={"layer": "S-HIDDEN"})
+
+                ang1 = math.degrees(math.atan2(y_mid - ya, x_k2 - x_k1))
+                add_text(msp, f"{prof_lbl} [{tid}]", 0.5 * (x_k1 + x_k2), 0.5 * (ya + y_mid) - slab_t_s - str_th - 20.0, 17.5, layer="S-TEXT-TITLE", rotation=ang1, center=True)
+                msp.add_circle((x_sh1, y_mid - slab_t_s - str_th * 0.5), radius=40.0, dxfattribs={"layer": "S-HIDDEN"})
+                add_text(msp, det_lbl, x_sh1 + cw_s + 20.0, y_mid + 16.0, 17.5, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+
+            for idx_lv, lv in enumerate(part_levels):
                 y0 = y_draw0 + (lv.z_bottom_m - z_start) * sc
-                ym = y_draw0 + (lv.z_mid_landing_m - z_start) * sc
                 y1 = y_draw0 + (lv.z_top_m - z_start) * sc
                 prof_lbl = lv.stringer_profile or pkg.stringer.profile_name
                 det_lbl = lv.detail_code or ("D-P6" if pkg.config.seismic_isolation_p6 else "D-1")
-                slab_t_s = 26.0
-                str_th = 36.0
+                is_first_on_tof = (part_num == 1 and idx_lv == 0)
 
-                for y_ref, z_val, st_txt in ((ym, lv.z_mid_landing_m, "MID LAND"), (y1, lv.z_top_m, lv.story_name)):
-                    msp.add_line((px0 + 25.0, y_ref), (x_sh1 + cw_s + 50.0, y_ref), dxfattribs={"layer": "S-GRID"})
-                    add_text(msp, st_txt[:11], px0 + 18.0, y_ref + 24.0, 22.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
-                    add_text(msp, f"{z_val + lv.finish_thick_m:+.2f} AFL", px0 + 355.0, y_ref + 24.0, 20.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
-                    add_text(msp, f"{z_val:+.2f} TOS", px0 + 655.0, y_ref + 24.0, 20.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
+                # خط تراز طبقه بالا + تیر طبقه
+                msp.add_line((px0 + 25.0, y1), (x_sh1 + cw_s + 50.0, y1), dxfattribs={"layer": "S-GRID"})
+                add_text(msp, lv.story_name[:11], px0 + 18.0, y1 + 22.0, 21.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{lv.z_top_m + lv.finish_thick_m:+.2f} AFL", px0 + 355.0, y1 + 22.0, 19.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                add_text(msp, f"{lv.z_top_m:+.2f} TOS", px0 + 655.0, y1 + 22.0, 19.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
+                _rect(msp, x_sh0, y1 - slab_t_s - str_th, 26.0, str_th, layer="S-STEEL-COL")
 
+                # زنجیره ابعاد ارتفاعی
                 x_dim = x_sh0 - cw_s - 48.0
                 msp.add_line((x_dim, y0), (x_dim, y1), dxfattribs={"layer": "S-WELD-DIM"})
-                for yd in (y0, ym, y1):
-                    msp.add_line((x_dim - 18.0, yd), (x_dim + 18.0, yd), dxfattribs={"layer": "S-WELD-DIM"})
-                add_text(msp, f"{int(round(lv.height_m*100))}", x_dim - 24.0, 0.5 * (y0 + y1), 20.0, layer="S-TEXT-NOTE", rotation=90.0, center=True)
+                msp.add_line((x_dim - 18.0, y0), (x_dim + 18.0, y0), dxfattribs={"layer": "S-WELD-DIM"})
+                msp.add_line((x_dim - 18.0, y1), (x_dim + 18.0, y1), dxfattribs={"layer": "S-WELD-DIM"})
+                add_text(msp, f"{int(round(lv.height_m*100))}", x_dim - 24.0, 0.5 * (y0 + y1), 19.5, layer="S-TEXT-NOTE", rotation=90.0, center=True)
 
-                _rect(msp, x_sh0, y1 - slab_t_s - str_th, 26.0, str_th, layer="S-STEEL-COL")
-                _rect(msp, x_sh1 - 26.0, ym - slab_t_s - str_th, 26.0, str_th, layer="S-PLATE")
-
-                msp.add_lwpolyline([(x_sh0, y0 - slab_t_s), (x_k1, y0 - slab_t_s), (x_k2, ym - slab_t_s), (x_sh1, ym - slab_t_s)], dxfattribs={"layer": "S-STEEL-MAIN"})
-                msp.add_lwpolyline([(x_sh0, y0 - slab_t_s - str_th), (x_k1 + 12.0, y0 - slab_t_s - str_th), (x_k2 + 12.0, ym - slab_t_s - str_th), (x_sh1, ym - slab_t_s - str_th)], dxfattribs={"layer": "S-STEEL-MAIN"})
-                n_s1 = max(5, min(12, (lv.risers_flight1 or 9) - 1))
-                saw1 = [(x_sh0, y0), (x_k1, y0)]
-                for k_i in range(n_s1):
-                    xs0 = x_k1 + (x_k2 - x_k1) * (k_i / n_s1)
-                    xs1 = x_k1 + (x_k2 - x_k1) * ((k_i + 1) / n_s1)
-                    ys1 = y0 + (ym - y0) * ((k_i + 1) / n_s1)
-                    saw1.extend([(xs0, ys1), (xs1, ys1)])
-                saw1.append((x_sh1, ym))
-                msp.add_lwpolyline(saw1, dxfattribs={"layer": "S-STEEL-SEC"})
-
-                msp.add_lwpolyline([(x_sh1, ym - slab_t_s), (x_k2, ym - slab_t_s), (x_k1, y1 - slab_t_s), (x_sh0, y1 - slab_t_s)], dxfattribs={"layer": "S-PLATE"})
-                msp.add_lwpolyline([(x_sh1, ym - slab_t_s - str_th), (x_k2 - 12.0, ym - slab_t_s - str_th), (x_k1 - 12.0, y1 - slab_t_s - str_th), (x_sh0, y1 - slab_t_s - str_th)], dxfattribs={"layer": "S-PLATE"})
-                n_s2 = max(5, min(12, (lv.risers_flight2 or 9) - 1))
-                saw2 = [(x_sh1, ym), (x_k2, ym)]
-                for k_i in range(n_s2):
-                    xs0 = x_k2 + (x_k1 - x_k2) * (k_i / n_s2)
-                    xs1 = x_k2 + (x_k1 - x_k2) * ((k_i + 1) / n_s2)
-                    ys1 = ym + (y1 - ym) * ((k_i + 1) / n_s2)
-                    saw2.extend([(xs0, ys1), (xs1, ys1)])
-                saw2.append((x_sh0, y1))
-                msp.add_lwpolyline(saw2, dxfattribs={"layer": "S-HIDDEN"})
-
-                ang1 = math.degrees(math.atan2(ym - y0, x_k2 - x_k1))
-                add_text(msp, f"{prof_lbl} [{lv.type_id}]", 0.5 * (x_k1 + x_k2), 0.5 * (y0 + ym) - slab_t_s - str_th - 22.0, 18.0, layer="S-TEXT-TITLE", rotation=ang1, center=True)
-                msp.add_circle((x_sh1, ym - slab_t_s - str_th * 0.5), radius=42.0, dxfattribs={"layer": "S-HIDDEN"})
-                add_text(msp, det_lbl, x_sh1 + cw_s + 22.0, ym + 18.0, 18.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                # طبقات بلند (> 4.65m مثل لابی 553cm یا پارکینگ 595cm): ۴ بازوی متقارن (۳ پاگرد میانی مثل نقشه مرجع زاگرس!)
+                if lv.height_m > 4.65:
+                    y_q1 = y0 + 0.25 * (y1 - y0)
+                    y_q2 = y0 + 0.50 * (y1 - y0)
+                    y_q3 = y0 + 0.75 * (y1 - y0)
+                    z_q1 = lv.z_bottom_m + 0.25 * lv.height_m
+                    z_q2 = lv.z_bottom_m + 0.50 * lv.height_m
+                    z_q3 = lv.z_bottom_m + 0.75 * lv.height_m
+                    for yq in (y_q1, y_q2, y_q3):
+                        msp.add_line((x_dim - 14.0, yq), (x_dim + 14.0, yq), dxfattribs={"layer": "S-WELD-DIM"})
+                    # پاگرد میانی وسط (سمت چپ)
+                    msp.add_line((px0 + 25.0, y_q2), (x_sh1 + cw_s + 50.0, y_q2), dxfattribs={"layer": "S-GRID"})
+                    add_text(msp, "MID LAND", px0 + 18.0, y_q2 + 22.0, 20.0, layer="S-TEXT-NOTE", align=TextEntityAlignment.MIDDLE_LEFT)
+                    add_text(msp, f"{z_q2 + lv.finish_thick_m:+.2f} AFL", px0 + 355.0, y_q2 + 22.0, 19.0, layer="S-WELD-DIM", color=1, align=TextEntityAlignment.MIDDLE_LEFT)
+                    add_text(msp, f"{z_q2:+.2f} TOS", px0 + 655.0, y_q2 + 22.0, 19.0, layer="S-TEXT-SUB", align=TextEntityAlignment.MIDDLE_LEFT)
+                    _rect(msp, x_sh0, y_q2 - slab_t_s - str_th, 26.0, str_th, layer="S-STEEL-COL")
+                    _draw_one_pair(y0, y_q1, y_q2, z_q1, lv.finish_thick_m, prof_lbl, lv.type_id, det_lbl, on_foundation=is_first_on_tof)
+                    _draw_one_pair(y_q2, y_q3, y1, z_q3, lv.finish_thick_m, prof_lbl, lv.type_id, det_lbl, on_foundation=False)
+                else:
+                    y_m = 0.5 * (y0 + y1)
+                    z_m = lv.z_bottom_m + 0.5 * lv.height_m
+                    msp.add_line((x_dim - 14.0, y_m), (x_dim + 14.0, y_m), dxfattribs={"layer": "S-WELD-DIM"})
+                    _draw_one_pair(y0, y_m, y1, z_m, lv.finish_thick_m, prof_lbl, lv.type_id, det_lbl, on_foundation=is_first_on_tof)
 
             add_detail_title(
                 msp,
-                f"SECTION S2 — PART {part_num} ({part_levels[0].story_name} TO {part_levels[-1].story_name})",
+                f"SECTION S2 — PART {part_num}/{total_parts} ({part_levels[0].story_name} TO {part_levels[-1].story_name})",
                 f"SC. 1:50 (TRUE) | ELEV: {z_start:+.2f}m TO {z_end:+.2f}m ({len(part_levels)} STORIES)",
                 px0 + col_w * 0.52, 865.0, width=col_w * 0.88, title_h=30.0,
             )
