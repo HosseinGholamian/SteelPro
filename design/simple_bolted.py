@@ -2,16 +2,16 @@
 """
 design/simple_bolted.py
 موتور کامل طراحی LRFD اتصالات ساده (مفصلی) پیچی و ترکیبی (جوشی-پیچی)
-منطبق با فصل ۱۶ کتاب اصغری (بخش ۱۶-۱۵-۱ تا ۱۶-۱۵-۸)، آیین‌نامه AISC 360 و مبحث دهم مقررات ملی ساختمان (۱۴۰۱):
-  ۱. BOLT_2L_ALL     : نبشی دوبل در جان تیر — تمام‌پیچی (۱۶-۱۵-۱ | مثال ۱۶-۲۷)
-  ۲. BOLT_2L_WB      : نبشی دوبل در جان تیر — یک طرف جوشی و یک طرف پیچی (۱۶-۱۵-۲ | مثال ۱۶-۲۸ + روش بلاجت)
-  ۳. BOLT_1L         : نبشی تک در جان تیر — تمام‌پیچی یا جوشی-پیچی (۱۶-۱۵-۳ | مثال‌های ۱۶-۲۹ و ۱۶-۳۰)
-  ۴. BOLT_TEE        : سپری در جان تیر (½IPE یا ساخته‌شده) — جوشی-پیچی یا تمام‌پیچی (۱۶-۱۵-۴ | مثال ۱۶-۳۱)
-  ۵. BOLT_ENDPLATE   : ورق انتهایی برشی — جوش به جان تیر + پیچ به تکیه‌گاه (۱۶-۱۵-۵ | مثال ۱۶-۳۲)
-  ۶. BOLT_SHEAR_TAB  : ورق تکی در جان (Single Plate / Shear Tab متداول و گسترش‌یافته) (۱۶-۱۵-۶ | مثال ۱۶-۳۳)
-  ۷. BOLT_SEAT       : نبشی نشیمن پیچی — تمام‌پیچی یا جوش به ستون + پیچ به تیر (۱۶-۱۵-۷ | مثال ۱۶-۳۴)
-  ۸. BOLT_STIFF_SEAT : نشیمن تقویت‌شده پیچی (+ ورق جان پیچی سبک زاگرس در ستون) (۱۶-۱۵-۸ | مثال ۱۶-۳۵)
-  ۹. BOLT_DBL_PLATE  : اتصال دوورقه پیچی به سخت‌کننده جان تیر اصلی (دیتیل واقعی زاگرس — JOIST HINGE TO BEAM)
+منطبق با مبحث دهم مقررات ملی ساختمان ایران (ویرایش ۱۴۰۱) و آیین‌نامه AISC 360 (فصل J و بخش ۱۰):
+  ۱. BOLT_2L_ALL     : نبشی دوبل در جان تیر — تمام‌پیچی
+  ۲. BOLT_2L_WB      : نبشی دوبل در جان تیر — یک طرف جوشی و یک طرف پیچی (روش بلاجت)
+  ۳. BOLT_1L         : نبشی تک در جان تیر — تمام‌پیچی یا جوشی-پیچی
+  ۴. BOLT_TEE        : سپری در جان تیر (½IPE یا ساخته‌شده) — جوشی-پیچی یا تمام‌پیچی
+  ۵. BOLT_ENDPLATE   : ورق انتهایی برشی — جوش به جان تیر + پیچ به تکیه‌گاه
+  ۶. BOLT_SHEAR_TAB  : ورق تکی در جان (Single Plate / Shear Tab متداول و گسترش‌یافته)
+  ۷. BOLT_SEAT       : نبشی نشیمن پیچی — تمام‌پیچی یا جوش به ستون + پیچ به تیر
+  ۸. BOLT_STIFF_SEAT : نشیمن تقویت‌شده پیچی + ورق جان پیچی
+  ۹. BOLT_DBL_PLATE  : اتصال دوورقه پیچی به سخت‌کننده جان تیر اصلی
   ۱۰. BOLT_SKEW_TAB  : ورق تکی / سپری مورب پیچی برای تیرهای با زاویه مورب (θ > 3°)
 
 پشتیبانی کامل از:
@@ -45,15 +45,15 @@ from design.simple_welded import (
 # ۱. ثابت‌ها، عناوین فارسی و توابع پایه محاسبات پیچ و ورق (AISC 360 / مبحث ۱۰)
 # ==============================================================================
 BOLTED_CONN_TITLES_FA: Dict[str, str] = {
-    "BOLT_2L_ALL":     "نبشی دوبل در جان (تمام‌پیچی — ۱۶-۱۵-۱)",
-    "BOLT_2L_WB":      "نبشی دوبل در جان (جوشی-پیچی — ۱۶-۱۵-۲)",
-    "BOLT_1L":         "نبشی تک در جان (پیچی / جوشی-پیچی — ۱۶-۱۵-۳)",
-    "BOLT_TEE":        "سپری در جان (½IPE پیچی — ۱۶-۱۵-۴)",
-    "BOLT_ENDPLATE":   "ورق انتهایی برشی (پیچی — ۱۶-۱۵-۵)",
-    "BOLT_SHEAR_TAB":  "ورق تکی در جان / Shear Tab (۱۶-۱۵-۶)",
-    "BOLT_SEAT":       "نبشی نشیمن پیچی (۱۶-۱۵-۷)",
-    "BOLT_STIFF_SEAT": "نشیمن تقویت‌شده پیچی + ورق جان (۱۶-۱۵-۸ / زاگرس)",
-    "BOLT_DBL_PLATE":  "دوورقه پیچی به سخت‌کننده تیر اصلی (سبک زاگرس)",
+    "BOLT_2L_ALL":     "نبشی دوبل در جان (تمام‌پیچی)",
+    "BOLT_2L_WB":      "نبشی دوبل در جان (جوشی-پیچی)",
+    "BOLT_1L":         "نبشی تک در جان (پیچی / جوشی-پیچی)",
+    "BOLT_TEE":        "سپری در جان (½IPE پیچی)",
+    "BOLT_ENDPLATE":   "ورق انتهایی برشی (پیچی)",
+    "BOLT_SHEAR_TAB":  "ورق تکی برشی در جان (Shear Tab)",
+    "BOLT_SEAT":       "نبشی نشیمن پیچی",
+    "BOLT_STIFF_SEAT": "نشیمن تقویت‌شده پیچی + ورق جان",
+    "BOLT_DBL_PLATE":  "دوورقه پیچی به سخت‌کننده جان تیر اصلی",
     "BOLT_SKEW_TAB":   "ورق تکی / سپری مورب پیچی (زاویه‌دار)",
 }
 
@@ -76,7 +76,7 @@ def _round_up_5(x: float) -> float:
 
 
 def _bolt_props(bolt_name: str, bolt_grade: str = "10.9", threads_excluded: bool = False) -> Dict[str, float]:
-    """مشخصات کامل پیچ بر حسب mm، mm²، MPa و kN (منطبق با جدول ۱۶-۴ و ۱۶-۶ اصغری و مبحث ۱۰)."""
+    """مشخصات کامل پیچ بر حسب mm، mm²، MPa و kN (منطبق با جداول ۱۰-۱-۵ و ۱۰-۲-۹-۵ مبحث ۱۰ و AISC J3)."""
     b = BOLT_CATALOG.get(bolt_name, BOLT_CATALOG["M20"])
     g = BOLT_GRADES.get(bolt_grade, BOLT_GRADES["10.9"])
     d_b = float(b["d_mm"])
@@ -120,7 +120,7 @@ def _bolt_tearout_rn_kN(lc_mm: float, t_mm: float, fu_mpa: float) -> float:
 def _calc_z_and_znet_mm3(L_mm: float, t_mm: float, n_rows: int, s_mm: float, d_n: float) -> Tuple[float, float]:
     """
     محاسبه دقیق اساس مقطع پلاستیک کلی (Z) و خالص (Z_net) ورق یا ساق نبشی با یک ستون پیچ متقارن
-    (تأییدشده با مثال‌های ۱۶-۲۹، ۱۶-۳۱ و ۱۶-۳۳ اصغری).
+    (منطبق با ضوابط خمش پلاستیک مقطع خالص AISC Part 10).
     """
     Z = t_mm * (L_mm ** 2) / 4.0
     ys = [(i - 0.5 * (n_rows - 1)) * s_mm for i in range(n_rows)]
@@ -204,7 +204,7 @@ def _calc_bolted_block_shear_kN(
 
 def _calc_1l_weld_b_elastic(L_mm: float, b_bot_mm: float, c_top_mm: float, tw_beam_mm: float, ru_kN: float) -> Dict[str, float]:
     """
-    تحلیل الاستیک دقیق جوش B نبشی تک (شکل ۱۶-۶۶ و مثال ۱۶-۳۰ اصغری):
+    تحلیل الاستیک دقیق جوش ۳وجهی B نبشی تک (AISC Part 10):
       - خط قائم: طول L در x = 0، y ∈ [0, L]
       - خط افقی پایین: طول b در y = 0، x ∈ [0, b]
       - خط برگشت بالا: طول c در y = L، x ∈ [0, c]  (2*aw <= c <= 4*aw)
@@ -360,7 +360,7 @@ class SimpleBoltedConfig:
     bolt_behavior: str = "BEARING_PT"        # BEARING_PT (اتکایی پیش‌تنیده) | SLIP_CRITICAL (لغزش بحرانی)
     hole_type: str = "STD"                   # STD (سوراخ استاندارد) | SSLT (لوبیایی کوتاه عمود بر نیرو)
     slip_mu: float = 0.30                    # 0.30 (کلاس A) | 0.50 (کلاس B)
-    threads_excluded: bool = False           # False = رزوه در صفحه برش (N — محافظه‌کارانه، پیش‌فرض کتاب اصغری)
+    threads_excluded: bool = False           # False = رزوه در صفحه برش (N — محافظه‌کارانه، پیش‌فرض محافظه‌کارانه مبحث ۱۰)
     electrode: str = "E70"                   # E60 | E70 | E80
     steel_grade: str = "ST37"                # ST37 | ST52
     fy_conn_mpa: float = 240.0
@@ -460,11 +460,11 @@ class SimpleBoltedResult:
 
 
 # ==============================================================================
-# ۳. ۱۶-۱۵-۱: اتصال نبشی دوبل در جان — تمام‌پیچی (BOLT_2L_ALL)
+# ۳. اتصال نبشی دوبل در جان — تمام‌پیچی (BOLT_2L_ALL)
 # ==============================================================================
 def design_bolted_double_angle_all(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> SimpleBoltedResult:
     """
-    طراحی کامل اتصال نبشی دوبل تمام‌پیچی مطابق بخش ۱۶-۱۵-۱ و مثال ۱۶-۲۷ کتاب اصغری:
+    طراحی کامل اتصال نبشی دوبل تمام‌پیچی مطابق AISC 360 Part 10 و مبحث دهم:
       - پیچ‌های B (متصل به تکیه‌گاه): دو ستون تک‌برشه، برش خالص (e=0)
       - پیچ‌های A (متصل به جان تیر): دوبرشه؛ اگر 1 ستون و a <= 75mm => برش خالص، وگرنه T = Ru * a
       - کنترل تسلیم و گسیختگی برشی نبشی، برش پیچ‌های A و B، لغزش (در SC)، لهیدگی، پارگی و گسیختگی قالبی
@@ -542,10 +542,10 @@ def design_bolted_double_angle_all(dem: SimpleConnectionDemand, cfg: SimpleBolte
 
                     # گسیختگی قالبی در جان تیر (اگر بال فوقانی کوپ شده باشد!)
                     checks = [
-                        CheckItem("تسلیم برشی نبشی‌های دوبل (2L)", "16-15-1 / 10-2-9-4", vu_1a, phi_vy_a, "kN"),
-                        CheckItem("گسیختگی برشی نبشی‌های دوبل (2L)", "16-15-1 / 10-2-9-4", vu_1a, phi_vr_a, "kN"),
-                        CheckItem("برش پیچ‌های A (جان تیر — دوبرشه)", "16-15-1 / 10-2-9-3", r_u_a_1p, phi_rn_sh_a, "kN/plane"),
-                        CheckItem("برش پیچ‌های B (تکیه‌گاه — تک‌برشه)", "16-15-1 / 10-2-9-3", r_u_b_bolt, phi_rn_sh_b, "kN/bolt"),
+                        CheckItem("تسلیم برشی نبشی‌های دوبل (2L)", "10-2-9-4 / AISC J4", vu_1a, phi_vy_a, "kN"),
+                        CheckItem("گسیختگی برشی نبشی‌های دوبل (2L)", "10-2-9-4 / AISC J4", vu_1a, phi_vr_a, "kN"),
+                        CheckItem("برش پیچ‌های A (جان تیر — دوبرشه)", "10-2-9-3 / AISC J3", r_u_a_1p, phi_rn_sh_a, "kN/plane"),
+                        CheckItem("برش پیچ‌های B (تکیه‌گاه — تک‌برشه)", "10-2-9-3 / AISC J3", r_u_b_bolt, phi_rn_sh_b, "kN/bolt"),
                         CheckItem("لهیدگی جدار سوراخ در جان تیر (A)", "10-2-9-3", r_u_a_bolt, min(phi_brg_web, phi_brg_2a), "kN/bolt"),
                         CheckItem("لهیدگی جدار سوراخ در تکیه‌گاه/نبشی (B)", "10-2-9-3", r_u_b_bolt, phi_brg_sup, "kN/bolt"),
                         CheckItem("پارگی لبه سوراخ در نبشی", "10-2-9-3", r_u_a_1p, phi_tear_a, "kN/bolt"),
@@ -562,14 +562,14 @@ def design_bolted_double_angle_all(dem: SimpleConnectionDemand, cfg: SimpleBolte
                         ubs_w = 1.0 if n_cols_a == 1 else 0.5
                         bs_web = _calc_bolted_block_shear_kN(L_gv_w, n_rows, le_h, n_cols_a, s_min, dem.tw_mm, d_n, dem.fy_b_mpa, dem.fu_b_mpa, ubs=ubs_w)
                         checks.append(CheckItem("پارگی لبه در جان تیر بریده‌شده (Cope)", "10-2-9-3", r_u_a_bolt, phi_tear_web, "kN/bolt"))
-                        checks.append(CheckItem("گسیختگی قالبی جان تیر بریده‌شده (Cope)", "16-15-1 / 10-2-9-4", ru, bs_web["phi_rn_kN"], "kN"))
+                        checks.append(CheckItem("گسیختگی قالبی جان تیر بریده‌شده (Cope)", "10-2-9-4 / AISC J4", ru, bs_web["phi_rn_kN"], "kN"))
 
                     warns: List[str] = []
                     if dem.support_kind == "COL_BOX":
                         warns.append("در ستون قوطی‌شکل (BOX) امکان بستن مهره پیچ B داخل ستون نیست؛ از BOLT_2L_WB (جوش به ستون + پیچ به تیر) استفاده کنید.")
-                        checks.append(CheckItem("امکان اجرای پیچ B روی ستون قوطی", "16-15-1", 1.0, 0.0, "-", passed=False))
+                        checks.append(CheckItem("امکان اجرای پیچ B روی ستون قوطی", "AISC Part 10", 1.0, 0.0, "-", passed=False))
 
-                    c_clear = int(math.ceil(dem.tw_mm / 2.0) * 2)  # عدد زوج ≥ tw مطابق ص ۳ کتاب اصغری
+                    c_clear = int(math.ceil(dem.tw_mm / 2.0) * 2)  # عدد زوج ≥ tw مطابق توصیه اجرایی AISC Part 10
                     beh_lbl = "SC" if is_sc else "PT"
                     res = SimpleBoltedResult(
                         conn_type="BOLT_2L_ALL",
@@ -624,7 +624,7 @@ def design_bolted_double_angle_all(dem: SimpleConnectionDemand, cfg: SimpleBolte
 
 
 # ==============================================================================
-# ۴. ۱۶-۱۵-۲: اتصال نبشی دوبل در جان — یک طرف جوشی و یک طرف پیچی (BOLT_2L_WB)
+# ۴. اتصال نبشی دوبل در جان — یک طرف جوشی و یک طرف پیچی (BOLT_2L_WB)
 # ==============================================================================
 def design_bolted_double_angle_wb(
     dem: SimpleConnectionDemand,
@@ -632,9 +632,9 @@ def design_bolted_double_angle_wb(
     variant: str = "AUTO",
 ) -> SimpleBoltedResult:
     """
-    طراحی کامل نبشی دوبل جوشی-پیچی مطابق بخش ۱۶-۱۵-۲ و مثال ۱۶-۲۸ کتاب اصغری:
-      - variant = "WELD_SUP_BOLT_WEB": جوش به تکیه‌گاه (روش بلاجت Eq. 16-79) + پیچ به جان تیر (سازگار با COL_BOX!)
-      - variant = "WELD_WEB_BOLT_SUP": جوش C-شکل به جان تیر + پیچ به بال ستون/تیر (مثال ۱۶-۲۸)
+    طراحی کامل نبشی دوبل جوشی-پیچی مطابق AISC 360 Part 10 و مبحث دهم:
+      - variant = "WELD_SUP_BOLT_WEB": جوش به تکیه‌گاه (روش بلاجت — AISC Part 10) + پیچ به جان تیر (سازگار با COL_BOX!)
+      - variant = "WELD_WEB_BOLT_SUP": جوش C-شکل به جان تیر + پیچ به بال ستون/تیر (جوش C-شکل جان + پیچ تکیه‌گاه)
     """
     if variant == "AUTO":
         variant = "WELD_SUP_BOLT_WEB" if dem.support_kind in ("COL_BOX", "BEAM_WEB") else "WELD_WEB_BOLT_SUP"
@@ -681,7 +681,7 @@ def design_bolted_double_angle_wb(
                 }
 
                 if variant == "WELD_SUP_BOLT_WEB":
-                    # جوش B به تکیه‌گاه با روش بلاجت (Eq. 16-79) + برگشت فوقانی 2awB
+                    # جوش B به تکیه‌گاه با روش بلاجت (AISC Part 10) + برگشت فوقانی 2awB
                     e2 = leg
                     f_ru_b = (ru * 1000.0 / (2.0 * L_mm)) * math.sqrt(1.0 + 12.96 * ((e2 / L_mm) ** 2))
                     awB_min, awB_max = _fillet_weld_limits_mm(t_a, dem.support_t_mm, is_rolled_toe=True)
@@ -707,11 +707,11 @@ def design_bolted_double_angle_wb(
                     bs_ang = _calc_bolted_block_shear_kN(le_v + (n_rows - 1) * s_mm, n_rows, le_h, 1, 0.0, t_a, d_n, cfg.fy_conn_mpa, cfg.fu_conn_mpa)
 
                     checks.extend([
-                        CheckItem("جوش B به تکیه‌گاه (روش بلاجت ۱۶-۷۹)", "16-15-2 / 10-2-9-2", f_ru_b, qB_cap, "N/mm"),
+                        CheckItem("جوش B به تکیه‌گاه (روش بلاجت)", "10-2-9-2 / AISC J2", f_ru_b, qB_cap, "N/mm"),
                         CheckItem("تسلیم برشی فلز پایه در جوش B", "10-2-9-4", f_ru_b, bm_y_sup, "N/mm"),
                         CheckItem("گسیختگی برشی فلز پایه در جوش B", "10-2-9-4", f_ru_b, bm_u_sup, "N/mm"),
                         CheckItem("تسلیم و گسیختگی برشی نبشی", "10-2-9-4", vu_1a, min(phi_vy_a, phi_vr_a), "kN"),
-                        CheckItem("برش پیچ‌های A (جان تیر — دوبرشه)", "16-15-2 / 10-2-9-3", r_u_a_1p, 0.75 * bp["rn_shear_1p_kN"], "kN/plane"),
+                        CheckItem("برش پیچ‌های A (جان تیر — دوبرشه)", "10-2-9-3 / AISC J3", r_u_a_1p, 0.75 * bp["rn_shear_1p_kN"], "kN/plane"),
                         CheckItem("لهیدگی جان تیر / نبشی (A)", "10-2-9-3", r_u_a_bolt, min(phi_brg_w, phi_brg_2a), "kN/bolt"),
                         CheckItem("پارگی لبه در نبشی (A)", "10-2-9-3", r_u_a_1p, phi_tear_a, "kN/bolt"),
                         CheckItem("گسیختگی قالبی در نبشی (A)", "10-2-9-4", vu_1a, bs_ang["phi_rn_kN"], "kN"),
@@ -727,7 +727,7 @@ def design_bolted_double_angle_wb(
                     weld_spec = f"Sup(B): aw={awB_sel:.0f}mm (+Ret {ret_c:.0f}mm)"
                     n_bolts_tot = n_rows
                 else:
-                    # WELD_WEB_BOLT_SUP (مثال ۱۶-۲۸): جوش C-شکل A به جان تیر + پیچ B (برش خالص) به تکیه‌گاه
+                    # WELD_WEB_BOLT_SUP (جوش C-شکل جان + پیچ تکیه‌گاه): جوش C-شکل A به جان تیر + پیچ B (برش خالص) به تکیه‌گاه
                     b_hor = max(40.0, leg - gap)
                     cw = _calc_c_weld_props(L_mm, b_hor, gap)
                     e1 = cw["e1_mm"]
@@ -756,10 +756,10 @@ def design_bolted_double_angle_wb(
                     bs_ang_b = _calc_bolted_block_shear_kN(le_v + (n_rows - 1) * s_mm, n_rows, le_h, 1, 0.0, t_a, d_n, cfg.fy_conn_mpa, cfg.fu_conn_mpa)
 
                     checks.extend([
-                        CheckItem("جوش C-شکل A به جان تیر", "16-15-2 / 10-2-9-2", f_ru_a, qA_cap, "N/mm"),
+                        CheckItem("جوش C-شکل A به جان تیر", "10-2-9-2 / AISC J2", f_ru_a, qA_cap, "N/mm"),
                         CheckItem("تسلیم و گسیختگی برشی لبه نبشی (A)", "10-2-9-4", f_ru_a, bm_ang_cap, "N/mm"),
                         CheckItem("تسلیم و گسیختگی برشی جان تیر (دوطرفه A)", "10-2-9-4", 2.0 * f_ru_a, bm_web_cap, "N/mm"),
-                        CheckItem("برش پیچ‌های B (تکیه‌گاه — برش خالص)", "16-15-2 / 10-2-9-3", r_u_b, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
+                        CheckItem("برش پیچ‌های B (تکیه‌گاه — برش خالص)", "10-2-9-3 / AISC J3", r_u_b, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
                         CheckItem("لهیدگی جدار سوراخ در نبشی/تکیه‌گاه (B)", "10-2-9-3", r_u_b, phi_brg_b, "kN/bolt"),
                         CheckItem("پارگی لبه در ساق نبشی (B)", "10-2-9-3", r_u_b, phi_tear_b, "kN/bolt"),
                         CheckItem("گسیختگی قالبی در ساق نبشی (B)", "10-2-9-4", vu_1a, bs_ang_b["phi_rn_kN"], "kN"),
@@ -815,7 +815,7 @@ def design_bolted_double_angle_wb(
 
 
 # ==============================================================================
-# ۵. ۱۶-۱۵-۳: اتصال نبشی تک در جان (BOLT_1L — جوشی به تکیه‌گاه + پیچی به جان تیر یا تمام‌پیچی)
+# ۵. اتصال نبشی تک در جان (BOLT_1L — جوشی-پیچی یا تمام‌پیچی)
 # ==============================================================================
 def design_bolted_single_angle(
     dem: SimpleConnectionDemand,
@@ -823,10 +823,10 @@ def design_bolted_single_angle(
     variant: str = "WELD_SUP_BOLT_WEB",
 ) -> SimpleBoltedResult:
     """
-    طراحی کامل نبشی تک پیچی مطابق بخش ۱۶-۱۵-۳ و مثال‌های ۱۶-۲۹ (تمام‌پیچی) و ۱۶-۳۰ (جوش به تکیه‌گاه + پیچ به جان تیر):
+    طراحی کامل نبشی تک پیچی مطابق AISC 360 Part 10 و مبحث دهم (تمام‌پیچی و جوشی-پیچی):
       - پیچ‌های A: اگر 1 ستون و a <= 75mm => برش خالص، وگرنه T = Ru * a
       - حالت تمام‌پیچی: پیچ‌های B تحت برش + پیچش e_B (تا محور جان تیر) + کنترل خمش (Z و Z_net) ساق نبشی
-      - حالت جوشی به تکیه‌گاه: جوش B (قائم + افقی پایین + برگشت بالا 2aw <= c <= 4aw) با تحلیل الاستیک مثال ۱۶-۳۰
+      - حالت جوشی به تکیه‌گاه: جوش B (قائم + افقی پایین + برگشت بالا 2aw <= c <= 4aw) با تحلیل الاستیک ۳وجهی
     """
     if dem.support_kind == "COL_BOX":
         variant = "WELD_SUP_BOLT_WEB"
@@ -881,9 +881,9 @@ def design_bolted_single_angle(
                 )
 
                 checks = [
-                    CheckItem("تسلیم برشی نبشی تک", "16-15-3 / 10-2-9-4", ru, phi_vy, "kN"),
-                    CheckItem("گسیختگی برشی نبشی تک", "16-15-3 / 10-2-9-4", ru, phi_vr, "kN"),
-                    CheckItem("برش پیچ‌های A (تک‌برشه)", "16-15-3 / 10-2-9-3", r_u_a, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
+                    CheckItem("تسلیم برشی نبشی تک", "10-2-9-4 / AISC J4", ru, phi_vy, "kN"),
+                    CheckItem("گسیختگی برشی نبشی تک", "10-2-9-4 / AISC J4", ru, phi_vr, "kN"),
+                    CheckItem("برش پیچ‌های A (تک‌برشه)", "10-2-9-3 / AISC J3", r_u_a, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
                     CheckItem("لهیدگی جدار سوراخ (A)", "10-2-9-3", r_u_a, phi_brg_a, "kN/bolt"),
                     CheckItem("پارگی لبه سوراخ (A)", "10-2-9-3", r_u_a, phi_tear_a, "kN/bolt"),
                     CheckItem("گسیختگی قالبی (A)", "10-2-9-4", ru, bs_a["phi_rn_kN"], "kN"),
@@ -903,7 +903,7 @@ def design_bolted_single_angle(
 
                 if variant == "WELD_SUP_BOLT_WEB":
                     awB_min, awB_max = _fillet_weld_limits_mm(t_a, dem.support_t_mm, is_rolled_toe=True)
-                    # طول برگشت فوقانی c = min(3*aw, leg - 20) بین 2aw و 4aw (بند ۱۶-۱۵-۳-ب)
+                    # طول برگشت فوقانی c = min(3*aw, leg - 20) بین 2aw و 4aw (AISC Part 10)
                     c_ret = max(2.0 * awB_max, min(3.5 * awB_max, leg * 0.35))
                     c_ret = round(min(4.0 * awB_max, max(2.0 * awB_min, c_ret)), 1)
                     wb_el = _calc_1l_weld_b_elastic(L_mm, leg, c_ret, dem.tw_mm, ru)
@@ -918,7 +918,7 @@ def design_bolted_single_angle(
                     bm_cap = min(0.6 * cfg.fy_conn_mpa * t_bm, 0.45 * cfg.fu_conn_mpa * t_bm)
 
                     checks.extend([
-                        CheckItem("جوش B به تکیه‌گاه (الاستیک ۳وجهی ۱۶-۳۰)", "16-15-3 / 10-2-9-2", f_ru_b, qB_cap, "N/mm"),
+                        CheckItem("جوش B به تکیه‌گاه (تحلیل الاستیک ۳وجهی)", "10-2-9-2 / AISC J2", f_ru_b, qB_cap, "N/mm"),
                         CheckItem("تسلیم و گسیختگی فلز پایه در جوش B", "10-2-9-4", f_ru_b, bm_cap, "N/mm"),
                     ])
                     geom.update({"n_bolts_b": 0, "awB_mm": awB_sel, "return_c_mm": c_ret_final})
@@ -927,7 +927,7 @@ def design_bolted_single_angle(
                     weld_spec = f"Sup(B): aw={awB_sel:.0f}mm (+Top {c_ret_final:.0f} +Bot {leg:.0f})"
                     n_bolts_tot = n_rows
                 else:
-                    # ALL_BOLTED (مثال ۱۶-۲۹): پیچ‌های B تحت برش + پیچش e_B + خمش ساق نبشی
+                    # ALL_BOLTED: پیچ‌های B تحت برش + پیچش e_B + خمش ساق نبشی
                     e_b = (leg - le_h) + 0.5 * dem.tw_mm
                     eg_b = _calc_bolt_group_eccentric(ru, e_b, n_rows, 1, s_mm)
                     r_u_b = eg_b["r_u_kN"]
@@ -941,11 +941,11 @@ def design_bolted_single_angle(
                     phi_mr = 0.75 * Znet_a * cfg.fu_conn_mpa / 1e6
 
                     checks.extend([
-                        CheckItem("برش و پیچش پیچ‌های B (تکیه‌گاه)", "16-15-3 / 10-2-9-3", r_u_b, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
+                        CheckItem("برش و پیچش پیچ‌های B (تکیه‌گاه)", "10-2-9-3 / AISC J3", r_u_b, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
                         CheckItem("لهیدگی در تکیه‌گاه/نبشی (B)", "10-2-9-3", r_u_b, phi_brg_b, "kN/bolt"),
                         CheckItem("پارگی لبه مایل در نبشی (B)", "10-2-9-3", r_u_b, phi_tear_b, "kN/bolt"),
-                        CheckItem("تسلیم خمشی ساق نبشی (B)", "16-15-3", mu_b, phi_my, "kN·m"),
-                        CheckItem("گسیختگی خمشی ساق نبشی (B)", "16-15-3", mu_b, phi_mr, "kN·m"),
+                        CheckItem("تسلیم خمشی ساق نبشی (B)", "AISC Part 10 / 10-2-9-4", mu_b, phi_my, "kN·m"),
+                        CheckItem("گسیختگی خمشی ساق نبشی (B)", "AISC Part 10 / 10-2-9-4", mu_b, phi_mr, "kN·m"),
                     ])
                     if is_sc:
                         checks.append(CheckItem("لغزش بحرانی پیچ‌های B", "10-2-9-3-5", r_u_b, phi_slip * _bolt_slip_rn_kN(bp["tb_kN"], cfg.slip_mu, ns=1), "kN/bolt"))
@@ -998,13 +998,13 @@ def design_bolted_single_angle(
 
 
 # ==============================================================================
-# ۶. ۱۶-۱۵-۴: اتصال سپری پیچی در جان تیر (BOLT_TEE — ½IPE یا ساخته‌شده)
+# ۶. اتصال سپری پیچی در جان تیر (BOLT_TEE — ½IPE یا ساخته‌شده)
 # ==============================================================================
 def design_bolted_tee(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> SimpleBoltedResult:
     """
-    طراحی کامل اتصال سپری پیچی (جوش به تکیه‌گاه + پیچ به جان تیر) مطابق بخش ۱۶-۱۵-۴ و مثال ۱۶-۳۱ اصغری:
-      - جوش B به تکیه‌گاه: برش خالص با برگشت فوقانی 2awB + الزام شکل‌پذیری Eq. (16-80)
-      - جان سپری: الزام شکل‌پذیری ts <= db/2 + 2mm Eq. (16-82) + تسلیم/گسیختگی برشی و خمشی (Z, Znet) تحت e = a
+    طراحی کامل اتصال سپری پیچی (جوش به تکیه‌گاه + پیچ به جان تیر) مطابق AISC 360 Part 10 و مبحث دهم:
+      - جوش B به تکیه‌گاه: برش خالص با برگشت فوقانی 2awB + الزام شکل‌پذیری (AISC Part 10)
+      - جان سپری: الزام شکل‌پذیری ts <= db/2 + 2mm (AISC Part 10) + تسلیم/گسیختگی برشی و خمشی (Z, Znet) تحت e = a
       - پیچ‌های A: برش + پیچش تحت T = Ru * a + لهیدگی + پارگی مایل + گسیختگی قالبی
     """
     el, fue, el_notes = _resolve_electrode(cfg, dem)
@@ -1021,7 +1021,7 @@ def design_bolted_tee(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> S
         bp = _bolt_props(b_name, cfg.bolt_grade, cfg.threads_excluded)
         d_b, d_h, d_n = bp["d_b"], bp["d_h"], bp["d_n"]
         s_min, le_min = bp["s_min"], bp["le_min"]
-        ts_max_duct = 0.5 * d_b + 2.0  # Eq. (16-82)
+        ts_max_duct = 0.5 * d_b + 2.0  # (AISC Part 10)
 
         for tee in HALF_IPE_TEE_CATALOG:
             bf_t = float(tee["bf_mm"])
@@ -1040,7 +1040,7 @@ def design_bolted_tee(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> S
                 a_ecc = max(gap + le_h, h_stem - le_h)  # فاصله محور تکیه‌گاه تا ردیف پیچ
                 b_fl = max(15.0, 0.5 * (bf_t - 2.0 * k1_t))
 
-                # گام ۳: جوش B به تکیه‌گاه (برش خالص + شرط شکل‌پذیری Eq. 16-80)
+                # گام ۳: جوش B به تکیه‌گاه (برش خالص + شرط شکل‌پذیری AISC Part 10)
                 awB_duct = min(
                     1.085 * (cfg.fy_conn_mpa / fue) * ((tf_t ** 2) / b_fl) * ((b_fl / L_mm) ** 2 + 2.0),
                     (5.0 / 8.0) * ts_t,
@@ -1074,15 +1074,15 @@ def design_bolted_tee(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> S
                 bs_s = _calc_bolted_block_shear_kN(le_v + (n_rows - 1) * s_mm, n_rows, le_h, 1, 0.0, t_ctrl, d_n, min(cfg.fy_conn_mpa, dem.fy_b_mpa), fu_ctrl)
 
                 checks = [
-                    CheckItem("جوش B بال سپری به تکیه‌گاه (برش خالص)", "16-15-4 / 10-2-9-2", f_ru_b, qB_cap, "N/mm"),
-                    CheckItem("حداقل بعد جوش شکل‌پذیری سپری (16-80)", "16-15-4", awB_duct, awB_sel, "mm"),
+                    CheckItem("جوش B بال سپری به تکیه‌گاه (برش خالص)", "10-2-9-2 / AISC J2", f_ru_b, qB_cap, "N/mm"),
+                    CheckItem("حداقل بعد جوش شکل‌پذیری سپری (AISC)", "AISC Part 10", awB_duct, awB_sel, "mm"),
                     CheckItem("فلز پایه بال سپری / تکیه‌گاه در جوش B", "10-2-9-4", f_ru_b, min(bm_fl_cap, bm_sup_cap), "N/mm"),
-                    CheckItem("شکل‌پذیری دورانی جان سپری (ts <= db/2+2)", "16-15-4 (16-82)", ts_t, ts_max_duct, "mm"),
+                    CheckItem("شکل‌پذیری دورانی جان سپری (ts <= db/2+2)", "AISC Part 10", ts_t, ts_max_duct, "mm"),
                     CheckItem("تسلیم برشی جان سپری", "10-2-9-4", ru, 1.0 * 0.6 * cfg.fy_conn_mpa * agv / 1000.0, "kN"),
                     CheckItem("گسیختگی برشی جان سپری", "10-2-9-4", ru, 0.75 * 0.6 * cfg.fu_conn_mpa * anv / 1000.0, "kN"),
-                    CheckItem("تسلیم خمشی جان سپری", "16-15-4", mu_s, 0.90 * Z_s * cfg.fy_conn_mpa / 1e6, "kN·m"),
-                    CheckItem("گسیختگی خمشی جان سپری", "16-15-4", mu_s, 0.75 * Znet_s * cfg.fu_conn_mpa / 1e6, "kN·m"),
-                    CheckItem("برش و پیچش پیچ‌های جان سپری (A)", "16-15-4 / 10-2-9-3", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
+                    CheckItem("تسلیم خمشی جان سپری", "AISC Part 10", mu_s, 0.90 * Z_s * cfg.fy_conn_mpa / 1e6, "kN·m"),
+                    CheckItem("گسیختگی خمشی جان سپری", "AISC Part 10", mu_s, 0.75 * Znet_s * cfg.fu_conn_mpa / 1e6, "kN·m"),
+                    CheckItem("برش و پیچش پیچ‌های جان سپری (A)", "10-2-9-3 / AISC J3", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
                     CheckItem("لهیدگی جدار سوراخ (سپری/جان تیر)", "10-2-9-3", r_u, phi_brg, "kN/bolt"),
                     CheckItem("پارگی مایل لبه سوراخ", "10-2-9-3", r_u, phi_tear, "kN/bolt"),
                     CheckItem("گسیختگی قالبی (سپری/جان تیر)", "10-2-9-4", ru, bs_s["phi_rn_kN"], "kN"),
@@ -1141,11 +1141,11 @@ def design_bolted_tee(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> S
 
 
 # ==============================================================================
-# ۷. ۱۶-۱۵-۵: اتصال ورق انتهایی برشی (BOLT_ENDPLATE)
+# ۷. اتصال ورق انتهایی برشی (BOLT_ENDPLATE)
 # ==============================================================================
 def design_bolted_end_plate(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> SimpleBoltedResult:
     """
-    طراحی کامل اتصال ورق انتهایی برشی مطابق بخش ۱۶-۱۵-۵ و مثال ۱۶-۳۲ کتاب اصغری:
+    طراحی کامل اتصال ورق انتهایی برشی مطابق AISC 360 Part 10 و مبحث دهم:
       - جوش دوطرفه ورق به جان تیر بدون برگشت روی ضخامت جان (برش خالص A_w = 2*L)
       - ضخامت ورق ترجیحاً tp <= 10mm (حداکثر 12mm) برای انعطاف‌پذیری، گام افقی g ∈ [80..150mm]
       - ارتفاع ورق L ∈ [0.5*h, h]
@@ -1197,23 +1197,23 @@ def design_bolted_end_plate(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig
                 anv_2 = 2.0 * max(0.0, L_mm - n_rows * d_n) * tp
 
                 checks = [
-                    CheckItem("جوش دوطرفه ورق انتهایی به جان تیر (بدون برگشت)", "16-15-5 / 10-2-9-2", f_ru_w, q_cap, "N/mm"),
+                    CheckItem("جوش دوطرفه ورق انتهایی به جان تیر (بدون برگشت)", "10-2-9-2 / AISC J2", f_ru_w, q_cap, "N/mm"),
                     CheckItem("تسلیم برشی جان تیر در محل جوش (دوطرفه)", "10-2-9-4", 2.0 * f_ru_w, bm_web_y, "N/mm"),
                     CheckItem("گسیختگی برشی جان تیر در محل جوش (دوطرفه)", "10-2-9-4", 2.0 * f_ru_w, bm_web_u, "N/mm"),
-                    CheckItem("برش پیچ‌های ورق انتهایی (تک‌برشه)", "16-15-5 / 10-2-9-3", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
+                    CheckItem("برش پیچ‌های ورق انتهایی (تک‌برشه)", "10-2-9-3 / AISC J3", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
                     CheckItem("لهیدگی جدار سوراخ (ورق/تکیه‌گاه)", "10-2-9-3", r_u, phi_brg, "kN/bolt"),
                     CheckItem("پارگی لبه پایین ورق انتهایی", "10-2-9-3", r_u, phi_tear, "kN/bolt"),
-                    CheckItem("تسلیم برشی دو خط پیچ در ورق انتهایی", "16-15-5 / 10-2-9-4", ru, 1.0 * 0.6 * cfg.fy_conn_mpa * agv_2 / 1000.0, "kN"),
-                    CheckItem("گسیختگی برشی دو خط پیچ در ورق انتهایی", "16-15-5 / 10-2-9-4", ru, 0.75 * 0.6 * cfg.fu_conn_mpa * anv_2 / 1000.0, "kN"),
+                    CheckItem("تسلیم برشی دو خط پیچ در ورق انتهایی", "10-2-9-4 / AISC J4", ru, 1.0 * 0.6 * cfg.fy_conn_mpa * agv_2 / 1000.0, "kN"),
+                    CheckItem("گسیختگی برشی دو خط پیچ در ورق انتهایی", "10-2-9-4 / AISC J4", ru, 0.75 * 0.6 * cfg.fu_conn_mpa * anv_2 / 1000.0, "kN"),
                 ]
                 if is_sc:
                     checks.append(CheckItem("لغزش بحرانی پیچ‌های ورق انتهایی", "10-2-9-3-5", ru, phi_slip * nb * _bolt_slip_rn_kN(bp["tb_kN"], cfg.slip_mu, ns=1), "kN"))
                 warns: List[str] = []
                 if dem.support_kind == "COL_BOX":
                     warns.append("در ستون قوطی‌شکل (BOX) امکان پیچ کردن ورق انتهایی بدون دسترس داخل ستون وجود ندارد.")
-                    checks.append(CheckItem("امکان پیچ‌کردن به ستون قوطی", "16-15-5", 1.0, 0.0, "-", passed=False))
+                    checks.append(CheckItem("امکان پیچ‌کردن به ستون قوطی", "AISC Part 10", 1.0, 0.0, "-", passed=False))
                 if tp > 10.0:
-                    warns.append("توصیه AISC (بند ۱۶-۱۵-۵): برای انعطاف‌پذیری بیشتر، ضخامت ورق انتهایی ترجیحاً ≤ 10mm باشد.")
+                    warns.append("توصیه AISC Part 10: برای انعطاف‌پذیری بیشتر، ضخامت ورق انتهایی ترجیحاً ≤ 10mm باشد.")
 
                 res = SimpleBoltedResult(
                     conn_type="BOLT_ENDPLATE",
@@ -1262,7 +1262,7 @@ def design_bolted_end_plate(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig
 
 
 # ==============================================================================
-# ۸. ۱۶-۱۵-۶: اتصال ورق تکی در جان (BOLT_SHEAR_TAB — متداول و گسترش‌یافته + مورب)
+# ۸. اتصال ورق تکی در جان (BOLT_SHEAR_TAB — متداول و گسترش‌یافته + مورب)
 # ==============================================================================
 def design_bolted_shear_tab(
     dem: SimpleConnectionDemand,
@@ -1270,7 +1270,7 @@ def design_bolted_shear_tab(
     is_skewed: bool = False,
 ) -> SimpleBoltedResult:
     """
-    طراحی کامل اتصال ورق تکی در جان (Single Plate / Shear Tab) مطابق بخش ۱۶-۱۵-۶، جدول ۱۶-۱۶ و مثال ۱۶-۳۳ اصغری:
+    طراحی کامل اتصال ورق تکی در جان (Single Plate / Shear Tab) مطابق AISC 360 Part 10 (Conventional & Extended Single-Plate) و مبحث دهم:
       - حالت متداول (1 ستون، 2 تا 12 پیچ، a <= 90mm):
           * 2..5 پیچ (STD یا SSLT): e = a/2 (برای STD: tp, tw <= db/2 + 2)
           * 6..12 پیچ: SSLT => e = a/2, t <= db/2 + 2 | STD => e = a, t <= db/2 - 2
@@ -1311,7 +1311,7 @@ def design_bolted_shear_tab(
                 b_pl = a_1 + (s_min if n_cols == 2 else 0.0) + le_h
 
                 is_conv = (n_cols == 1) and (2 <= n_rows <= 12) and (a_cent <= 90.0 + 1e-6) and (not is_skewed)
-                # جدول ۱۶-۱۶ کتاب اصغری
+                # جدول خروج‌ازمرکزیت و ضخامت مجاز AISC Part 10 (Table 10-9)
                 if is_conv:
                     if n_rows <= 5:
                         e_ecc = 0.5 * a_cent
@@ -1360,7 +1360,7 @@ def design_bolted_shear_tab(
                     )
 
                     # گام ۹ و ۱۰: جوش دوطرفه ورق تکی به تکیه‌گاه
-                    # شرط AISC: aw >= 5/8*tp  +  شرط کتاب اصغری: کنترل توأم V = Ru و M = Ru*(a - e)
+                    # شرط AISC: aw >= 5/8*tp  +  کنترل محافظه‌کارانه توأم V = Ru و M = Ru*(a - e)
                     aw_58 = (5.0 / 8.0) * tp
                     a_minus_e = max(0.0, a_cent - e_ecc)
                     f_vy_w = (ru * 1000.0) / (2.0 * L_mm)
@@ -1379,23 +1379,23 @@ def design_bolted_shear_tab(
                     bm_sup_cap = min(0.6 * dem.support_fy_mpa * dem.support_t_mm, 0.45 * dem.support_fu_mpa * dem.support_t_mm) / n_sup_sides
 
                     checks = [
-                        CheckItem("تسلیم برشی ورق تکی", "16-15-6 / 10-2-9-4", ru, 1.0 * 0.6 * cfg.fy_conn_mpa * agv / 1000.0, "kN"),
-                        CheckItem("گسیختگی برشی ورق تکی", "16-15-6 / 10-2-9-4", ru, 0.75 * 0.6 * cfg.fu_conn_mpa * anv / 1000.0, "kN"),
-                        CheckItem("تسلیم خمشی ورق تکی (M=Ru·e)", "16-15-6", mu_p, 0.90 * Z_p * cfg.fy_conn_mpa / 1e6, "kN·m"),
-                        CheckItem("گسیختگی خمشی ورق تکی", "16-15-6", mu_p, 0.75 * Znet_p * cfg.fu_conn_mpa / 1e6, "kN·m"),
-                        CheckItem("برش و پیچش پیچ‌ها (تک‌برشه)", "16-15-6 / 10-2-9-3", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
+                        CheckItem("تسلیم برشی ورق تکی", "10-2-9-4 / AISC J4", ru, 1.0 * 0.6 * cfg.fy_conn_mpa * agv / 1000.0, "kN"),
+                        CheckItem("گسیختگی برشی ورق تکی", "10-2-9-4 / AISC J4", ru, 0.75 * 0.6 * cfg.fu_conn_mpa * anv / 1000.0, "kN"),
+                        CheckItem("تسلیم خمشی ورق تکی (M=Ru·e)", "AISC Part 10", mu_p, 0.90 * Z_p * cfg.fy_conn_mpa / 1e6, "kN·m"),
+                        CheckItem("گسیختگی خمشی ورق تکی", "AISC Part 10", mu_p, 0.75 * Znet_p * cfg.fu_conn_mpa / 1e6, "kN·m"),
+                        CheckItem("برش و پیچش پیچ‌ها (تک‌برشه)", "10-2-9-3 / AISC J3", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt"),
                         CheckItem("لهیدگی جدار سوراخ (جان تیر/ورق)", "10-2-9-3", r_u, phi_brg, "kN/bolt"),
                         CheckItem("پارگی مایل لبه سوراخ", "10-2-9-3", r_u, phi_tear, "kN/bolt"),
                         CheckItem("گسیختگی قالبی (جان تیر/ورق)", "10-2-9-4", ru, bs["phi_rn_kN"], "kN"),
-                        CheckItem("جوش دوطرفه به تکیه‌گاه (V + M=R(a-e))", "16-15-6 / 10-2-9-2", f_ru_w, q_cap, "N/mm"),
-                        CheckItem("حداقل بعد جوش شکل‌پذیری (aw >= 5/8·tp)", "16-15-6", aw_58, aw_sel, "mm"),
+                        CheckItem("جوش دوطرفه به تکیه‌گاه (V + M=R(a-e))", "10-2-9-2 / AISC J2", f_ru_w, q_cap, "N/mm"),
+                        CheckItem("حداقل بعد جوش شکل‌پذیری (aw >= 5/8·tp)", "AISC Part 10", aw_58, aw_sel, "mm"),
                         CheckItem("فلز پایه ورق در محل جوش دوطرفه", "10-2-9-4", 2.0 * f_ru_w, bm_pl_cap, "N/mm"),
                         CheckItem("فلز پایه تکیه‌گاه در محل جوش", "10-2-9-4", f_ru_w, bm_sup_cap, "N/mm"),
                     ]
                     if is_sc:
                         checks.append(CheckItem("لغزش بحرانی پیچ‌ها", "10-2-9-3-5", r_u, phi_slip * _bolt_slip_rn_kN(bp["tb_kN"], cfg.slip_mu, ns=1), "kN/bolt"))
                     if is_conv and t_lim is not None and dem.tw_mm > t_lim + 1e-6:
-                        # اگر جان تیر ضخیم‌تر از جدول ۱۶-۱۶ بود، یادداشت انعطاف‌پذیری اضافه کن (یا حالت Extended بگیرد)
+                        # اگر جان تیر ضخیم‌تر از محدودیت AISC Table 10-9 بود، یادداشت انعطاف‌پذیری اضافه کن (یا حالت Extended بگیرد)
                         pass
 
                     warns: List[str] = []
@@ -1466,18 +1466,18 @@ def design_bolted_shear_tab(
         electrode=el, fue_mpa=fue, steel_grade=cfg.steel_grade, fy_conn_mpa=cfg.fy_conn_mpa, fu_conn_mpa=cfg.fu_conn_mpa,
         gap_mm=gap, primary_spec=f"PL {L_mm:.0f}×{b_pl:.0f}×{tp:.0f}", bolt_spec=f"2×M16 ({cfg.bolt_grade})",
         weld_spec="Sup: 2×aw=6mm", geometry={"L_mm": L_mm, "b_pl_mm": b_pl, "tp_mm": tp, "bolt_name": "M16", "n_rows": 2, "n_cols": 1, "n_bolts_a": 2, "s_mm": 45.0, "le_v_mm": 22.5, "le_h_mm": 35.0, "aw_sup_mm": 6.0},
-        checks=[CheckItem("برش پیچ‌های M16 (مقطع کم‌عمق)", "16-15-6", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt")],
+        checks=[CheckItem("برش پیچ‌های M16 (مقطع کم‌عمق)", "AISC Part 10", r_u, 0.75 * bp["rn_shear_1p_kN"], "kN/bolt")],
         warnings=["ارتفاع جان تیر بسیار کم است؛ کنترل هندسی نصب پیچ‌ها توصیه می‌شود."],
         seismic_notes=el_notes + _seismic_bolt_notes(cfg, dem, is_sc),
     )
 
 
 # ==============================================================================
-# ۹. اتصال دوورقه پیچی به سخت‌کننده جان تیر اصلی (BOLT_DBL_PLATE — دیتیل واقعی زاگرس!)
+# ۹. اتصال دوورقه پیچی به سخت‌کننده جان تیر اصلی (BOLT_DBL_PLATE)
 # ==============================================================================
 def design_bolted_double_plate_to_stiffener(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> SimpleBoltedResult:
     """
-    طراحی کامل اتصال دوورقه پیچی به سخت‌کننده جان تیر اصلی (دیتیل واقعی پروژه زاگرس: JOIST HINGE CONNECTION TO BEAM):
+    طراحی کامل اتصال دوورقه پیچی به سخت‌کننده جان تیر اصلی (دو ورق جان دوبرشه + سخت‌کننده عمودی جان تیر اصلی):
       - ۱ عدد ورق سخت‌کننده جوشی عمودی به جان و بال‌های تیر اصلی (1×Var×Var×ts) به ضخامت ts >= tw_joist
       - ۲ عدد ورق اتصال در دو طرف جان تیر فرعی و سخت‌کننده (2×PLATE-1: b × h × t)
       - پیچ‌های دوبرشه (۲ ستون: ستون چپ روی سخت‌کننده، ستون راست روی جان تیر فرعی با فواصل F1, F2, F3, F4)
@@ -1599,7 +1599,7 @@ def design_bolted_double_plate_to_stiffener(dem: SimpleConnectionDemand, cfg: Si
 
 
 # ==============================================================================
-# ۱۰. ۱۶-۱۵-۷: اتصال نبشی نشیمن پیچی (BOLT_SEAT — تمام‌پیچی یا جوش به ستون + پیچ به تیر)
+# ۱۰. اتصال نبشی نشیمن پیچی (BOLT_SEAT — تمام‌پیچی یا جوشی-پیچی)
 # ==============================================================================
 def design_bolted_seat(
     dem: SimpleConnectionDemand,
@@ -1607,7 +1607,7 @@ def design_bolted_seat(
     variant: str = "AUTO",
 ) -> SimpleBoltedResult:
     """
-    طراحی کامل نبشی نشیمن پیچی مطابق بخش ۱۶-۱۵-۷ و مثال ۱۶-۳۴ کتاب اصغری:
+    طراحی کامل نبشی نشیمن پیچی مطابق AISC 360 Part 10 و مبحث دهم (بند ۱۰-۲-۹-۱۰):
       - تعیین طول نشیمن N از تسلیم موضعی و چروکیدگی موضعی جان تیر
       - کنترل تسلیم برشی و خمشی ساق افقی نبشی در مقطع بحرانی a-a (e1 = ef - t - r1)
       - حالت تمام‌پیچی (برای ستون H): پیچ‌های نشیمن تحت برش + کشش (rt = M / (2*s)) با اندرکنش F'nt/F'nv (اتکایی) یا لغزش بحرانی + لهیدگی + پارگی
@@ -1656,9 +1656,9 @@ def design_bolted_seat(
             aw_sel, _ = _snap_up_weld_mm(f_ru_w / (0.75 * 0.6 * fue * 0.707), aw_min, aw_max)
             q_cap = _weld_cap_N_mm(aw_sel, fue)
             checks = [
-                CheckItem("تسلیم برشی ساق افقی نبشی نشیمن (a-a)", "16-15-7", ru, phi_vy, "kN"),
-                CheckItem("تسلیم خمشی ساق افقی نبشی نشیمن (a-a)", "16-15-7", mu_leg, phi_my, "kN·m"),
-                CheckItem("جوش نبشی نشیمن به ستون (V + M=Ru·ef)", "16-15-7 / 10-2-9-2", f_ru_w, q_cap, "N/mm"),
+                CheckItem("تسلیم برشی ساق افقی نبشی نشیمن (a-a)", "10-2-9-10 / AISC J10", ru, phi_vy, "kN"),
+                CheckItem("تسلیم خمشی ساق افقی نبشی نشیمن (a-a)", "10-2-9-10 / AISC J10", mu_leg, phi_my, "kN·m"),
+                CheckItem("جوش نبشی نشیمن به ستون (V + M=Ru·ef)", "10-2-9-2 / AISC J2", f_ru_w, q_cap, "N/mm"),
             ]
             res = SimpleBoltedResult(
                 conn_type="BOLT_SEAT",
@@ -1690,7 +1690,7 @@ def design_bolted_seat(
             if best_any is None or res.max_dcr < best_any[0]:
                 best_any = (res.max_dcr, res)
         else:
-            # ALL_BOLTED (مثال ۱۶-۳۴): 2 ردیف افقی × 2 پیچ = 4 پیچ (یا 3×2 = 6 پیچ) روی ساق قائم نبشی
+            # ALL_BOLTED: 2 ردیف افقی × 2 پیچ = 4 پیچ (یا 3×2 = 6 پیچ) روی ساق قائم نبشی
             for b_name in _get_allowed_bolts(cfg):
                 bp = _bolt_props(b_name, cfg.bolt_grade, cfg.threads_excluded)
                 d_b, d_h = bp["d_b"], bp["d_h"]
@@ -1702,7 +1702,7 @@ def design_bolted_seat(
                     nb = 2 * n_rows_v
                     r_vu = ru / nb
                     mu_b = ru * ef / 1000.0  # kN·m
-                    # روش ساده‌شده شکل ۱۶-۷۹ (برای ۲ ردیف: rt = M/(2s)؛ برای ۳ ردیف: rt = M/(2*2s))
+                    # روش کوپل کششی-فشاری AISC Part 10 (برای ۲ ردیف: rt = M/(2s)؛ برای ۳ ردیف: rt = M/(2*2s))
                     arm_m = ((n_rows_v - 1) * s_v) / 1000.0
                     r_tu = mu_b / max(1e-6, 2.0 * arm_m)
 
@@ -1712,19 +1712,19 @@ def design_bolted_seat(
                     phi_tear = 0.75 * _bolt_tearout_rn_kN(s_v - d_h, t_ctrl, fu_ctrl)
 
                     checks = [
-                        CheckItem("تسلیم برشی ساق افقی نبشی (a-a)", "16-15-7", ru, phi_vy, "kN"),
-                        CheckItem("تسلیم خمشی ساق افقی نبشی (a-a)", "16-15-7", mu_leg, phi_my, "kN·m"),
+                        CheckItem("تسلیم برشی ساق افقی نبشی (a-a)", "10-2-9-10 / AISC J10", ru, phi_vy, "kN"),
+                        CheckItem("تسلیم خمشی ساق افقی نبشی (a-a)", "10-2-9-10 / AISC J10", mu_leg, phi_my, "kN·m"),
                     ]
                     if is_sc:
-                        checks.append(CheckItem("کشش پیچ‌های نشیمن (لغزش بحرانی)", "16-15-7 / 10-2-9-3", r_tu, 0.75 * bp["rn_tension_kN"], "kN/bolt"))
+                        checks.append(CheckItem("کشش پیچ‌های نشیمن (لغزش بحرانی)", "10-2-9-3 / AISC J3", r_tu, 0.75 * bp["rn_tension_kN"], "kN/bolt"))
                         checks.append(CheckItem("لغزش بحرانی پیچ‌های نشیمن", "10-2-9-3-5", r_vu, phi_slip * _bolt_slip_rn_kN(bp["tb_kN"], cfg.slip_mu, ns=1), "kN/bolt"))
                     else:
                         f_vu = r_vu * 1000.0 / bp["a_bi"]
                         f_tu = r_tu * 1000.0 / bp["a_bi"]
                         fnt_p = max(0.0, min(bp["fnt_mpa"], bp["fnt_mpa"] * (1.3 - f_vu / (0.75 * bp["fnv_mpa"]))))
                         fnv_p = max(0.0, min(bp["fnv_mpa"], bp["fnv_mpa"] * (1.3 - f_tu / (0.75 * bp["fnt_mpa"]))))
-                        checks.append(CheckItem("اندرکنش کشش-برش پیچ (F'nt)", "16-15-7 / 10-2-9-3", r_tu, 0.75 * fnt_p * bp["a_bi"] / 1000.0, "kN/bolt"))
-                        checks.append(CheckItem("اندرکنش برش-کشش پیچ (F'nv)", "16-15-7 / 10-2-9-3", r_vu, 0.75 * fnv_p * bp["a_bi"] / 1000.0, "kN/bolt"))
+                        checks.append(CheckItem("اندرکنش کشش-برش پیچ (F'nt)", "10-2-9-3 / AISC J3", r_tu, 0.75 * fnt_p * bp["a_bi"] / 1000.0, "kN/bolt"))
+                        checks.append(CheckItem("اندرکنش برش-کشش پیچ (F'nv)", "10-2-9-3 / AISC J3", r_vu, 0.75 * fnv_p * bp["a_bi"] / 1000.0, "kN/bolt"))
                     checks.extend([
                         CheckItem("لهیدگی جدار سوراخ نبشی/ستون", "10-2-9-3", r_vu, phi_brg, "kN/bolt"),
                         CheckItem("پارگی بین سوراخ‌های پیچ", "10-2-9-3", r_vu, phi_tear, "kN/bolt"),
@@ -1772,7 +1772,7 @@ def design_bolted_seat(
 
 
 # ==============================================================================
-# ۱۱. ۱۶-۱۵-۸: نشیمن تقویت‌شده پیچی (+ ورق جان پیچی سبک زاگرس: BOLT_STIFF_SEAT)
+# ۱۱. نشیمن تقویت‌شده پیچی + ورق جان پیچی (BOLT_STIFF_SEAT)
 # ==============================================================================
 def design_bolted_stiffened_seat(
     dem: SimpleConnectionDemand,
@@ -1780,12 +1780,12 @@ def design_bolted_stiffened_seat(
     include_web_plate: bool = True,
 ) -> SimpleBoltedResult:
     """
-    طراحی کامل نشیمن تقویت‌شده پیچی مطابق بخش ۱۶-۱۵-۸ (مثال ۱۶-۳۵ اصغری) + جزئیات واقعی زاگرس (BEAM HINGE TO COLUMN):
+    طراحی کامل نشیمن تقویت‌شده پیچی مطابق AISC 360 Part 10 و مبحث دهم (نشیمن سخت‌شده + ورق جان پیچی):
       - ورق نشیمن افقی (PLATE-4: w × bs × tp) + ۱ تا ۴ سخت‌کننده ذوزنقه‌ای (PLATE-2: ns × hs × bs × ts)
       - کنترل کمانش موضعی سخت‌کننده (ts >= bs / (0.56*sqrt(E/Fy))) و لهیدگی اتکایی (ts >= 2.8*Ru/(1.35*ns*bs*Fy))
       - جوش سخت‌کننده به ستون و ورق نشیمن (f_ru = Ru/(2.4*ns*hs)*sqrt(1 + 16*(es/hs)^2)) + فلز پایه
       - پیچ‌های بال تحتانی (2×M16 غیرمحاسباتی) + نبشی فوقانی با سوراخ لوبیایی قائم
-      - به‌علاوه (سبک زاگرس): ورق جان پیچی کمکی (PLATE-3) + سخت‌کننده‌های جان تیر (PLATE-1) در صورت نیاز!
+      - به‌علاوه: ورق جان پیچی کمکی (PLATE-3) + سخت‌کننده‌های جان تیر (PLATE-1) در صورت نیاز!
     """
     el, fue, el_notes = _resolve_electrode(cfg, dem)
     is_sc = (cfg.bolt_behavior.upper() == "SLIP_CRITICAL")
@@ -1801,7 +1801,7 @@ def design_bolted_stiffened_seat(
     if dem.support_clear_w_mm > 120.0 and w_seat > dem.support_clear_w_mm:
         w_seat = math.floor(dem.support_clear_w_mm / 10.0) * 10.0
 
-    # انتخاب تعداد سخت‌کننده (۱ تا ۳) و ضخامت ts مطابق گام ۴ مثال ۱۶-۳۵
+    # انتخاب تعداد سخت‌کننده (۱ تا ۳) و ضخامت ts مطابق ضوابط کمانش موضعی و اتکا AISC J10
     ts_buck_req = bs_mm / (0.56 * math.sqrt(200_000.0 / cfg.fy_conn_mpa))
     best_cfg: Optional[Tuple[float, Dict[str, Any], List[CheckItem]]] = None
 
@@ -1826,9 +1826,9 @@ def design_bolted_stiffened_seat(
             bm_sup_cap = min(0.6 * dem.support_fy_mpa * dem.support_t_mm, 0.45 * dem.support_fu_mpa * dem.support_t_mm)
 
             checks = [
-                CheckItem("کمانش موضعی ورق سخت‌کننده (b/t)", "16-15-8", ts_buck_req, ts_sel, "mm"),
-                CheckItem("مقاومت اتکایی ورق(های) سخت‌کننده", "16-15-8", ts_brg_req, ts_sel, "mm"),
-                CheckItem("جوش سخت‌کننده به ستون و ورق نشیمن", "16-15-8 / 10-2-9-2", f_ru, q_cap, "N/mm"),
+                CheckItem("کمانش موضعی ورق سخت‌کننده (b/t)", "10-2-9-10 / AISC J10", ts_buck_req, ts_sel, "mm"),
+                CheckItem("مقاومت اتکایی ورق(های) سخت‌کننده", "10-2-9-10 / AISC J10", ts_brg_req, ts_sel, "mm"),
+                CheckItem("جوش سخت‌کننده به ستون و ورق نشیمن", "10-2-9-2 / AISC J2", f_ru, q_cap, "N/mm"),
                 CheckItem("تسلیم و گسیختگی برشی لبه سخت‌کننده (دوطرفه)", "10-2-9-4", 2.0 * f_ru, bm_st_cap, "N/mm"),
                 CheckItem("تسلیم و گسیختگی برشی دیواره/جان ستون", "10-2-9-4", f_ru, bm_sup_cap, "N/mm"),
             ]
@@ -1851,7 +1851,7 @@ def design_bolted_stiffened_seat(
         aw_sel = 12.0
         q_cap = _weld_cap_N_mm(aw_sel, fue)
         checks = [
-            CheckItem("جوش سخت‌کننده به ستون", "16-15-8 / 10-2-9-2", f_ru, q_cap, "N/mm"),
+            CheckItem("جوش سخت‌کننده به ستون", "10-2-9-2 / AISC J2", f_ru, q_cap, "N/mm"),
         ]
         chosen_d = {"ns": ns, "hs": hs_mm, "ts": ts_sel, "tp": tp_sel, "aw": aw_sel, "f_ru": f_ru, "es": es, "ts_buck_req": ts_buck_req, "ts_brg_req": 0.0}
     else:
@@ -1860,7 +1860,7 @@ def design_bolted_stiffened_seat(
     # سخت‌کننده جان تیر (PLATE-1) در صورت نیاز به کنترل لهیدگی/چروکیدگی بالای نشیمن
     web_stiff = _design_beam_bearing_stiffeners(ru, dem, cfg.fy_conn_mpa, fue, cfg.available_plates_mm) if (N_mm > 0.35 * dem.d_mm or ru > 420.0) else {'needed': False}
 
-    # ورق جان پیچی (PLATE-3 سبک دیتیل زاگرس — اختیاری ولی توصیه‌شده برای نگهداری جان و نصب سریع)
+    # ورق جان پیچی (PLATE-3 — اختیاری ولی توصیه‌شده برای نگهداری جان و نصب سریع)
     wp_bolt = "M20" if dem.d_mm >= 350.0 else "M16"
     bp_w = _bolt_props(wp_bolt, cfg.bolt_grade, cfg.threads_excluded)
     n_wb = max(3, min(7, int((dem.d_mm - 2.0 * dem.k_mm - 60.0) / max(60.0, bp_w["s_min"])) + 1))
@@ -1921,7 +1921,7 @@ def choose_simple_bolted_type(dem: SimpleConnectionDemand, cfg: SimpleBoltedConf
         strat = (cfg.strategy_beam_to_beam or "AUTO").upper()
         if strat != "AUTO" and strat in BOLTED_CONN_TITLES_FA:
             return strat
-        # پیش‌فرض هوشمند تیر به تیر: ورق تکی (Shear Tab) برای برش‌های عادی، دوورقه پیچی (زاگرس) برای برش سنگین
+        # پیش‌فرض هوشمند تیر به تیر: ورق تکی (Shear Tab) برای برش‌های عادی، دوورقه پیچی به سخت‌کننده برای برش سنگین
         if dem.ru_kN > 280.0 or dem.d_mm >= 500.0:
             return "BOLT_DBL_PLATE"
         return "BOLT_SHEAR_TAB"

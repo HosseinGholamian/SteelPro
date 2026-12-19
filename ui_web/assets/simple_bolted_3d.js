@@ -1,6 +1,6 @@
 /* ui_web/assets/simple_bolted_3d.js
  * موتور نمایش سه‌بعدی تعاملی (Three.js) و نمای ۲بعدی مهندسی (SVG) برای تمام ۱۰ خانواده اتصال ساده پیچی
- * منطبق با فصل ۱۶ کتاب اصغری (بخش ۱۶-۱۵-۱ تا ۱۶-۱۵-۸)، AISC 360، مبحث ۱۰ و دیتیل‌های واقعی زاگرس
+ * منطبق با مبحث دهم مقررات ملی ساختمان ایران (۱۴۰۱) و آیین‌نامه AISC 360 (Part 10)
  */
 
 window.SimpleBolted3D = (() => {
@@ -336,7 +336,7 @@ window.SimpleBolted3D = (() => {
 
       _buildBeam(gRot, b, xBeam0, beamLen, M.beamSteel, grp, copeD, copeL, sup.botCopeNeed);
       const pl = _box(gRot, bPl, LM, tpM, M.plateOrange, [bPl / 2, 0, b.tw / 2 + tpM / 2]);
-      _tag(pl, `ورق تکی جان (PL ${g.L_mm}×${g.b_pl_mm}×${g.tp_mm})`, `a=${g.a_mm}mm | e=${g.e_mm}mm | ${g.is_conventional ? 'متداول ۱۶-۱۶' : 'گسترش‌یافته'}`, '#f97316');
+      _tag(pl, `ورق تکی جان (PL ${g.L_mm}×${g.b_pl_mm}×${g.tp_mm})`, `a=${g.a_mm}mm | e=${g.e_mm}mm | ${g.is_conventional ? 'پیکربندی متداول' : 'گسترش‌یافته'}`, '#f97316');
 
       for (const sgn of [-1, 1]) {
         _weldBead(gRot, [0.003, -LM / 2, b.tw / 2 + tpM / 2 + sgn * tpM / 2], [0.003, LM / 2, b.tw / 2 + tpM / 2 + sgn * tpM / 2], awS, M.weldRed, `جوش دوطرفه ورق تکی (2×aw=${awS}mm)`);
@@ -562,7 +562,7 @@ window.SimpleBolted3D = (() => {
       const nWb = g.web_bolt_count || 4;
       const sWb = (g.web_bolt_s_mm || 60) / 1000;
       const wpMesh = _box(root, bWp, hWp, tWp, M.stiffCyan, [bWp / 2, 0, b.tw / 2 + tWp / 2]);
-      _tag(wpMesh, `ورق جان پیچی (PLATE-3: PL ${g.web_plate_h_mm}×${g.web_plate_b_mm}×${g.web_plate_t_mm})`, `${nWb}×${g.web_bolt_name} — نگهداری جان تیر و نصب سریع (سبک زاگرس)`, '#06b6d4');
+      _tag(wpMesh, `ورق جان پیچی (PLATE-3: PL ${g.web_plate_h_mm}×${g.web_plate_b_mm}×${g.web_plate_t_mm})`, `${nWb}×${g.web_bolt_name} — نگهداری جان تیر و سهولت نصب کارگاهی`, '#06b6d4');
       for (let r = 0; r < nWb; r++) {
         const yB = (r - (nWb - 1) / 2) * sWb;
         _addBolt3D(root, [gapM + (bWp - gapM) * 0.52, yB, tWp / 2], 'z', g.web_bolt_name === 'M20' ? 20 : 16, b.tw + tWp, boltMat, M, `پیچ ورق جان ${g.web_bolt_name}`);

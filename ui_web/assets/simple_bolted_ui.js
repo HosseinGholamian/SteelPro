@@ -57,7 +57,7 @@ window.SimpleBoltedUI = (() => {
   function _ctBadge(ct) {
     const m = {
       BOLT_SHEAR_TAB:  ['ورق تکی', 'info'],
-      BOLT_DBL_PLATE:  ['دوورقه زاگرس', 'ok'],
+      BOLT_DBL_PLATE:  ['دوورقه پیچی', 'ok'],
       BOLT_2L_ALL:     ['2L تمام‌پیچی', 'info'],
       BOLT_2L_WB:      ['2L جوشی-پیچی', 'info'],
       BOLT_1L:         ['نبشی تک', 'warn'],
@@ -289,9 +289,20 @@ window.SimpleBoltedUI = (() => {
     }
   }
 
+  async function exportDXF() {
+    if (!st.types || !st.types.length) {
+      _toast('ابتدا دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی» را بزنید.', 'err');
+      return;
+    }
+    const d = await _api('export_simple_bolted_dxf_dialog', [], 'در حال تولید نقشه اتوکد DXF اتصالات مفصلی پیچی (S-05B)...');
+    if (d && !d.cancelled && d.path) {
+      _toast(`نقشه اتوکد DXF اتصالات پیچی ذخیره شد (${d.sheets || 1} شیت S-05B): ${d.path}`);
+    }
+  }
+
   return {
     runDesign, renderTypesTable, toggleMerge, selectType,
     overrideSelectedType, splitFailedSelected, mergeSelected, locateOnPlan,
-    setBottomViewMode, exportWord, exportExcel,
+    setBottomViewMode, exportWord, exportExcel, exportDXF,
   };
 })();

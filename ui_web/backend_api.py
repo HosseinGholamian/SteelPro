@@ -63,6 +63,7 @@ from reports.simple_bolted_word import export_simple_bolted_word_docx
 from reports.dxf.exporter import DXFPackageOptions, export_dxf_package
 from reports.dxf.sheet_staircase import export_staircase_dxf
 from reports.dxf.sheet_simple_connections import export_simple_connections_dxf
+from reports.dxf.sheet_simple_bolted import export_simple_bolted_dxf
 
 
 def _ok(data: Any = None, message: str = "") -> Dict[str, Any]:
@@ -1127,7 +1128,7 @@ class SteelConnBridgeAPI:
             return _err(exc)
 
     # --------------------------------------------------------------------------
-    # ۴-ب. موتور کامل اتصالات ساده (مفصلی) پیچی (فصل ۱۶ اصغری / AISC 360 / زاگرس)
+    # ۴-ب. موتور کامل اتصالات ساده (مفصلی) پیچی (مبحث ۱۰ / AISC 360)
     # --------------------------------------------------------------------------
     def _dict_to_bolted_cfg(self, d: Dict[str, Any]) -> SimpleBoltedConfig:
         grade = str(d.get("steel_grade", "ST37")).upper()
@@ -1925,6 +1926,29 @@ class SteelConnBridgeAPI:
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
+    def export_simple_bolted_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.simple_bolted_summary is None or not self.simple_bolted_summary.types:
+                return _err("ابتدا در زیرتب اتصالات مفصلی پیچی دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_SimpleBolted_S05B.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            out_p, n_sh = export_simple_bolted_dxf(
+                self.simple_bolted_summary,
+                fpath,
+                project_name=self.config.project_name,
+            )
+            out_res = Path(out_p).resolve()
+            if not out_res.exists() or out_res.stat().st_size == 0:
+                return _err(f"فایل DXF اتصالات مفصلی پیچی در مسیر {out_res} ایجاد نشد!")
+            return _ok({"path": str(out_res), "sheets": n_sh})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید DXF اتصالات مفصلی پیچی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
     def export_simple_dxf_dialog(self) -> Dict[str, Any]:
         try:
             if self.simple_summary is None or not self.simple_summary.types:
@@ -1974,6 +1998,7 @@ class SteelConnBridgeAPI:
                 snap=self.snapshot,
                 typ_summary=self.typ_summary,
                 simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
                 pz_results=self.pz_results or None,
                 bom_report=self.bom_report,
                 beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,

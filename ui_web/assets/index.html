@@ -240,7 +240,7 @@
           <div class="subtabs" style="margin-bottom:10px;">
             <button class="subtab-btn active" onclick="App.switchSubtab(this,'des-rigid')">۱. اتصالات صلب (گیردار لرزه‌ای)</button>
             <button class="subtab-btn" onclick="App.switchSubtab(this,'des-simple')">۲. اتصالات مفصلی جوشی (تیر-ستون / تیر فرعی / مورب)</button>
-            <button class="subtab-btn" onclick="App.switchSubtab(this,'des-bolted')">۳. اتصالات مفصلی پیچی (Bolted — فصل ۱۶ اصغری / زاگرس)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'des-bolted')">۳. اتصالات مفصلی پیچی (Bolted — مبحث ۱۰ / AISC 360)</button>
           </div>
 
           <div id="des-rigid" class="subtab-pane active" style="display:flex;flex-direction:column;gap:10px;">
@@ -479,12 +479,13 @@
           </div>
           <div id="des-bolted" class="subtab-pane" style="display:none;flex-direction:column;gap:10px;">
             <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <span style="font-size:12px;color:#facc15;font-weight:700;">طراحی LRFD ده خانواده اتصال مفصلی پیچی (فصل ۱۶ کتاب اصغری، AISC 360، مبحث ۱۰ و دیتیل‌های زاگرس)</span>
+              <span style="font-size:12px;color:#facc15;font-weight:700;">طراحی LRFD ده خانواده اتصال مفصلی پیچی (منطبق با مبحث دهم مقررات ملی ساختمان و آیین‌نامه AISC 360)</span>
               <div class="toolbar">
                 <button class="btn btn-success" onclick="SimpleBoltedUI.runDesign()">▶ اجرای طراحی و تیپ‌بندی مفصلی پیچی</button>
                 <button class="btn btn-primary" onclick="SimpleBoltedUI.mergeSelected()">ادغام دستی تیپ‌ها (Merge)</button>
                 <button class="btn btn-warn" onclick="SimpleBoltedUI.exportWord()">📄 دفترچه محاسبات Word پیچی</button>
                 <button class="btn btn-info" onclick="SimpleBoltedUI.exportExcel()">📊 گزارش Excel و متره پیچ/ورق</button>
+                <button class="btn btn-danger" onclick="SimpleBoltedUI.exportDXF()">📐 نقشه اتوکد DXF پیچی (S-05B)</button>
               </div>
             </div>
 
@@ -506,7 +507,7 @@
                 <div class="field"><label>تیر به تیر:</label>
                   <select id="bsStratBeam" style="width:155px;">
                     <option value="AUTO" selected>هوشمند (AUTO)</option>
-                    <option value="BOLT_DBL_PLATE">دوورقه پیچی (زاگرس)</option>
+                    <option value="BOLT_DBL_PLATE">دوورقه پیچی به سخت‌کننده</option>
                     <option value="BOLT_SHEAR_TAB">ورق تکی جان (Shear Tab)</option>
                     <option value="BOLT_2L_ALL">نبشی دوبل تمام‌پیچی</option>
                     <option value="BOLT_2L_WB">نبشی دوبل جوشی-پیچی</option>
@@ -571,7 +572,7 @@
                 <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
                   <select id="ovBsConnType" style="font-size:11px;padding:3px 6px;">
                     <option value="BOLT_SHEAR_TAB">ورق تکی جان (Shear Tab)</option>
-                    <option value="BOLT_DBL_PLATE">دوورقه پیچی (زاگرس)</option>
+                    <option value="BOLT_DBL_PLATE">دوورقه پیچی به سخت‌کننده</option>
                     <option value="BOLT_2L_ALL">نبشی دوبل تمام‌پیچی</option>
                     <option value="BOLT_2L_WB">نبشی دوبل جوشی-پیچی</option>
                     <option value="BOLT_1L">نبشی تک جان</option>
@@ -613,7 +614,7 @@
 
             <div id="boltedBottomGrid" style="display:grid;grid-template-columns:1fr;gap:12px;">
             <div id="boltedChecksCard" class="card" style="display:flex;flex-direction:column;gap:8px;">
-              <div class="card-title"><span>کنترل‌های آیین‌نامه‌ای LRFD (فصل ۱۶ اصغری / AISC 360 / مبحث ۱۰)</span></div>
+              <div class="card-title"><span>کنترل‌های آیین‌نامه‌ای LRFD (مبحث دهم / AISC 360)</span></div>
               <div class="table-wrap" style="max-height:260px;">
                 <table>
                   <thead><tr><th>عنوان کنترل</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
@@ -630,7 +631,7 @@
                   <select id="filterBoltedType" onchange="SimpleBoltedUI.renderTypesTable()" style="width:140px;">
                     <option value="ALL">همه تیپ‌های پیچی</option>
                     <option value="BOLT_SHEAR_TAB">ورق تکی (Shear Tab)</option>
-                    <option value="BOLT_DBL_PLATE">دوورقه زاگرس</option>
+                    <option value="BOLT_DBL_PLATE">دوورقه پیچی</option>
                     <option value="BOLT_STIFF_SEAT">نشیمن سخت‌شده</option>
                     <option value="BOLT_SEAT">نبشی نشیمن</option>
                     <option value="BOLT_2L_WB">2L جوشی-پیچی</option>

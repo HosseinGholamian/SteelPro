@@ -2,7 +2,7 @@
 """
 reports/simple_bolted_word.py
 دفترچه محاسبات تشریحی اتصالات ساده (مفصلی) پیچی به سبک MathCAD با معادلات بومی Word (OMML — Cambria Math)
-و شماتیک‌های ۲بعدی مهندسی (Matplotlib 180 DPI) — منطبق با فصل ۱۶ کتاب اصغری، مبحث دهم (۱۴۰۱) و AISC 360.
+و شماتیک‌های ۲بعدی مهندسی (Matplotlib 180 DPI) — منطبق با مبحث دهم مقررات ملی ساختمان (۱۴۰۱) و آیین‌نامه AISC 360 (Part 10).
 """
 
 from __future__ import annotations
@@ -39,15 +39,15 @@ def _sup_fa(kind: str) -> str:
 
 def _ctype_short(ct: str) -> str:
     return {
-        "BOLT_2L_ALL":     "نبشی دوبل تمام‌پیچی (۱۶-۱۵-۱)",
-        "BOLT_2L_WB":      "نبشی دوبل جوشی-پیچی (۱۶-۱۵-۲)",
-        "BOLT_1L":         "نبشی تک جان (۱۶-۱۵-۳)",
-        "BOLT_TEE":        "سپری ½IPE پیچی (۱۶-۱۵-۴)",
-        "BOLT_ENDPLATE":   "ورق انتهایی برشی (۱۶-۱۵-۵)",
-        "BOLT_SHEAR_TAB":  "ورق تکی جان / Shear Tab (۱۶-۱۵-۶)",
-        "BOLT_SEAT":       "نبشی نشیمن پیچی (۱۶-۱۵-۷)",
-        "BOLT_STIFF_SEAT": "نشیمن تقویت‌شده پیچی + ورق جان (۱۶-۱۵-۸)",
-        "BOLT_DBL_PLATE":  "دوورقه پیچی به سخت‌کننده (زاگرس)",
+        "BOLT_2L_ALL":     "نبشی دوبل تمام‌پیچی در جان",
+        "BOLT_2L_WB":      "نبشی دوبل جوشی-پیچی در جان",
+        "BOLT_1L":         "نبشی تک پیچی در جان",
+        "BOLT_TEE":        "سپری ½IPE پیچی در جان",
+        "BOLT_ENDPLATE":   "ورق انتهایی برشی پیچی",
+        "BOLT_SHEAR_TAB":  "ورق تکی برشی در جان (Shear Tab)",
+        "BOLT_SEAT":       "نبشی نشیمن پیچی",
+        "BOLT_STIFF_SEAT": "نشیمن تقویت‌شده پیچی + ورق جان",
+        "BOLT_DBL_PLATE":  "دوورقه پیچی به سخت‌کننده جان تیر",
         "BOLT_SKEW_TAB":   "ورق تکی مورب پیچی",
     }.get(ct, ct)
 
@@ -283,7 +283,7 @@ def _add_bolted_mathcad_omml(b: _CalcDocBuilder, grp: Any) -> None:
 
     b.add_step_banner(
         f"گام ۱: مشخصات مصالح، پیچ ({dr.bolt_grade}) و نیروهای طرح LRFD",
-        "فصل ۱۶ اصغری / بند ۱۰-۲-۹-۳ و ۱۰-۳-۲-۱۱-۲ مبحث ۱۰",
+        "بندهای ۱۰-۲-۹-۳ و ۱۰-۳-۲-۱۱-۲ مبحث دهم / AISC J3",
     )
     d_b = float(g.get("d_b_mm", 20.0))
     a_bi = 0.25 * math.pi * (d_b ** 2)
@@ -326,7 +326,7 @@ def _add_bolted_mathcad_omml(b: _CalcDocBuilder, grp: Any) -> None:
         aw_s = float(g.get("aw_sup_mm", 8.0))
         ecc = c.get("ecc", {})
         bs = c.get("block_shear", {})
-        b.add_step_banner("گام ۲: کنترل ورق تکی (برش + خمش)، پیچش گروه پیچ‌ها و جوش دوطرفه تکیه‌گاه", "بخش ۱۶-۱۵-۶ (جدول ۱۶-۱۶) / مثال ۱۶-۳۳")
+        b.add_step_banner("گام ۲: کنترل ورق تکی (برش + خمش)، پیچش گروه پیچ‌ها و جوش دوطرفه تکیه‌گاه", "بندهای ۱۰-۲-۹-۳ و ۱۰-۲-۹-۴ مبحث ۱۰ / AISC Part 10")
         steps2 = [
             (
                 "نیروی برآیند بحرانی‌ترین پیچ (برش + پیچش)",
@@ -366,7 +366,7 @@ def _add_bolted_mathcad_omml(b: _CalcDocBuilder, grp: Any) -> None:
         nr = int(g.get("n_bolts_per_col", 4))
         ecc = c.get("ecc", {})
         bs = c.get("block_shear_plates", {})
-        b.add_step_banner("گام ۲: طراحی دوورقه پیچی دوبرشه + سخت‌کننده عمودی جان تیر اصلی (سبک زاگرس)", "بندهای 10-2-9-3 و 10-2-9-4 مبحث ۱۰")
+        b.add_step_banner("گام ۲: طراحی دوورقه پیچی دوبرشه + سخت‌کننده عمودی جان تیر اصلی", "بندهای 10-2-9-3 و 10-2-9-4 مبحث ۱۰")
         steps2 = [
             (
                 "نیروی پیچ‌های دوبرشه (هر ستون n ردیف)",
@@ -393,13 +393,13 @@ def _add_bolted_mathcad_omml(b: _CalcDocBuilder, grp: Any) -> None:
         b.add_mathcad_block(steps2)
 
     elif ct in ("BOLT_2L_ALL", "BOLT_2L_WB", "BOLT_1L", "BOLT_TEE", "BOLT_ENDPLATE"):
-        b.add_step_banner(f"گام ۲: کنترل‌های اختصاصی {_ctype_short(ct)}", "فصل ۱۶ اصغری / AISC 360 Part 10")
+        b.add_step_banner(f"گام ۲: کنترل‌های اختصاصی {_ctype_short(ct)}", "بندهای ۱۰-۲-۹-۲ تا ۱۰-۲-۹-۴ مبحث ۱۰ / AISC Part 10")
         steps2 = []
         if ct == "BOLT_2L_WB" and g.get("variant") == "WELD_SUP_BOLT_WEB":
             awB = float(g.get("awB_mm", 6.0))
             f_b = float(c.get("f_ru_b_N_mm", 0.0))
             steps2.append((
-                "جوش B به تکیه‌گاه (روش بلاجت Eq. 16-79)",
+                "جوش B به تکیه‌گاه (روش بلاجت — AISC Part 10)",
                 _mv("f", "r") + _mr(" = ") + _mfrac(_mv("R", "u"), _mr("2L")) + _msqrt(_mr("1 + ") + _mfrac(_mr("12.96") + _mv("e", "2", "2"), _mv("L", "", "2")))
                 + _mr(f" = {f_b:.2f} N/mm  ≤  {0.75*0.6*fue*0.707*awB:.2f} N/mm (aw={awB:.0f}, Ret={g.get('return_c_mm',0):.0f}mm)"),
                 f"2{g.get('angle_name','')}",
@@ -407,7 +407,7 @@ def _add_bolted_mathcad_omml(b: _CalcDocBuilder, grp: Any) -> None:
             ))
         elif ct == "BOLT_TEE":
             steps2.append((
-                "ضوابط شکل‌پذیری سپری (Eq. 16-80 و 16-82)",
+                "ضوابط شکل‌پذیری دورانی سپری (AISC Part 10)",
                 _mv("a", "w,min") + _mr(f" = {c.get('awB_duct_mm',0):.2f} mm ≤ aw={g.get('awB_mm',0):.0f} mm  |  ")
                 + _mv("t", "s") + _mr(f" = {g.get('ts_mm',0):.1f} mm ≤ ") + _mfrac(_mv("d", "b"), _mr("2")) + _mr(f" + 2 = {0.5*d_b+2:.1f} mm"),
                 g.get("tee_name", ""),
@@ -435,7 +435,7 @@ def _add_bolted_mathcad_omml(b: _CalcDocBuilder, grp: Any) -> None:
 
     else:
         brg = c.get("bearing_N", {})
-        b.add_step_banner("گام ۲: طول تماس نشیمن (N)، سخت‌کننده / ساق نشیمن و پیچ‌های مهار", "بخش ۱۶-۱۵-۷ و ۱۶-۱۵-۸ (مثال‌های ۱۶-۳۴ و ۱۶-۳۵)")
+        b.add_step_banner("گام ۲: طول تماس نشیمن (N)، سخت‌کننده / ساق نشیمن و پیچ‌های مهار", "بندهای ۱۰-۲-۹-۱۰ و ۱۰-۲-۹-۳ مبحث ۱۰ / AISC J10")
         steps2 = [
             (
                 "حداقل طول تماس نشیمن (تسلیم و چروکیدگی جان)",
@@ -519,7 +519,7 @@ def add_simple_bolted_chapter(
     b.add_p(
         f"مشخصات مبنای طراحی: پیچ پرمقاومت رده {cfg.bolt_grade} | رفتار اتصال: {beh_fa} | نوع سوراخ: {cfg.hole_type} | "
         f"الکترود جوش‌های کارخانه‌ای: {cfg.electrode} | فولاد قطعات اتصال: {cfg.steel_grade} — "
-        "مراجع: مبحث دهم مقررات ملی ساختمان (ویرایش ۱۴۰۱ — بندهای ۱۰-۲-۹-۳، ۱۰-۲-۹-۴، ۱۰-۳-۲-۱۱-۲ و ۱۰-۳-۴-۲-۶-۲)، فصل ۱۶ کتاب اصغری و AISC 360.",
+        "مراجع: مبحث دهم مقررات ملی ساختمان (ویرایش ۱۴۰۱ — بندهای ۱۰-۲-۹-۳، ۱۰-۲-۹-۴، ۱۰-۳-۲-۱۱-۲ و ۱۰-۳-۴-۲-۶-۲) و آیین‌نامه AISC 360 (فصل J و بخش ۱۰).",
         size=9.4, color=b.SLATE,
     )
 
@@ -600,7 +600,7 @@ def add_simple_bolted_chapter(
     for nt in [
         "بند ۱۰-۳-۲-۱۱-۲ مبحث دهم: کلیه پیچ‌های پرمقاومت در سیستم‌های باربر لرزه‌ای باید از نوع پیش‌تنیده (PT) یا لغزش بحرانی (SC) با شرایط سطحی حداقل کلاس A (μ ≥ 0.30، عاری از رنگ، روغن و پوسته نورد) اجرا و با آچار ترک‌متر کالیبره تا نیروی پیش‌تنیدگی Tb سفت شوند.",
         "بند ۱۰-۳-۲-۱۱-۱-ب مبحث دهم: مشارکت هم‌زمان پیچ و جوش در تحمل یک مؤلفه نیروی مشترک در یک سمت اتصال مجاز نیست.",
-        "بند ۱۶-۱۵-۵ و ۱۶-۱۵-۷: در اتصالات ورق انتهایی برشی، استفاده از ورق‌های پرکننده انگشتی تا ضخامت کل 6mm بدون کاهش مقاومت مجاز است. در اتصالات نشیمنی پیچی، سوراخ ساق قائم نبشی فوقانی باید حتماً به‌صورت لوبیایی قائم (Vertical Slot) اجرا شود.",
+        "ضوابط اجرایی ورق انتهایی و نشیمن (AISC Part 10 / مبحث ۱۰): در اتصالات ورق انتهایی برشی، استفاده از ورق‌های پرکننده انگشتی تا ضخامت کل 6mm بدون کاهش مقاومت مجاز است. در اتصالات نشیمنی پیچی، سوراخ ساق قائم نبشی فوقانی باید حتماً به‌صورت لوبیایی قائم (Vertical Slot) اجرا شود.",
         "بند M2.2 آیین‌نامه AISC 360: در تیرهای فرعی با برش بال فوقانی (Cope)، گوشه داخلی برش باید با شعاع انحنای حداقل R ≥ 15 mm (پیش‌مته‌کاری و سنگ‌زنی) اجرا گردد.",
     ]:
         b.add_p(f"• {nt}", size=9.5)
@@ -623,7 +623,7 @@ def export_simple_bolted_word_docx(
         b = _CalcDocBuilder(doc)
         b.add_h(f"دفترچه محاسبات تشریحی اتصالات ساده (مفصلی) پیچی — پروژه {project_name}", level=0, size=16.5)
         b.add_p(
-            f"تاریخ تولید: {datetime.now().strftime('%Y-%m-%d  %H:%M')}  |  نرم‌افزار: SteelConnPro v2.0  |  روش طراحی: LRFD (فصل ۱۶ اصغری / مبحث ۱۰)",
+            f"تاریخ تولید: {datetime.now().strftime('%Y-%m-%d  %H:%M')}  |  نرم‌افزار: SteelConnPro v2.0  |  روش طراحی: LRFD (مبحث دهم مقررات ملی ساختمان و AISC 360)",
             size=9.5, color=b.SLATE,
         )
         add_simple_bolted_chapter(

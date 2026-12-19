@@ -489,7 +489,7 @@ def export_simple_bolted_excel(
         cfg = simple_bolted_summary.config
         s_rows = [
             ["Project Name", project_name],
-            ["Design Code", "Mabhas 10 (1401) / AISC 360 LRFD — Asghari Ch. 16"],
+            ["Design Code", "Mabhas 10 (1401) / AISC 360 LRFD (Part 10)"],
             ["Bolt Grade / Behavior / Hole", f"{cfg.bolt_grade} / {cfg.bolt_behavior} / {cfg.hole_type}"],
             ["Electrode / Steel Grade", f"{cfg.electrode} / {cfg.steel_grade}"],
             ["Total Pinned Ends", simple_bolted_summary.total_pinned_ends],

@@ -587,6 +587,7 @@ def build_framing_plan_sheets(
     snap: StructuralModelSnapshot,
     typ_summary: Optional[TypificationSummary] = None,
     simple_summary: Optional[Any] = None,
+    simple_bolted_summary: Optional[Any] = None,
     project_name: str = "SteelConnPro Project",
     consultant_name: str = "SteelConnPro Engineering",
     origin_x: float = 0.0,
@@ -635,7 +636,8 @@ def build_framing_plan_sheets(
     )
     msp = doc.modelspace()
     beam_type_map = typ_summary.beam_to_type_id if typ_summary else {}
-    simple_end_map = simple_summary.beam_to_end_types if (simple_summary and hasattr(simple_summary, 'beam_to_end_types')) else {}
+    _eff_simp = simple_summary if (simple_summary and getattr(simple_summary, 'types', None)) else simple_bolted_summary
+    simple_end_map = _eff_simp.beam_to_end_types if (_eff_simp and hasattr(_eff_simp, 'beam_to_end_types')) else {}
 
     # تشخیص مقاطعی که بیش از یک تیپ دارند (فقط برای آن‌ها کد تیپ روی پلان چاپ می‌شود؛ بقیه تمیز مثل زاگرس!)
     ambiguous_rigid_secs = set()
@@ -646,9 +648,9 @@ def build_framing_plan_sheets(
         ambiguous_rigid_secs = {s for s, tids in _r_by_sec.items() if len(tids) > 1}
 
     ambiguous_simple_tids = set()
-    if simple_summary and getattr(simple_summary, "types", None):
+    if _eff_simp and getattr(_eff_simp, "types", None):
         _s_by_key: Dict[Tuple[str, str, bool], set] = {}
-        for _g in simple_summary.types:
+        for _g in _eff_simp.types:
             _sg = "BEAM_WEB" if _g.support_kind == "BEAM_WEB" else "COLUMN"
             _is_sk = bool(getattr(_g, "skew_bucket_deg", 0) > 0)
             _s_by_key.setdefault((_g.beam_section, _sg, _is_sk), set()).add(_g.type_id)

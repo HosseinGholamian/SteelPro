@@ -3,7 +3,7 @@
 grouping/simple_bolted_typifier.py
 موتور تیپ‌بندی، ممیزی اعضا و تغییر تکی اتصالات ساده (مفصلی) پیچی:
   - بازاستفاده کامل از تشخیص توپولوژی دقیق detect_all_pinned_beam_ends در grouping/simple_typifier.py
-  - تیپ‌بندی مقطع‌محور استاندارد دفتر مشاور (سبک زاگرس: max_types_per_group=1، نام مقطع صریح بدون (+2))
+  - تیپ‌بندی مقطع‌محور استاندارد دفتر مشاور (مقطع‌محور: max_types_per_group=1، نام مقطع صریح)
     با امکان تفکیک نیرو (2 تا 4 تیپ در هر مقطع برای دهانه‌های کوتاه/بلند)
   - متدهای کامل مدیریتی برای UI:
       * override_type_connection(summary, type_id, new_conn_type, steel_grade, bolt_behavior)

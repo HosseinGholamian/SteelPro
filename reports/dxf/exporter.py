@@ -23,6 +23,7 @@ from reports.dxf.cad_standards import A1SheetManager, create_standard_dxf_doc
 from reports.dxf.sheet_beam_bracing import build_beam_bracing_detail_sheet
 from reports.dxf.sheet_staircase import build_staircase_dxf_sheets
 from reports.dxf.sheet_simple_connections import build_simple_connection_detail_sheets
+from reports.dxf.sheet_simple_bolted import build_simple_bolted_detail_sheets
 from reports.dxf.sheet_connections import (
     build_connection_detail_sheets,
     build_panel_zone_detail_sheet,
@@ -44,6 +45,7 @@ class DXFPackageOptions:
     include_plans: bool = True
     include_connections: bool = True
     include_simple_connections: bool = True
+    include_simple_bolted: bool = True
     include_panel_zone: bool = True
     include_beam_bracing: bool = True
     include_staircase: bool = True
@@ -75,6 +77,7 @@ def export_dxf_package(
     snap: StructuralModelSnapshot,
     typ_summary: Optional[TypificationSummary] = None,
     simple_summary: Optional[Any] = None,
+    simple_bolted_summary: Optional[Any] = None,
     pz_results: Optional[List[JointPanelZoneResult]] = None,
     beam_bracing_results: Optional[List[Any]] = None,
     stair_package: Optional[Any] = None,
@@ -112,7 +115,7 @@ def export_dxf_package(
                 origin_x=0.0, sheet_code="S-03",
             )
             n_fp, _ = build_framing_plan_sheets(
-                doc_pl, snap, typ_summary=typ_summary, simple_summary=simple_summary, project_name=project_name, consultant_name=opts.consultant_name,
+                doc_pl, snap, typ_summary=typ_summary, simple_summary=simple_summary, simple_bolted_summary=simple_bolted_summary, project_name=project_name, consultant_name=opts.consultant_name,
                 origin_x=next_x, group_typical_stories=opts.group_typical_stories,
                 max_sheets=opts.max_framing_sheets, sheet_code_prefix="S-04",
             )
@@ -125,19 +128,22 @@ def export_dxf_package(
 
         # ۳) دیتیل اتصالات گیردار (ایزومتریک + ۲بعدی + Schedule) + چشمه اتصال (mm)
         has_simp = bool(opts.include_simple_connections and simple_summary and getattr(simple_summary, 'types', None))
-        if (opts.include_connections and typ_summary and typ_summary.types) or has_simp or (opts.include_panel_zone and pz_results) or opts.include_beam_bracing:
+        has_bolt = bool(opts.include_simple_bolted and simple_bolted_summary and getattr(simple_bolted_summary, 'types', None))
+        if (opts.include_connections and typ_summary and typ_summary.types) or has_simp or has_bolt or (opts.include_panel_zone and pz_results) or opts.include_beam_bracing:
             doc_cn = create_standard_dxf_doc(units_mm=True)
             mgr_cn = A1SheetManager(doc_cn, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
             n_conn = build_connection_detail_sheets(mgr_cn, typ_summary, snap=snap, sheet_code_prefix="S-05") if (opts.include_connections and typ_summary and typ_summary.types) else 0
             n_simp = build_simple_connection_detail_sheets(mgr_cn, simple_summary, sheet_code_prefix="S-05S") if has_simp else 0
+            n_bolt = build_simple_bolted_detail_sheets(mgr_cn, simple_bolted_summary, sheet_code_prefix="S-05B") if has_bolt else 0
             n_pz = build_panel_zone_detail_sheet(mgr_cn, pz_results, sheet_code="S-06") if (opts.include_panel_zone and pz_results) else 0
             n_fb = build_beam_bracing_detail_sheet(mgr_cn, snap, bracing_results=beam_bracing_results, sheet_code="S-07") if opts.include_beam_bracing else 0
-            if (n_conn + n_simp + n_pz + n_fb) > 0:
+            tot_cn = n_conn + n_simp + n_bolt + n_pz + n_fb
+            if tot_cn > 0:
                 fp = out_path / "03_Connections_And_PanelZone.dxf"
                 doc_cn.saveas(fp)
-                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_conn + n_simp + n_pz + n_fb, "desc": "دیتیل اتصالات (صلب S-05 + مفصلی S-05S) + چشمه اتصال + مهار جانبی (mm)"})
-                res.total_sheets += (n_conn + n_simp + n_pz + n_fb)
-                log.info(f"✔ {fp.name} ({n_conn + n_simp + n_pz + n_fb} شیت)")
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": tot_cn, "desc": "دیتیل اتصالات (صلب S-05 + مفصلی جوشی S-05S + مفصلی پیچی S-05B) + چشمه اتصال + مهار جانبی (mm)"})
+                res.total_sheets += tot_cn
+                log.info(f"✔ {fp.name} ({tot_cn} شیت)")
 
         # ۴) نقشه برش کارگاهی CNC 1:1 (mm)
         if opts.include_cnc and bom_report and bom_report.total_sheets > 0:
