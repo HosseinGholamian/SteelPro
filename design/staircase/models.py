@@ -175,10 +175,13 @@ class StairConfigInput:
     landing_beam_profile_override: str = "AUTO"
     steel_grade: str = "ST37"
     weld_electrode: str = "E70"
-    weld_inspection: str = "SHOP_VISUAL"
+    weld_inspection: str = "MABHAS10_1401"
     support_connection_type: str = "STEEL_BEAM_DOUBLE_ANGLE"
     fc_concrete_mpa: float = 25.0
-    seismic_isolation_p6: bool = True
+    stair_seismic_mode: str = "ALL_PINNED"        # "ALL_PINNED" (مفصلی متعارف فولادی) | "SLIDING_P6" (لغزشی پیوست ۶)
+    seismic_isolation_p6: bool = False
+    conn_shear_mode: str = "ANALYSIS_ONLY"        # "ANALYSIS_ONLY" | "MAX_WITH_CAPACITY_PCT" | "CAPACITY_PCT_ONLY"
+    conn_shear_capacity_pct: float = 0.45
     lateral_bracing_at_kinks: bool = False
     confirmed_by_user: bool = False
 

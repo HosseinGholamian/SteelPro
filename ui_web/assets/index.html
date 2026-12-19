@@ -549,12 +549,26 @@
                     <option value="ST52">ST52</option>
                   </select>
                 </div>
-                <div class="field"><label>سقف تیپ/مقطع:</label>
-                  <input type="number" id="bsMaxTypes" min="1" max="4" value="1" class="ltr" style="width:52px;" />
+                <div class="field"><label>بادخور (mm):</label>
+                  <input type="number" id="bsGap" min="10" max="25" value="15" class="ltr" style="width:54px;" />
                 </div>
-                <div class="field"><label>حداقل برش %:</label>
-                  <input type="number" id="bsMinPct" min="0" max="100" value="45" class="ltr" style="width:58px;" />
+                <div class="field"><label>منبع نیروی برش Ru:</label>
+                  <select id="bsShearMode" style="width:195px;">
+                    <option value="MAX_WITH_CAPACITY_PCT" selected>بیشینه (ETABS ، درصد ظرفیت تیر)</option>
+                    <option value="ETABS_ONLY">فقط برش ثقلی LRFD ایتبس</option>
+                    <option value="CAPACITY_PCT_ONLY">درصد ظرفیت برشی/خمشی تیر</option>
+                  </select>
                 </div>
+                <div class="field"><label>حداقل % ظرفیت:</label>
+                  <input type="number" id="bsMinPct" min="0" max="100" value="45" class="ltr" style="width:54px;" />
+                </div>
+                <div class="field"><label>تلرانس ادغام (%):</label>
+                  <input type="number" id="bsMergeTol" min="10" max="100" value="45" class="ltr" style="width:54px;" />
+                </div>
+                <div class="field"><label>سقف تیپ/گروه:</label>
+                  <input type="number" id="bsMaxTypes" min="1" max="4" value="1" class="ltr" style="width:50px;" />
+                </div>
+                <label class="chk"><input type="checkbox" id="bsSeismic" checked /> کنترل یادداشت‌های لرزه‌ای مبحث ۱۰</label>
               </div>
             </div>
 
@@ -1158,11 +1172,24 @@
               </div>
               <div class="field"><label>فولاد:</label><select id="stSteel"><option value="ST37">ST37</option><option value="ST52">ST52</option></select></div>
               <div class="field"><label>الکترود:</label><select id="stWeld"><option value="E70">E70</option><option value="E60">E60</option></select></div>
-              <div class="field"><label>بازرسی جوش:</label><select id="stWeldInsp"><option value="SHOP_VISUAL">چشمی (β=0.75)</option><option value="SHOP_NDT">NDT (β=1.0)</option></select></div>
+              <div class="field"><label>ضریب جوش:</label><select id="stWeldInsp"><option value="MABHAS10_1401" selected>مبحث ۱۰-۱۴۰۱ (β=1.0)</option><option value="VISUAL_BETA075">چشمی محافظه‌کارانه (β=0.75)</option></select></div>
               <div class="field"><label>بار دیوار پاگرد(kN/m):</label><input type="number" step="0.5" id="stWallOnLand" value="4.5" class="ltr" style="width:56px;" /></div>
               <div class="field"><label>f'c بتن:</label><input type="number" id="stFc" value="25" class="ltr" style="width:52px;" /></div>
+              <div class="field"><label>سیستم لرزه‌ای اتصالات:</label>
+                <select id="stSeismicMode" style="width:205px;">
+                  <option value="ALL_PINNED" selected>همه اتصالات مفصلی متعارف (فولادی)</option>
+                  <option value="SLIDING_P6">جداسازی لغزشی لوبیایی (پیوست ۶ - ۲۸۰۰)</option>
+                </select>
+              </div>
+              <div class="field"><label>منبع برش اتصالات Ru:</label>
+                <select id="stShearMode" style="width:185px;">
+                  <option value="ANALYSIS_ONLY" selected>فقط برش واقعی تحلیل راهپله</option>
+                  <option value="MAX_WITH_CAPACITY_PCT">بیشینه (تحلیل ، % ظرفیت تیر)</option>
+                  <option value="CAPACITY_PCT_ONLY">درصد ظرفیت برشی/خمشی تیر</option>
+                </select>
+              </div>
+              <div class="field"><label>% ظرفیت:</label><input type="number" id="stShearPct" min="15" max="100" value="45" class="ltr" style="width:50px;" /></div>
               <label class="chk"><input type="checkbox" id="stKinkBrace" /> مهار جانبی دو سر رمپ</label>
-              <label class="chk"><input type="checkbox" id="stIsoP6" checked /> جداسازی پیوست ۶</label>
               <select id="stConnType" style="display:none;"><option value="STEEL_BEAM_DOUBLE_ANGLE">D1</option></select>
             </div>
             <div class="kpi-row" style="margin-bottom:10px;">
@@ -1232,6 +1259,7 @@
             <label class="chk"><input type="checkbox" id="dxfPlans" checked /> پلان ستون‌گذاری و تیرریزی (همه طبقات)</label>
             <label class="chk"><input type="checkbox" id="dxfConn" checked /> اتصالات صلب (S-05)</label>
             <label class="chk"><input type="checkbox" id="dxfSimple" checked /> اتصالات مفصلی جوشی (S-05S)</label>
+            <label class="chk"><input type="checkbox" id="dxfSimpleBolted" checked /> اتصالات مفصلی پیچی (S-05B)</label>
             <label class="chk"><input type="checkbox" id="dxfPz" checked /> چشمه اتصال</label>
             <label class="chk"><input type="checkbox" id="dxfFb" checked /> مهار جانبی تیر (Fly-Brace)</label>
             <label class="chk"><input type="checkbox" id="dxfStair" checked /> دیتیل اجرایی راهپله (S-08A/B)</label>

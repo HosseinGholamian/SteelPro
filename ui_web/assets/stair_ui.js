@@ -115,7 +115,10 @@ const StairUI = (() => {
       weld_inspection: $('stWeldInsp').value,
       support_connection_type: $('stConnType').value,
       fc_concrete_mpa: _num('stFc', 25.0),
-      seismic_isolation_p6: $('stIsoP6').checked,
+      stair_seismic_mode: $('stSeismicMode') ? $('stSeismicMode').value : 'ALL_PINNED',
+      seismic_isolation_p6: ($('stSeismicMode') ? $('stSeismicMode').value === 'SLIDING_P6' : false),
+      conn_shear_mode: $('stShearMode') ? $('stShearMode').value : 'ANALYSIS_ONLY',
+      conn_shear_capacity_pct: (Number($('stShearPct') ? $('stShearPct').value : 45) || 45) / 100.0,
       lateral_bracing_at_kinks: $('stKinkBrace').checked,
       wall_dead_on_landing_beam_kN_m: _num('stWallOnLand', 4.5),
       confirmed_by_user: st.confirmed,
@@ -987,7 +990,7 @@ const StairUI = (() => {
     const c = pkg.connections, k = st.activeViewKey;
     let detailObj = c.detail1_double_angle, descHtml = '';
     if (k === 'FULL') {
-      descHtml = `<div><b>نمای کل دستگاه پله (${pkg.architecture.stair_layout}):</b> ${pkg.architecture.n_risers_total} پله | شمشیری <b>${pkg.stringer.profile_name}</b> | تیر پاگرد <b>${pkg.landing_beam.profile_name}</b> | درز پیوست ۶: <b>${pkg.architecture.seismic_gap_p6_mm}mm</b></div>`;
+      descHtml = `<div><b>نمای کل دستگاه پله (${pkg.architecture.stair_layout}):</b> ${pkg.architecture.n_risers_total} پله | شمشیری <b>${pkg.stringer.profile_name}</b> | تیر پاگرد <b>${pkg.landing_beam.profile_name}</b> | سیستم اتصال: <b>${pkg.config.seismic_isolation_p6 ? ('جداسازی لغزشی لوبیایی پیوست ۶ (' + pkg.architecture.seismic_gap_p6_mm + 'mm)') : 'همه اتصالات مفصلی متعارف (فولادی)'}</b> | Ru طرح اتصال: <b>${c.ru_stringer_design_kN || pkg.stringer.vu_max_kN} kN</b></div>`;
     } else if (k === 'D1') {
       const d = c.detail1_double_angle; detailObj = d;
       descHtml = `<div><b>${d.conn_code}:</b> دو نبشی <b>2×${d.angle_profile} (L=${d.angle_length_mm}mm)</b> | جوش A (برش+پیچش): fur=${d.fur_a_N_mm} N/mm ⇒ <b>aw=${d.aw_a_sel_mm}mm</b> | جوش B (برش+خمش): qur=${d.qur_b_N_mm} N/mm ⇒ <b>aw=${d.aw_b_sel_mm}mm</b></div>`;
@@ -1002,7 +1005,7 @@ const StairUI = (() => {
       descHtml = `<div><b>${d.conn_code}:</b> صفحه ستون <b>PL ${d.plate_l_mm}×${d.plate_b_mm}×${d.plate_t_mm}mm</b> | ${d.anchor_count}×M${d.anchor_diam_mm} | fp=${d.bearing_stress_mpa}/${d.bearing_capacity_mpa} MPa</div>`;
     } else if (k === 'P6') {
       const d = c.detail_p6_sliding; detailObj = d;
-      descHtml = `<div><b>${d.conn_code}:</b> درز جداسازی <b>${d.seismic_gap_mm}mm</b> | سوراخ لوبیایی <b>L=${d.slot_length_mm}mm</b> | نشیمن ایمن <b>${d.seat_bearing_len_mm}mm</b></div>`;
+      descHtml = d.is_active ? `<div><b>${d.conn_code}:</b> درز جداسازی <b>${d.seismic_gap_mm}mm</b> | سوراخ لوبیایی <b>L=${d.slot_length_mm}mm</b> | نشیمن ایمن <b>${d.seat_bearing_len_mm}mm</b></div>` : `<div><b>${d.conn_code}:</b> <span style="color:#4ade80;">${d.title_fa}</span> — ${d.pad_material_note}</div>`;
     }
 
     $('stConnSummaryBox').innerHTML = descHtml;

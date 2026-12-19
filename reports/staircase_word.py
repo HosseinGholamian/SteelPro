@@ -1108,7 +1108,7 @@ def _write_section2_loading(
             )
         layer_steps.append((ly.name_fa, expr, f"{bd.load_kN_m2:.3f} kN/m²", None))
 
-    # وزن پروفیل‌های فولادی شمشیری + ۱۲٪ متعلقات (توصیه صفحه ۵۲ راهنمای سبزسازه)
+    # وزن پروفیل‌های فولادی شمشیری + ۱۲٪ متعلقات (متعلقات اتصال، ورق‌ها و برشگیرها)
     w_prof = prof["w_kg_m"]
     n_str = max(2, int(cfg.stringers_per_flight))
     layer_steps.append((
@@ -1618,8 +1618,8 @@ def _write_double_angle_mathcad(
         (
             "گام ۶ (جوش A): مؤلفه‌های تنش برش مستقیم و پیچش در نقطه بحرانی",
             _mv("f", "uvy1") + _mr(" = ") + _mfrac(_mv("V", "u,1"), _mv("A", "w")) + _mr(f" = {det.fuvy1_N_mm:.1f}  ,  ")
-            + _mv("f", "uvy2") + _mr(" = ") + _mfrac(_mv("T", "u,1") + _mr("(") + _mv("L", "a") + _mr("/2)"), _mv("J", "w")) + _mr(f" = {det.fuvy2_N_mm:.1f}  ,  ")
-            + _mv("f", "ux") + _mr(" = ") + _mfrac(_mv("T", "u,1") + _mr("(") + _mv("l", "h") + _mr("-") + _mv("x", "g") + _mr(")"), _mv("J", "w")) + _mr(f" = {det.fux_N_mm:.1f} N/mm"),
+            + _mv("f", "uvy2") + _mr(" = ") + _mfrac(_mv("T", "u,1") + _mr("(") + _mv("l", "h") + _mr("-") + _mv("x", "g") + _mr(")"), _mv("J", "w")) + _mr(f" = {det.fuvy2_N_mm:.1f}  ,  ")
+            + _mv("f", "ux") + _mr(" = ") + _mfrac(_mv("T", "u,1") + _mr("(") + _mv("L", "a") + _mr("/2)"), _mv("J", "w")) + _mr(f" = {det.fux_N_mm:.1f} N/mm"),
             "تحلیل الاستیک خط جوش",
             None,
         ),
@@ -1632,12 +1632,11 @@ def _write_double_angle_mathcad(
             det.fur_a_N_mm <= cap_a,
         ),
         (
-            "گام ۸ (جوش B روی تیر تکیه‌گاهی): تنش خمشی qx، برشی qy و برآیند",
-            _mv("q", "x") + _mr(" = ") + _mfrac(_mr("3") + _mv("R", "u") + _mv("e", "a"), _mv("L", "a", "2"))
-            + _mr(" = ") + _mfrac(_mr(f"3×{det.ru_kN*1000:.0f}×{det.e_a_mm:.2f}"), _mr(f"{la:.0f}") + _mv("", "", "2"))
-            + _mr(f" = {det.qx_b_N_mm:.1f} N/mm   |   ")
-            + _mv("q", "y") + _mr(" = ") + _mfrac(_mv("R", "u"), _mr("2") + _mv("L", "a")) + _mr(f" = {det.qy_b_N_mm:.1f} N/mm"),
-            "فرض برش یکنواخت + خمش خطی",
+            "گام ۸ (جوش B روی تکیه‌گاه — روش بلاجت AISC Part 10): مؤلفه‌های qx و qy",
+            _mv("q", "y") + _mr(" = ") + _mfrac(_mv("R", "u"), _mr("2") + _mv("L", "a")) + _mr(f" = {det.qy_b_N_mm:.1f} N/mm   |   ")
+            + _mv("q", "x") + _mr(" = ") + _mv("q", "y") + _mr(" × ") + _mfrac(_mr("3.6") + _mv("e", "2"), _mv("L", "a"))
+            + _mr(f" = {det.qy_b_N_mm:.1f}×(3.6×{det.angle_leg_mm:.0f}/{la:.0f}) = {det.qx_b_N_mm:.1f} N/mm"),
+            "روش بلاجت (AISC Part 10 | e2=leg)",
             None,
         ),
         (

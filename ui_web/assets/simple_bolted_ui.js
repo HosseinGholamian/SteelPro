@@ -84,9 +84,12 @@ window.SimpleBoltedUI = (() => {
       steel_grade:           steel,
       fy_conn_mpa:           steel === 'ST52' ? 360.0 : 240.0,
       fu_conn_mpa:           steel === 'ST52' ? 520.0 : 370.0,
-      max_types_per_group:   Number($('bsMaxTypes') ? $('bsMaxTypes').value : 1) || 1,
+      gap_mm:                Number($('bsGap') ? $('bsGap').value : 15) || 15,
+      min_shear_mode:        $('bsShearMode') ? $('bsShearMode').value : 'MAX_WITH_CAPACITY_PCT',
       min_shear_capacity_pct: (Number($('bsMinPct') ? $('bsMinPct').value : 45) || 45) / 100.0,
-      seismic_project:       true,
+      merge_tolerance_pct:   (Number($('bsMergeTol') ? $('bsMergeTol').value : 45) || 45) / 100.0,
+      max_types_per_group:   Number($('bsMaxTypes') ? $('bsMaxTypes').value : 1) || 1,
+      seismic_project:       $('bsSeismic') ? !!$('bsSeismic').checked : true,
     };
   }
 
