@@ -1780,6 +1780,13 @@ function _buildFlyBrace3D(item) {
       const vp = _getOrCreate(hostId, { supports3D: false });
       vp.render({ svgHtml, threeBuilder: null, data: null, onBind2D });
     },
+    setViewBox(hostId, vb) {
+      const vp = instances.get(hostId);
+      if (!vp || !vb) return;
+      vp._svgCurVB = { x: vb.x, y: vb.y, w: vb.w, h: vb.h };
+      const svg = vp.stage2D && vp.stage2D.querySelector('svg');
+      if (svg) svg.setAttribute('viewBox', `${vb.x.toFixed(2)} ${vb.y.toFixed(2)} ${vb.w.toFixed(2)} ${vb.h.toFixed(2)}`);
+    },
     resetView(hostId) {
       const vp = instances.get(hostId);
       if (vp) vp._resetView();

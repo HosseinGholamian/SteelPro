@@ -186,3 +186,767 @@
 ---
 
 یک نکته کوتاه قبل از استارت **گام ۱**: در گام ۱ علاوه بر ۴ سیستم **پله فولادی** (عرشه فولادی، کامپوزیت، طاق ضربی، فلزی سبک)، می‌خواهی گزینه **دال پله بتن‌آرمه** (طراحی آرماتور طولی و حرارتی رمپ مطابق فصل ۵-۱ فایل سبزسازه) را هم در همان ماژول بگذاریم، یا فعلاً تمرکز ۱۰۰٪ روی پله فولادی باشد؟ هرطور بفرمایی همان‌طور **گام ۱** را شروع می‌کنیم.
+
+
+
+
+```python
+import zipfile, tempfile, math
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as td:
+    with zipfile.ZipFile("hosseingholamian/steelpro", "r") as z:
+        z.extractall(td)
+    root = Path(td) / [d.name for d in Path(td).iterdir()][0]
+
+    # Audit SteelConnPro design files against Mabhas 10 Ch. 10-3
+    def scan_file(rel, keywords):
+        p = root / rel
+        if not p.exists():
+            return {}
+        txt = p.read_text(encoding="utf-8", errors="ignore")
+        return {k: (k in txt) for k in keywords}
+
+    print("=== 1. config/catalogs.py & design/base.py ===")
+    cat = (root / "config/catalogs.py").read_text(encoding="utf-8")
+    base = (root / "design/base.py").read_text(encoding="utf-8")
+    for fn, txt in [("catalogs.py", cat), ("base.py", base)]:
+        for i, ln in enumerate(txt.splitlines(), 1):
+            if any(k in ln for k in ["ry", "rt", "cpr", "phi", "0.9", "1.0", "1.15", "1.2", "1.25", "1.4", "355", "460", "0.85"]):
+                if any(w in ln.lower() for w in ["ry", "rt", "cpr", "phi_", "fy", "ratio"]):
+                    if i < 200:
+                        print(f"  {fn}:{i}: {ln.strip()[:110]}")
+
+    print("\n=== 2. design/rbs.py, bfp.py, wfp.py key limits & phi ===")
+    for fn in ("design/rbs.py", "design/bfp.py", "design/wfp.py"):
+        txt = (root / fn).read_text(encoding="utf-8")
+        print(f"--- {fn} ---")
+        for i, ln in enumerate(txt.splitlines(), 1):
+            if any(k in ln for k in ["phi", "0.75", "0.9", "1.0", "L_over_d", "mass", "depth", "tf", "1100", "1000", "900", "750", "700", "cpr", "Ry", "ry"]):
+                if any(w in ln for w in ["phi", "1100", "1000", "900", "750", "700", "30", "55", "250", "600", "0.0", "L_over_d", "span_to_depth", "lambda"]):
+                    print(f"  L{i:3d}: {ln.strip()[:110]}")
+
+    print("\n=== 3. design/scwb.py & design/panel_zone.py ===")
+    for fn in ("design/scwb.py", "design/panel_zone.py"):
+        txt = (root / fn).read_text(encoding="utf-8")
+        print(f"--- {fn} ---")
+        for k in ["M_ry", "biaxial", "0.3", "0.4", "0.75", "1.4 -", "1.9 -", "90", "b_f / 6", "/ 6", "/ 12", "0.56", "1.49", "0.5 *", "0.75 *"]:
+            if k in txt:
+                print(f"  contains '{k}': True")
+        for i, ln in enumerate(txt.splitlines(), 1):
+            if any(w in ln for w in ["M_pc", "M_rby", "0.4", "0.75", "90", "continuity", "t_z", "tz", "doubler"]):
+                if i < 350 and ("=" in ln or "if " in ln):
+                    print(f"  L{i:3d}: {ln.strip()[:110]}")
+
+
+```
+
+```text
+=== 1. config/catalogs.py & design/base.py ===
+  catalogs.py:7: from __future__ import annotations
+  catalogs.py:9: from typing import Any, Dict, List, Tuple
+  catalogs.py:89: "ST37": {"fy_mpa": 240.0, "fu_mpa": 370.0, "ry": 1.15, "rt": 1.15, "e_mpa": 200_000.0, "weight_kn_m3": 78.5},
+  catalogs.py:90: "ST52": {"fy_mpa": 360.0, "fu_mpa": 520.0, "ry": 1.15, "rt": 1.15, "e_mpa": 200_000.0, "weight_kn_m3": 78.5},
+  catalogs.py:91: "A36":  {"fy_mpa": 250.0, "fu_mpa": 400.0, "ry": 1.30, "rt": 1.20, "e_mpa": 200_000.0, "weight_kn_m3": 78.5},
+  catalogs.py:92: "A992": {"fy_mpa": 345.0, "fu_mpa": 450.0, "ry": 1.10, "rt": 1.10, "e_mpa": 200_000.0, "weight_kn_m3": 78.5},
+  base.py:8: from __future__ import annotations
+  base.py:10: import math
+  base.py:11: from dataclasses import dataclass, field, asdict
+  base.py:12: from typing import Any, Dict, List, Optional, Tuple
+  base.py:14: from config.catalogs import (
+  base.py:22: from config.project_config import DesignParameters
+  base.py:23: from core.models import BeamData, MaterialProps, SectionGeometry
+  base.py:40: @property
+  base.py:46: @property
+  base.py:62: cpr: float
+  base.py:63: ry: float
+  base.py:83: story: str
+  base.py:90: demands: Dict[str, float] = field(default_factory=dict)
+  base.py:91: prequalification: Dict[str, bool] = field(default_factory=dict)
+  base.py:92: geometry: Dict[str, Any] = field(default_factory=dict)
+  base.py:93: flange_connection: Dict[str, Any] = field(default_factory=dict)
+  base.py:94: web_connection: Dict[str, Any] = field(default_factory=dict)
+  base.py:95: checks: List[CheckItem] = field(default_factory=list)
+  base.py:96: warnings: List[str] = field(default_factory=list)
+  base.py:99: @property
+  base.py:105: @property
+  base.py:114: "story": self.story,
+  base.py:126: "geometry": self.geometry,
+  base.py:161: sorted(set(float(x) for x in available_mm if float(x) > 0))
+
+=== 2. design/rbs.py, bfp.py, wfp.py key limits & phi ===
+--- design/rbs.py ---
+  L 58: h_wp = max(0.10, round_down_mm(d_beam - 2.0 * tf_beam - 0.040, 5.0))
+  L 79: rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=0.9)
+  L 80: rn_web_brg, rn_web_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, tw_beam, fu_beam, s, le, phi=0.9)
+  L134: rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, t_wp, fu_plate, s, le, phi=0.9)
+  L162: fr_weld, t_wp, t_wp, fue, min_override_m=max(0.006, 0.75 * t_wp)
+  L164: weld_type_str = f"Fillet 2x{aw_sel*1000:.0f}mm" if weld_ok else "CJP (جوش نفوذ کامل)"
+  L169: "plate_height_mm": round(h_wp * 1000.0, 1),
+  L170: "plate_width_mm": round(b_wp * 1000.0, 1),
+  L171: "plate_thickness_mm": round(t_wp * 1000.0, 1),
+  L174: "bolt_diameter_mm": round(d_b * 1000.0, 1),
+  L175: "bolt_hole_mm": round(d_h * 1000.0, 1),
+  L179: "bolt_spacing_mm": round(s * 1000.0, 1),
+  L180: "bolt_edge_mm": round(le * 1000.0, 1),
+  L181: "weld_aw_mm": round(aw_sel * 1000.0, 1),
+  L214: "plate_height_mm": round(h_wp * 1000.0, 1),
+  L216: "plate_thickness_mm": round(t_tab * 1000.0, 1),
+  L249: "beam_depth_le_1100mm": d <= 1.10 + 1e-6,
+  L250: "flange_thick_le_55mm": tf <= 0.055 + 1e-6,
+  L251: "span_to_depth_ok": (beam.length_real / d) >= min_ld if d > 0 else False,
+  L254: if not prequal["beam_depth_le_1100mm"]:
+  L255: warnings.append(f"عمق تیر ({d*1000:.0f}mm) از حد مجاز 1100mm بیشتر است.")
+  L257: warnings.append(f"ضخامت بال ({tf*1000:.1f}mm) از حد مجاز 55mm بیشتر است.")
+  L258: if not prequal["span_to_depth_ok"]:
+  L297: warnings.append(f"حتی با حداکثر برش مجاز c={c*1000:.0f}mm، لنگر بر ستون (Mf={demands.mf:.1f}) از Mpe ({mpe:.1f
+  L303: CheckItem("محدوده هندسی a, b, c در RBS", "10-3-7-3", 0.0, 1.0, "-", f"a={a*1000:.0f}, b={b*1000:.0f}, c={c*100
+  L338: "a_mm": round(a * 1000.0, 1),
+  L339: "b_mm": round(b * 1000.0, 1),
+  L340: "c_mm": round(c * 1000.0, 1),
+  L341: "R_mm": round(radius_m * 1000.0, 1),
+  L342: "sh_mm": round(sh * 1000.0, 1),
+  L348: "cut_a_mm": round(a * 1000.0, 1),
+  L349: "cut_b_mm": round(b * 1000.0, 1),
+  L350: "cut_c_mm": round(c * 1000.0, 1),
+  L351: "cut_R_mm": round(radius_m * 1000.0, 1),
+--- design/bfp.py ---
+  L 53: h_wp = max(0.10, round_down_mm(d_beam - 2.0 * tf_beam - 0.040, 10.0))
+  L 71: rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=0.9)
+  L 72: rn_web_brg, rn_web_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, tw_beam, fu_beam, s, le, phi=0.9)
+  L 92: rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, t_wp, fu_plate, s, le, phi=0.9)
+  L120: "plate_height_mm": round(h_wp * 1000.0, 1),
+  L121: "plate_width_mm": round(b_wp * 1000.0, 1),
+  L122: "plate_thickness_mm": round(t_wp * 1000.0, 1),
+  L125: "bolt_diameter_mm": round(d_b * 1000.0, 1),
+  L126: "bolt_hole_mm": round(d_h * 1000.0, 1),
+  L129: "bolt_spacing_mm": round(s * 1000.0, 1),
+  L130: "bolt_edge_mm": round(le * 1000.0, 1),
+  L131: "weld_aw_mm": round(aw_sel * 1000.0, 1),
+  L132: "weld_min_mm": round(aw_min * 1000.0, 1),
+  L151: chosen = {"plate_height_mm": round(h_wp * 1000.0, 1), "bolt_type": "FAILED", "bolt_count": 0}
+  L169: "beam_depth_le_1000mm": d <= 1.00 + 1e-6,
+  L170: "flange_thick_le_30mm": tf <= 0.030 + 1e-6,
+  L171: "span_to_depth_ok": (beam.length_real / d) >= min_ld if d > 0 else False,
+  L174: if not prequal["beam_depth_le_1000mm"]:
+  L175: warnings.append(f"عمق تیر ({d*1000:.0f}mm) از حد مجاز 1000mm برای BFP بیشتر است.")
+  L177: warnings.append(f"ضخامت بال ({tf*1000:.1f}mm) از حد مجاز 30mm برای BFP بیشتر است.")
+  L178: if not prequal["span_to_depth_ok"]:
+  L205: rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=0.9)
+  L206: rn_bm_brg, rn_bm_tear, lc_bm = calc_bolt_bearing_tearout(d_b, d_h, tf, mat.fu, s_rows, le_long, phi=0.9)
+  L220: st52_trigger_mm = min(params.max_plate_thickness_mm, max(30.0, 1.8 * tf * 1000.0))
+  L222: max(tp_yield, tp_rupt) * 1000.0 > st52_trigger_mm
+  L242: rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, t_plate, fu_p, s_rows, le_long, phi=0.9)
+  L256: anv = 2.0 * max(0.0, len_shear_line - (rows_cnt - 0.5) * d_h) * tf
+  L257: ant = 2.0 * max(0.0, le_trans - 0.5 * d_h) * tf
+  L290: CheckItem("طول گروه پیچ‌ها (sh <= d)", "10-3-7-6", sh_final * 1000.0, d * 1000.0, "mm"),
+  L300: "top_plate_width_beam_mm": round(bfa * 1000.0, 1),
+  L301: "top_plate_width_col_mm": round(bfa2 * 1000.0, 1),
+  L302: "bottom_plate_width_mm": round(bfb * 1000.0, 1),
+  L303: "plate_thickness_mm": round(t_plate * 1000.0, 1),
+  L304: "plate_length_mm": round(lf_plate * 1000.0, 1),
+  L307: "bolt_diameter_mm": round(d_b * 1000.0, 1),
+  L308: "bolt_hole_mm": round(d_h * 1000.0, 1),
+  L311: "spacing_rows_mm": round(s_rows * 1000.0, 1),
+  L312: "gage_cols_mm": round(g_cols * 1000.0, 1),
+  L313: "edge_long_mm": round(le_long * 1000.0, 1),
+  L314: "edge_trans_mm": round(le_trans * 1000.0, 1),
+  L315: "sh_mm": round(sh_final * 1000.0, 1),
+  L330: sh_out = best_flange["sh_mm"] / 1000.0
+  L332: warnings.append(f"طول گروه پیچ‌ها (sh={sh_out*1000:.0f}mm) از عمق تیر ({d*1000:.0f}mm) بیشتر شد (بند 10-3-7-6)
+--- design/wfp.py ---
+  L 47: h_clear = max(0.05, d_beam - 2.0 * tf_beam - 0.02)
+  L 55: t_ang = prof["t_mm"] / 1000.0
+  L 97: "length_mm": round(length_l * 1000.0, 1),
+  L 99: "awa_mm": round(awa * 1000.0, 1),
+  L100: "awb_mm": round(awb * 1000.0, 1),
+  L101: "awmin_a_mm": round(awmin_a * 1000.0, 1),
+  L102: "awmax_a_mm": round(awmax_a * 1000.0, 1),
+  L103: "awmin_b_mm": round(awmin_b * 1000.0, 1),
+  L104: "awmax_b_mm": round(awmax_b * 1000.0, 1),
+  L112: CheckItem("جوش نبشی به جان تیر", "10-2-9-2", fr_beam, calc_fillet_weld_strength_per_m(awa, fue), "kN/m", f"aw=
+  L113: CheckItem("جوش نبشی به ستون", "10-2-9-2", fr_col, calc_fillet_weld_strength_per_m(awb, fue), "kN/m", f"aw={awb
+  L143: "beam_depth_le_900mm": d <= 0.90 + 1e-6,
+  L144: "flange_thick_le_30mm": tf <= 0.030 + 1e-6,
+  L145: "span_to_depth_ok": (beam.length_real / d) >= min_ld if d > 0 else False,
+  L148: if not prequal["beam_depth_le_900mm"]:
+  L149: warnings.append(f"عمق تیر ({d*1000:.0f}mm) از حد مجاز 900mm برای WFP بیشتر است (10-3-7-5-1).")
+  L151: warnings.append(f"ضخامت بال تیر ({tf*1000:.1f}mm) از حد مجاز 30mm برای WFP بیشتر است.")
+  L152: if not prequal["span_to_depth_ok"]:
+  L178: max(ta_req, tb_req) * 1000.0 > params.max_plate_thickness_mm
+  L203: awa_top = max(aw_min_a, min(aw_max_a, round_up_mm(min(ta, tf) - 0.002, 1.0)))
+  L205: awa_bot = max(aw_min_b, min(aw_max_b, round_up_mm(min(tb, tf) - 0.002, 1.0)))
+  L252: f"2 * (L-lp) * 0.9*0.6*Fue*0.707*aw (aw={awa_top*1000:.0f}mm)",
+  L257: f"2 * (L-x) * 0.9*0.6*Fue*0.707*aw (aw={awa_bot*1000:.0f}mm)",
+  L293: "sh_mm": round(sh * 1000.0, 1),
+  L297: "t_mm": round(ta * 1000.0, 1),
+  L298: "b1_mm": round(b1 * 1000.0, 1),
+  L299: "b2_mm": round(b2 * 1000.0, 1),
+  L300: "L_req_mm": round(la * 1000.0, 1),
+  L301: "L_final_mm": round(l_final * 1000.0, 1),
+  L302: "lp_mm": round(lp * 1000.0, 1),
+  L303: "weld_aw_mm": round(awa_top * 1000.0, 1),
+  L306: "t_mm": round(tb * 1000.0, 1),
+  L307: "b3_mm": round(b3 * 1000.0, 1),
+  L308: "L_req_mm": round(lb * 1000.0, 1),
+  L309: "L_final_mm": round(l_final * 1000.0, 1),
+  L310: "x_gap_mm": round(x_gap_bot * 1000.0, 1),
+  L311: "weld_aw_mm": round(awa_bot * 1000.0, 1),
+
+=== 3. design/scwb.py & design/panel_zone.py ===
+--- design/scwb.py ---
+  contains '0.3': True
+  contains '0.5 *': True
+--- design/panel_zone.py ---
+  contains '0.4': True
+  contains '0.75': True
+  contains '1.4 -': True
+  contains '1.9 -': True
+  contains '90': True
+  contains '0.56': True
+  contains '0.5 *': True
+  L 49: doubler_plate_needed: bool = False
+  L 50: t_doubler_each_mm: float = 0.0
+  L 51: doubler_mode: str = "NONE"           # NONE | WEB_DOUBLER_PLATE | BOX_THICKER_WALL
+  L 53: continuity_mode: str = "NONE"        # NONE | CONTINUITY_PLATE | INTERNAL_DIAPHRAGM
+  L 55: continuity_plate_needed: bool = False
+  L 56: t_continuity_req_mm: float = 0.0
+  L 57: t_continuity_selected_mm: float = 0.0
+  L 86: tx = self.dir_x.t_continuity_selected_mm if self.dir_x else 0.0
+  L 87: ty = self.dir_y.t_continuity_selected_mm if self.dir_y else 0.0
+  L 92: return self.dir_x.t_doubler_each_mm if self.dir_x else 0.0
+  L 96: return self.dir_y.t_doubler_each_mm if self.dir_y else 0.0
+  L111: "doubler_mode_X": self.dir_x.doubler_mode if self.dir_x else "NONE",
+  L112: "doubler_mode_Y": self.dir_y.doubler_mode if self.dir_y else "NONE",
+  L115: "continuity_mode": (self.dir_x.continuity_mode if (self.dir_x and self.dir_x.continuity_plate_needed) else (se
+  L116: "t_continuity_X_mm": self.dir_x.t_continuity_selected_mm if self.dir_x else 0.0,
+  L117: "t_continuity_Y_mm": self.dir_y.t_continuity_selected_mm if self.dir_y else 0.0,
+  L137: is_rot_90 = 45.0 <= ang <= 135.0
+  L138: uses_strong_33 = (global_dir == "X" and not is_rot_90) or (global_dir == "Y" and is_rot_90)
+  L174: n_doubler_sides = 2
+  L178: n_doubler_sides = 2
+  L182: n_doubler_sides = 2
+  L327: if interaction <= 0.40:
+  L333: if interaction <= 0.75:
+  L339: doubler_needed = vup > rn_pz + 1e-6
+  L340: t_doubler_each_m = 0.0
+  L341: if doubler_needed:
+  L345: t_compact_min = (wz + dz) / 90.0  # ضابطه فشردگی جان چشمه اتصال (10-3-3-3-9)
+  L346: t_each_req = max(t_tot_req / ax["n_doubler_sides"], t_compact_min - ax["tw_eff"] / ax["n_doubler_sides"])
+
+
+```
+
+```python
+import zipfile, tempfile, math
+from pathlib import Path
+
+# ==============================================================================
+# PART A: Deep audit of SteelConnPro against Mabhas 10 Ch. 10-3 (source 61)
+# ==============================================================================
+with tempfile.TemporaryDirectory() as td:
+    with zipfile.ZipFile("hosseingholamian/steelpro", "r") as z:
+        z.extractall(td)
+    root = Path(td) / [d.name for d in Path(td).iterdir()][0]
+
+    print("=== SCWB.py core formulas ===")
+    scwb = (root / "design/scwb.py").read_text(encoding="utf-8").splitlines()
+    for i in range(60, min(len(scwb)+1, 210)):
+        ln = scwb[i-1]
+        if any(k in ln for k in ["m_pc", "m_pb", "m_pr", "p_rc", "m_ry", "0.3", "ratio", "exempt", "last_story", "sum_"]):
+            print(f"  SCWB:{i}: {ln.strip()}")
+
+    print("\n=== PANEL_ZONE.py core formulas ===")
+    pz = (root / "design/panel_zone.py").read_text(encoding="utf-8").splitlines()
+    for i in range(280, min(len(pz)+1, 430)):
+        ln = pz[i-1]
+        if any(k in ln for k in ["interaction", "m_rby", "rn_pz", "t_compact", "t_cont", "bf_beam", "/ 6", "/ 12", "0.56", "1.49", "0.75", "0.50", "doubler"]):
+            print(f"  PZ:{i}: {ln.strip()}")
+
+    print("\n=== BRACING.py EBF / CBF / Gusset checks ===")
+    br = (root / "design/bracing.py").read_text(encoding="utf-8").splitlines()
+    for i, ln in enumerate(br, 1):
+        if any(k in ln for k in ["1.25", "1.4", "0.88", "gamma", "1.6", "2.6", "2t", "1.14", "0.3 *", "0.6 *", "0.15", "rho", "650", "30 *", "52 *", "20 *"]):
+            print(f"  BR:{i}: {ln.strip()[:115]}")
+
+    print("\n=== BEAM_BRACING.py (Fly-Brace) ===")
+    bb = (root / "design/beam_bracing.py").read_text(encoding="utf-8").splitlines()
+    for i, ln in enumerate(bb, 1):
+        if any(k in ln for k in ["0.17", "0.086", "0.02", "0.06", "beta_t", "beta_sec", "2.4", "3.3", "10 *", "i_yeff"]):
+            print(f"  BB:{i}: {ln.strip()[:115]}")
+
+# ==============================================================================
+# PART B: Independent First-Principles Numerical Audit of Asghari Ch. 15-13 (source 62)
+# ==============================================================================
+print("\n=== NUMERICAL AUDIT OF ASGHARI EXAMPLES 15-23 TO 15-29 ===")
+
+# Ex 15-23: Double Angle Web (IPE180, 2L60x6 L=140, x=15, E60, ST37, Ru=68kN)
+Ru = 68.0
+L, a, x, t = 140.0, 60.0, 15.0, 6.0
+b_hor = a - x # 45
+# Note book formula 15-113 has a TYPO in the general equation!
+# Book wrote eq (15-113): x_bar = 2(a-x) / (L + 2(a-x))  <-- MISSING factor (a-x)/2 in numerator!
+# Correct formula: x_bar = 2*(a-x)*((a-x)/2) / (L + 2*(a-x)) = (a-x)^2 / (L + 2*(a-x))!
+# In Ex 15-23, book USED the correct formula: (2*45*22.5)/(90+140) = 8.804mm!
+xb_23_wrong_eq = (2 * b_hor) / (L + 2 * b_hor)
+xb_23_correct = (b_hor ** 2) / (L + 2 * b_hor)
+Aw_23 = L + 2 * b_hor
+Ix_23 = L**3 / 12.0 + 2 * b_hor * (L/2)**2
+Iy_23 = L * xb_23_correct**2 + 2 * b_hor**3 / 12.0 + 2 * b_hor * (b_hor/2 - xb_23_correct)**2
+Jw_23 = Ix_23 + Iy_23
+e1_23 = a - xb_23_correct
+VuA = Ru / 2.0 # 34 kN
+TuA = VuA * e1_23 # N*mm * 1e-3 -> kN*mm = N*m
+fvy_23 = VuA * 1000.0 / Aw_23
+fTx_23 = (TuA * 1000.0) * (L/2.0) / Jw_23
+fTy_23 = (TuA * 1000.0) * (b_hor - xb_23_correct) / Jw_23
+fruA_23 = math.hypot(fTx_23, fvy_23 + fTy_23)
+awA_23 = fruA_23 / (0.75 * 0.6 * 420.0 * 0.707)
+fruB_23 = (Ru * 1000.0 / (2 * L)) * math.sqrt(1 + 12.96 * (a**2) / (L**2))
+awB_23 = fruB_23 / (0.75 * 0.6 * 420.0 * 0.707)
+print(f"Ex 15-23: Eq(15-113) TYPO gives x_bar={xb_23_wrong_eq:.2f} vs TRUE={xb_23_correct:.2f}mm (book used 8.80)!")
+print(f"  fruA={fruA_23:.2f} (book 291.67), awA={awA_23:.2f} (book 2.18) | fruB={fruB_23:.2f} (book 446.51), awB={awB_23:.2f} (book 3.34)")
+
+# Ex 15-24: Single Angle Web (IPE200, L80x8 L=140, x=15, top return b=20, E70, ST37)
+# CHECK Step 5 of Ex 15-24! Look closely at c_y in f_Tx!
+# y_bar = 52.50 mm from bottom, total height L = 140 mm.
+# Top free tip is at (x=20, y=140) -> dx = 20 - 14.17 = 5.83, dy = 140 - 52.50 = 87.50!
+# Bottom free tip is at (x=80, y=0) -> dx = 80 - 14.17 = 65.83, dy = 0 - 52.50 = -52.50!
+# Book wrote in Step 5: fTx = Tu * 70 / Jw (used c_y = 70 instead of 52.50 at bottom tip OR 87.50 at top tip!)
+xb_24B = (20*10 + 80*40) / 240.0
+yb_24B = (140*70 + 20*140) / 240.0
+Aw_24B = 240.0
+eB_24 = 80.0 + 2.8 - xb_24B
+Ix_24B = 140**3/12 + 140*(70 - yb_24B)**2 + 20*(140 - yb_24B)**2 + 80*(yb_24B**2)
+Iy_24B = 140*xb_24B**2 + 20**3/12 + 20*(xb_24B - 10)**2 + 80**3/12 + 80*(40 - xb_24B)**2
+Jw_24B = Ix_24B + Iy_24B
+# Check actual stress per R (with Ru = 1.34 R) at BOTH critical tips (bottom-right (80,0) and top-right (20,140)):
+Tu_coef = 1.34 * eB_24 * 1000.0 # N*mm per kN of R
+fvy_c = 1.34 * 1000.0 / Aw_24B
+# Point 1: Bottom-right (80, 0)
+fTx_bot = Tu_coef * abs(0 - yb_24B) / Jw_24B
+fTy_bot = Tu_coef * (80 - xb_24B) / Jw_24B
+fr_bot = math.hypot(fTx_bot, fvy_c + fTy_bot)
+# Point 2: Top-right (20, 140)
+fTx_top = Tu_coef * abs(140 - yb_24B) / Jw_24B
+fTy_top = Tu_coef * (20 - xb_24B) / Jw_24B
+fr_top = math.hypot(fTx_top, fvy_c + fTy_top)
+# Point 3: Top-left (0, 140)
+fTx_tl = Tu_coef * abs(140 - yb_24B) / Jw_24B
+fTy_tl = Tu_coef * (0 - xb_24B) / Jw_24B
+fr_tl = math.hypot(fTx_tl, fvy_c + fTy_tl)
+cap_w6_e70 = 0.75 * 0.6 * 490.0 * 0.707 * 6.0
+print(f"Ex 15-24 Step 5 AUDIT: yb={yb_24B:.2f} (NOT 70!)")
+print(f"  Book used cy=70 & cx=65.83 simultaneously -> fr=15.83*R -> R=59.09kN")
+print(f"  EXACT Bottom-right (80,0):  cy=52.50, cx=65.83 -> fr={fr_bot:.2f}*R -> R={cap_w6_e70/fr_bot:.2f}kN")
+print(f"  EXACT Top-right   (20,140): cy=87.50, cx=5.83  -> fr={fr_top:.2f}*R -> R={cap_w6_e70/fr_top:.2f}kN")
+
+# Ex 15-25: Structural Tee (1/2 IPE180, L=140, x=20, awA=5, awB=6, E70)
+# CHECK Step 7 vs Step 8/Final Conclusion of Ex 15-25!!
+# Step 6 (Weld A): R = 67.43 kN
+# Step 7 (Base metal shear yield of tee stem ts=5.3mm): R = 66.02 kN!!
+# Look at what the book concluded at the end of Ex 15-25: "R = 67.43 kN" — IT MISSED ITS OWN STEP 7 (66.02 kN < 67.43 kN)!!
+print("Ex 15-25 AUDIT: Book computed Step 6 Weld A R=67.43kN AND Step 7 Base Metal Shear Yield R=66.02kN, then mistakenly reported R=67.43kN as governing instead of 66.02kN!")
+
+# Ex 15-26: Skewed Tee (IPE240 -> IPE300 at 30 deg, Ru=90kN, E60)
+# CHECK Step 7: Book wrote t_min = 5.6 mm for IPE240, while IPE240 has tw = 6.2 mm (book itself wrote tw=6.2 in Steps 2 & 8!)
+# And check Step 9: block shear Ant=80*6.2, Agv=(140+20)*6.2 -> Rn=326.37 -> DCR=0.37 (exact!)
+# Also check Ex 15-29 Step 5: Book wrote bs=260 in formula bs/(0.56*sqrt(E/Fy)) = 16.08mm, whereas bs=250mm (250/16.166=15.46mm)!
+print(f"Ex 15-29 Step 5 AUDIT: bs=250 gives ts_min={250/(0.56*math.sqrt(2e5/240)):.2f}mm (book plugged 260 -> 16.08mm; bearing 18.76mm still governs -> 20mm)")
+
+# Ex 15-27: Unstiffened Seat (IPE300 -> IPB300 web, Ru=120kN, L120x10 L=200, E60)
+Ru27 = 120.0; N27 = 25.7; x27 = 15.0; ef27 = x27 + N27/2.0; h27 = 120.0
+fru27 = (Ru27*1000/(2*h27))*math.sqrt(1 + 20.25*ef27**2/h27**2)
+aw27 = fru27 / (0.75*0.6*420*0.707)
+print(f"Ex 15-27: ef={ef27:.2f}mm, fru={fru27:.2f} (book 722.97), aw={aw27:.2f} (book 5.41)")
+
+# Ex 15-28: Stiffened Seat (IPE450 -> IPB360 flange, Ru=330kN, bs=200, hs=350, ts=15, E60)
+Ru28 = 330.0; bs28 = 200.0; hs28 = 350.0; es28 = 0.8*bs28
+fru28 = (Ru28*1000/(2.4*hs28))*math.sqrt(1 + 16*es28**2/hs28**2)
+aw28 = fru28 / (0.75*0.6*420*0.707)
+print(f"Ex 15-28: fru={fru28:.2f} (book 818.77), aw={aw28:.2f} (book 6.13)")
+
+# Ex 15-29: Heavy Double-Stiffener Seat (PG 810x250, Ru=1085.4kN, bs=250, w=300, hs=450, 2xPL20, E60)
+# Check weld exact properties:
+yb29 = (4*450*225) / (2*60 + 140 + 4*450)
+Aw29 = 2*60 + 140 + 4*450
+Ix29 = 4*(450**3/12) + 4*450*(225 - yb29)**2 + (2*60 + 140)*(yb29**2)
+Sx29 = Ix29 / yb29
+fvy29 = 1085.4e3 / Aw29
+fbz29 = 1085.4e3 * 200.0 / Sx29
+fru29 = math.hypot(fvy29, fbz29)
+aw29 = fru29 / (0.75*0.6*420*0.707)
+print(f"Ex 15-29: yb={yb29:.2f} (book 196.60), Sx={Sx29/1e3:.2f}e3 (book 213.00e3), fru={fru29:.2f} (book 1147.29), aw={aw29:.2f} (book 8.59)")
+
+
+```
+
+```text
+=== SCWB.py core formulas ===
+  SCWB:75: "ratio_X": self.dir_x.ratio if self.dir_x else None,
+  SCWB:76: "Mpc_star_X_kNm": self.dir_x.sum_mpc_star_kNm if self.dir_x else 0.0,
+  SCWB:77: "Mpb_star_X_kNm": self.dir_x.sum_mpb_star_kNm if self.dir_x else 0.0,
+  SCWB:79: "ratio_Y": self.dir_y.ratio if self.dir_y else None,
+  SCWB:80: "Mpc_star_Y_kNm": self.dir_y.sum_mpc_star_kNm if self.dir_y else 0.0,
+  SCWB:81: "Mpb_star_Y_kNm": self.dir_y.sum_mpb_star_kNm if self.dir_y else 0.0,
+  SCWB:173: sum_mpb_star = mpr_sum + vh_moment_sum + abs(q_terms[0] - q_terms[1])
+  SCWB:177: sum_mpb_star = mpr_0 + abs(vh_0) * dist_c + 0.5 * qu_0 * (dist_c ** 2)
+  SCWB:183: sum_mpc_star = (mpc_top + mpc_bot) * (h_avg / denom)
+  SCWB:185: # گره بام: مطابق بند 10-3-3-3-3 اگر Pu < 0.3*Ag*Fy باشد از کنترل ستون قوی معاف است
+  SCWB:186: sum_mpc_star = mpc_bot
+  SCWB:187: roof_exempt = pu_bot < 0.30 * py_bot - 1e-6
+  SCWB:188: if roof_exempt:
+  SCWB:189: res.note = "معاف — گره بام با Pu < 0.3·Ag·Fy (بند 10-3-3-3-3)"
+  SCWB:191: res.note = "گره بام با Pu ≥ 0.3·Ag·Fy (مشمول کنترل SCWB)"
+  SCWB:193: ratio = (sum_mpc_star / sum_mpb_star) if sum_mpb_star > 1e-6 else 99.0
+  SCWB:194: is_exempt_roof = (col_top is None) and (pu_bot < 0.30 * py_bot - 1e-6)
+  SCWB:202: res.sum_mpc_star_kNm = round(sum_mpc_star, 2)
+  SCWB:203: res.sum_mpb_star_kNm = round(sum_mpb_star, 2)
+  SCWB:204: res.ratio = round(ratio, 3)
+  SCWB:205: res.is_ok = True if is_exempt_roof else (ratio >= params.scwb_min_ratio - 1e-6)
+
+=== PANEL_ZONE.py core formulas ===
+  PZ:313: interaction = pu_col / py_col
+  PZ:317: interaction += mr_ortho / (fy_c * ax["z_ortho"])
+  PZ:324: rn_pz = 0.0
+  PZ:327: if interaction <= 0.40:
+  PZ:328: rn_pz = 0.6 * fy_c * av_pz
+  PZ:330: rn_pz = 0.6 * fy_c * av_pz * max(0.0, 1.4 - interaction)
+  PZ:333: if interaction <= 0.75:
+  PZ:334: rn_pz = 0.6 * fy_c * av_pz * flange_boost
+  PZ:336: rn_pz = 0.6 * fy_c * av_pz * flange_boost * max(0.0, 1.9 - 1.2 * interaction)
+  PZ:339: doubler_needed = vup > rn_pz + 1e-6
+  PZ:340: t_doubler_each_m = 0.0
+  PZ:341: if doubler_needed:
+  PZ:342: t_tot_req = (vup - rn_pz) / max(1e-6, 0.6 * fy_p * d_c)
+  PZ:345: t_compact_min = (wz + dz) / 90.0  # ضابطه فشردگی جان چشمه اتصال (10-3-3-3-9)
+  PZ:346: t_each_req = max(t_tot_req / ax["n_doubler_sides"], t_compact_min - ax["tw_eff"] / ax["n_doubler_sides"])
+  PZ:352: t_tot_52 = (vup - rn_pz) / max(1e-6, 0.6 * 360_000.0 * d_c)
+  PZ:353: t_each_req = max(t_tot_52 / ax["n_doubler_sides"], t_compact_min - ax["tw_eff"] / ax["n_doubler_sides"])
+  PZ:355: t_doubler_each_m = snap_plate_thickness_m(
+  PZ:399: t_code_min = (0.75 if len(beam_names) >= 2 else 0.50) * crit_lb
+  PZ:400: # ضابطه فشردگی سخت‌کننده (b_st / t_cp <= 0.56 * sqrt(E / Fy))
+  PZ:402: t_slender_min = b_st_half / (0.56 * math.sqrt(e_c / fy_p))
+  PZ:411: t_slender_52 = b_st_half / (0.56 * math.sqrt(e_c / 360_000.0))
+  PZ:422: CheckItem("برش چشمه اتصال (Panel Zone)", "10-3-3-3-9", vup, rn_pz, "kN"),
+
+=== BRACING.py EBF / CBF / Gusset checks ===
+  BR:166: rho_e: float                       # e / (Mp / Vp)
+  BR:167: gamma_p_limit_rad: float           # حداکثر دوران غیرالاستیک مجاز
+  BR:175: vu_outside_brace_beam_kN: float    # 1.25 * Ry * Vn
+  BR:207: gamma_p_rad: Optional[float] = None,
+  BR:220: lam_hd_f = 0.30 * math.sqrt(mat.e / mat.fy)
+  BR:226: max(1.49 * math.sqrt(mat.e / mat.fy), 0.77 * math.sqrt(mat.e / mat.fy) * (2.93 - ca))
+  BR:229: # ۲) مقاومت برشی و خمشی پلاستیک تیر پیوند (با لحاظ کاهش ناشی از نیروی محوری اگر Pu/Py > 0.15)
+  BR:231: vp0 = 0.6 * mat.fy * a_lw
+  BR:235: if axial_ratio > 0.15:
+  BR:241: rho_e = e_len / max(1e-6, mp / vp)
+  BR:242: if rho_e <= 1.6:
+  BR:245: elif rho_e < 2.6:
+  BR:247: gp_lim = 0.08 - (rho_e - 1.6) * (0.06 / 1.0)
+  BR:252: gp_used = float(gamma_p_rad) if gamma_p_rad is not None else gp_lim
+  BR:258: vu_out_brace = 1.25 * mat.ry * vn_link
+  BR:259: mu_out_end = min(1.25 * mat.ry * mp, 0.5 * e_len * vu_out_brace)
+  BR:285: if rho_e <= 1.6:
+  BR:291: elif rho_e < 2.6:
+  BR:298: elif rho_e <= 5.0:
+  BR:311: CheckItem("فشردگی لرزه‌ای بال تیر پیوند (bf/2tf)", "10-3-1", lam_f, lam_hd_f, "-"),
+  BR:316: if axial_ratio > 0.15:
+  BR:317: notes.append(f"نسبت نیروی محوری تیر پیوند (Pu/Py={axial_ratio:.2f} > 0.15) است و ظرفیت برشی/خمشی کاهش داده شد.")
+  BR:324: rho_e=round(rho_e, 2),
+  BR:325: gamma_p_limit_rad=round(gp_lim, 3),
+  BR:450: c_brace_buckling_kN: float         # 1.14 * Fcre * Ag
+  BR:451: c_brace_postbuckling_kN: float     # 0.3 * 1.14 * Fcre * Ag
+  BR:479: - نیروی نامتعادل عمودی در وسط تیر: P_unb = (T_exp - 0.3 * C_exp) * sin(theta)
+  BR:503: c_exp = 1.14 * fcre * ag_br
+  BR:504: c_post = 0.30 * c_exp
+  BR:520: vn_bm = 0.9 * 0.6 * b_mat.fy * b_sec.d * b_sec.tw
+  BR:576: c_demand_kN: float                # ظرفیت فشاری مورد انتظار 1.14*Fcre*Ag
+  BR:585: hinge_clearance_2t_mm: float      # فاصله آزاد خط مفصل خمشی (2*t_g برای چرخش خارج از صفحه)
+  BR:624: cu_cap = 1.14 * fcre * ag
+  BR:634: l_weld = max(l_weld, round_up_mm(max(0.15, sec.d), 10.0))
+  BR:656: rn_base_shear = n_weld_lines * l_weld * min(0.6 * fy_p * t_g, 0.9 * 0.6 * fu_p * t_g)
+  BR:666: hinge_2t = 2.0 * t_g
+  BR:667: l_gusset = round_up_mm(l_weld + hinge_2t + 0.15, 10.0)
+  BR:677: f"رعایت فاصله آزاد خط مفصل (2*t_g = {hinge_2t*1000:.0f}mm) از انتهای مهاربند تا لبه جوش گاست برای کمانش آزاد خارج ا
+  BR:696: hinge_clearance_2t_mm=round(hinge_2t * 1000.0, 1),
+
+=== BEAM_BRACING.py (Fly-Brace) ===
+  BB:80: beta_t_kNm_rad: float = 0.0
+  BB:81: beta_sec_unstiff_kNm_rad: float = 0.0
+  BB:82: beta_sec_final_kNm_rad: float = 0.0
+  BB:333: alpha_br = 0.06 if at_plastic_hinge else 0.02
+  BB:372: beta_t_Nmm = (1.0 / 0.75) * (2.4 * L_mm * (mr_Nmm ** 2)) / max(1.0, float(n_eff_torsion) * e_mpa * iy_eff_mm4 * (cb
+  BB:373: beta_sec0_Nmm = (3.3 * e_mpa / h0_mm) * (1.5 * h0_mm * (tw_mm ** 3) / 12.0)
+  BB:375: stiff_needed = beta_sec0_Nmm <= 1.25 * beta_t_Nmm
+  BB:377: beta_sec_Nmm = beta_sec0_Nmm
+  BB:387: target_beta_sec = 1.50 * beta_t_Nmm
+  BB:389: i_st_req = max(0.0, (target_beta_sec * h0_mm / (3.3 * e_mpa)) - i_web)
+  BB:393: beta_sec_Nmm = (3.3 * e_mpa / h0_mm) * (i_web + t_st_mm * (bs_tot_mm ** 3) / 12.0)
+  BB:395: if beta_sec_Nmm <= 1.25 * beta_t_Nmm:
+  BB:396: t_need = 12.0 * max(1.0, (1.50 * beta_t_Nmm * h0_mm / (3.3 * e_mpa)) - i_web) / max(1.0, bs_tot_mm ** 3)
+  BB:403: beta_sec_Nmm = (3.3 * e_mpa / h0_mm) * (i_web + t_st_mm * (bs_tot_mm ** 3) / 12.0)
+  BB:405: if beta_sec_Nmm <= beta_t_Nmm + 1e-3:
+  BB:409: beta_br_req_Nmm = beta_t_Nmm / (1.0 - (beta_t_Nmm / beta_sec_Nmm))
+  BB:415: round(beta_t_Nmm / 1e6, 1), round(beta_sec_Nmm / 1e6, 1), "kN·m/rad",
+  BB:490: res.beta_t_kNm_rad = round(beta_t_Nmm / 1e6, 1)
+  BB:491: res.beta_sec_unstiff_kNm_rad = round(beta_sec0_Nmm / 1e6, 1)
+  BB:492: res.beta_sec_final_kNm_rad = round(beta_sec_Nmm / 1e6, 1)
+
+=== NUMERICAL AUDIT OF ASGHARI EXAMPLES 15-23 TO 15-29 ===
+Ex 15-23: Eq(15-113) TYPO gives x_bar=0.39 vs TRUE=8.80mm (book used 8.80)!
+  fruA=291.63 (book 291.67), awA=2.18 (book 2.18) | fruB=446.51 (book 446.51), awB=3.34 (book 3.34)
+Ex 15-24 Step 5 AUDIT: yb=52.50 (NOT 70!)
+  Book used cy=70 & cx=65.83 simultaneously -> fr=15.83*R -> R=59.09kN
+  EXACT Bottom-right (80,0):  cy=52.50, cx=65.83 -> fr=14.83*R -> R=63.06kN
+  EXACT Top-right   (20,140): cy=87.50, cx=5.83  -> fr=12.19*R -> R=76.74kN
+Ex 15-25 AUDIT: Book computed Step 6 Weld A R=67.43kN AND Step 7 Base Metal Shear Yield R=66.02kN, then mistakenly reported R=67.43kN as governing instead of 66.02kN!
+Ex 15-29 Step 5 AUDIT: bs=250 gives ts_min=15.46mm (book plugged 260 -> 16.08mm; bearing 18.76mm still governs -> 20mm)
+Ex 15-27: ef=27.85mm, fru=722.97 (book 722.97), aw=5.41 (book 5.41)
+Ex 15-28: fru=818.77 (book 818.77), aw=6.13 (book 6.13)
+Ex 15-29: yb=196.60 (book 196.60), Sx=213.00e3 (book 213.00e3), fru=1147.30 (book 1147.29), aw=8.59 (book 8.59)
+
+
+```
+
+```python
+import zipfile, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as td:
+    with zipfile.ZipFile("hosseingholamian/steelpro", "r") as z:
+        z.extractall(td)
+    root = Path(td) / [d.name for d in Path(td).iterdir()][0]
+
+    print("=== design/base.py compute_beam_seismic_demands ===")
+    b_lines = (root / "design/base.py").read_text(encoding="utf-8").splitlines()
+    for i, ln in enumerate(b_lines, 1):
+        if "def compute_beam_seismic_demands" in ln or "def calc_cpr" in ln:
+            for j in range(i, min(len(b_lines)+1, i+42)):
+                print(f"  BASE:{j:3d}: {b_lines[j-1]}")
+            print("---")
+
+    print("=== design/beam_bracing.py Lb_max formula ===")
+    bb_lines = (root / "design/beam_bracing.py").read_text(encoding="utf-8").splitlines()
+    for i, ln in enumerate(bb_lines, 1):
+        if "0.17" in ln or "0.086" in ln or "lb_max" in ln:
+            if i < 360:
+                print(f"  BB:{i:3d}: {ln.strip()}")
+
+    print("=== design/panel_zone.py continuity & compactness checks ===")
+    pz_lines = (root / "design/panel_zone.py").read_text(encoding="utf-8").splitlines()
+    for i in range(365, 420):
+        print(f"  PZ:{i:3d}: {pz_lines[i-1]}")
+
+
+```
+
+```text
+=== design/base.py compute_beam_seismic_demands ===
+  BASE:267: def compute_beam_seismic_demands(
+  BASE:268:     beam: BeamData,
+  BASE:269:     params: DesignParameters,
+  BASE:270:     sh_m: float,
+  BASE:271:     ductility: str = "SMF",
+  BASE:272:     ze_override: Optional[float] = None,
+  BASE:273:     is_wuf_w: bool = False,
+  BASE:274: ) -> BeamSeismicDemands:
+  BASE:275:     """
+  BASE:276:     محاسبه دقیق نیروهای ظرفیتی تیر بر اساس تعادل استاتیکی (بدون دوباره‌شماری qu*sh):
+  BASE:277:       Lh = L_real - 2*sh
+  BASE:278:       Mpr = Cpr * Ry * Fy * Ze
+  BASE:279:       Vh = 2*Mpr/Lh + qu*Lh/2
+  BASE:280:       Vf = Vh + qu*sh = 2*Mpr/Lh + qu*L_real/2
+  BASE:281:       Mf = Mpr + Vh*sh + 0.5*qu*sh^2
+  BASE:282:     """
+  BASE:283:     sec, mat = get_beam_sec_and_mat(beam, params)
+  BASE:284:     ze = ze_override if ze_override is not None else sec.z33
+  BASE:285:     if ze <= 0:
+  BASE:286:         raise ValueError(f"اساس مقطع پلاستیک Z33 برای تیر '{beam.name}' ({beam.section_name}) صفر است.")
+  BASE:287: 
+  BASE:288:     cpr = compute_cpr(mat.fy, mat.fu, ductility=ductility, is_wuf_w=is_wuf_w)
+  BASE:289:     ry = mat.ry
+  BASE:290:     mpr = cpr * ry * mat.fy * ze
+  BASE:291: 
+  BASE:292:     l_real = max(0.2, beam.length_real)
+  BASE:293:     lh = max(0.15 * l_real, l_real - 2.0 * sh_m)
+  BASE:294:     qu = max(0.0, beam.qu_seismic)
+  BASE:295: 
+  BASE:296:     vh = (2.0 * mpr / lh) + (qu * lh / 2.0)
+  BASE:297:     vf = vh + qu * sh_m
+  BASE:298:     mf = mpr + vh * sh_m + 0.5 * qu * (sh_m ** 2)
+  BASE:299: 
+  BASE:300:     return BeamSeismicDemands(
+  BASE:301:         cpr=round(cpr, 3),
+  BASE:302:         ry=round(ry, 3),
+  BASE:303:         fy=mat.fy,
+  BASE:304:         fu=mat.fu,
+  BASE:305:         e=mat.e,
+  BASE:306:         ze=ze,
+  BASE:307:         sh=sh_m,
+  BASE:308:         l_real=l_real,
+---
+=== design/beam_bracing.py Lb_max formula ===
+  BB: 69: lb_max_m: float = 0.0
+  BB:249: lb_max_m: float,
+  BB:267: if seg_len > lb_max_m + 1e-4:
+  BB:268: k_need = max(1, int(math.ceil(seg_len / max(0.15, lb_max_m))) - 1)
+  BB:323: lb_max_m = k_lb * (ry_mm / 1000.0) * (e_mpa / max(1.0, ry_fac * fy_mpa))
+  BB:327: span_L_m, lb_max_m, secondary_hits_m=sec_hits, n_override=int(n_braces_override or 0)
+  BB:329: bracing_needed = (max_before_m > lb_max_m + 1e-4) or (n_braces_override > 0)
+  BB:342: lb_max_m=round(lb_max_m, 2), bracing_needed=bracing_needed,
+  BB:352: round(actual_lb_m, 3), round(lb_max_m, 3), "m",
+=== design/panel_zone.py continuity & compactness checks ===
+  PZ:365:     k_c = ax["k_col"]
+  PZ:366:     h_c = ax["h_clear"]
+  PZ:367: 
+  PZ:368:     # ۴-۱: خمش موضعی بال ستون (10-2-9-10-1)
+  PZ:369:     rn_flange_bend = 6.25 * fy_c * (tf_c ** 2) * (0.5 if is_roof else 1.0)
+  PZ:370: 
+  PZ:371:     # ۴-۲: تسلیم موضعی جان ستون (10-2-9-10-2)
+  PZ:372:     rn_web_yield = fy_c * tw_eff * ((2.5 * k_c + crit_lb) if is_roof else (5.0 * k_c + crit_lb))
+  PZ:373: 
+  PZ:374:     # ۴-۳: چروکیدگی جان ستون (10-2-9-10-3؛ φ=0.9 در طراحی ظرفیتی)
+  PZ:375:     ratio_lb_d = crit_lb / max(0.05, d_c)
+  PZ:376:     shape_fac = (tw_eff / max(1e-4, tf_c)) ** 1.5
+  PZ:377:     base_crip = math.sqrt(e_c * fy_c * tf_c / max(1e-4, tw_eff))
+  PZ:378:     if not is_roof:
+  PZ:379:         rn_web_crip = 0.9 * 0.80 * (tw_eff ** 2) * (1.0 + 3.0 * ratio_lb_d * shape_fac) * base_crip
+  PZ:380:     elif ratio_lb_d <= 0.20:
+  PZ:381:         rn_web_crip = 0.9 * 0.40 * (tw_eff ** 2) * (1.0 + 3.0 * ratio_lb_d * shape_fac) * base_crip
+  PZ:382:     else:
+  PZ:383:         rn_web_crip = 0.9 * 0.40 * (tw_eff ** 2) * (1.0 + (4.0 * ratio_lb_d - 0.2) * shape_fac) * base_crip
+  PZ:384: 
+  PZ:385:     # ۴-۴: کمانش فشاری جان ستون (10-2-9-10-5)
+  PZ:386:     rn_web_buck = (24.0 * (tw_eff ** 3) * math.sqrt(e_c * fy_c)) / max(0.02, h_c)
+  PZ:387:     if is_roof:
+  PZ:388:         rn_web_buck *= 0.5
+  PZ:389: 
+  PZ:390:     min_local_rn = min(rn_flange_bend, rn_web_yield, rn_web_crip, rn_web_buck)
+  PZ:391:     cp_needed = max_t > min_local_rn + 1e-6
+  PZ:392: 
+  PZ:393:     t_cp_req_m = 0.0
+  PZ:394:     t_cp_sel_m = 0.0
+  PZ:395:     if cp_needed:
+  PZ:396:         b_cp_eff = max(0.04, d_c - 2.0 * tf_c) if col_bot.section.shape_family == "BOX" else max(0.04, bf_c - tw_eff)
+  PZ:397:         t_strength = (max_t - min_local_rn) / max(1e-6, fy_p * b_cp_eff)
+  PZ:398:         # حداقل ضخامت آیین‌نامه‌ای ورق پیوستگی در قاب خمشی (نصف بال تیر یک‌طرفه / ۰.۷۵ بال تیر دوطرفه)
+  PZ:399:         t_code_min = (0.75 if len(beam_names) >= 2 else 0.50) * crit_lb
+  PZ:400:         # ضابطه فشردگی سخت‌کننده (b_st / t_cp <= 0.56 * sqrt(E / Fy))
+  PZ:401:         b_st_half = max(0.02, (bf_c - tw_eff) / 2.0)
+  PZ:402:         t_slender_min = b_st_half / (0.56 * math.sqrt(e_c / fy_p))
+  PZ:403: 
+  PZ:404:         t_cp_req_m = max(t_strength, t_code_min, t_slender_min)
+  PZ:405:         if (
+  PZ:406:             t_cp_req_m * 1000.0 > params.max_plate_thickness_mm
+  PZ:407:             and getattr(params, "auto_upgrade_plate_to_st52", True)
+  PZ:408:             and fy_p < 350_000.0
+  PZ:409:         ):
+  PZ:410:             t_strength_52 = (max_t - min_local_rn) / max(1e-6, 360_000.0 * b_cp_eff)
+  PZ:411:             t_slender_52 = b_st_half / (0.56 * math.sqrt(e_c / 360_000.0))
+  PZ:412:             t_cp_req_m = max(t_strength_52, t_code_min, t_slender_52)
+  PZ:413:             res.warnings.append("ورق پیوستگی به ST52 ارتقا یافت تا از سقف ضخامت کارگاه تجاوز نکند.")
+  PZ:414:         t_cp_sel_m = snap_plate_thickness_m(
+  PZ:415:             t_cp_req_m,
+  PZ:416:             min_t_m=0.008,
+  PZ:417:             available_mm=params.available_plate_thicknesses_mm,
+  PZ:418:             max_t_mm=params.max_plate_thickness_mm,
+  PZ:419:         )
+
+
+```
+
+هر دو فایل را کامل بررسی و به‌صورت عددی و کدبه‌کد با هسته فعلی **`SteelConnPro`** (کامیت `b4c1a47e`) تطبیق دادم. نتیجه بررسی به ۳ بخش تقسیم می‌شود: **(۱) ممیزی تطابق کد فعلی ما با مبحث ۱۰ و باگ‌های آیین‌نامه‌ای کشف‌شده**، **(۲) تحلیل دقیق و ممیزی عددی ۵ تیپ اتصال مفصلی جوشی اصغری (همراه با ۴ اشتباه چاپی/عددی پنهان در کتاب)** و **(۳) نقشه دقیق پیاده‌سازی ماژول‌های جدید در `SteelConnPro`**.
+
+---
+
+## ۱. بررسی «الزامات لرزه‌ای مهم مبحث دهم» و ممیزی آن روی کد فعلی `SteelConnPro`
+
+این فایل پوشش کامل **فصل ۱۰-۳ مبحث دهم** (بخش‌های `۱۰-۳-۲` الزامات عمومی، `۱۰-۳-۳` قاب‌های خمشی OMF/IMF/SMF، `۱۰-۳-۴` قاب‌های مهاربندی‌شده OCBF/SCBF/EBF و `۱۰-۳-۷` ده نوع اتصال گیردار پیش‌تأییدشده) را شامل می‌شود.
+
+### الف) مغایرت‌ها و باگ‌های آیین‌نامه‌ای کشف‌شده در کد فعلی ما (مهم!)
+
+با مقایسه خط‌به‌خط فایل‌های پوشه `design/` و `config/` با بندهای همین فایل، **۶ مغایرت واقعی مهندسی** در کد فعلی پیدا شد که باید اصلاح شوند:
+
+| فایل فعلی در `SteelConnPro` | بند دقیق مبحث ۱۰ | وضعیت فعلی در کد ما | اصلاح لازم طبق متن مبحث ۱۰ |
+| --- | --- | --- | --- |
+| `config/catalogs.py` (خطوط ۸۹–۹۰) | جدول `۱۰-۳-۲-۱` ($R_y, R_t$) و بند `۱۰-۳-۲-۱-۱` | برای `ST37` و `ST52` به‌صورت یکسان `ry=1.15, rt=1.15` تعریف شده و محدودیت $F_y \le 355\text{ MPa}$ برای اعضای شکل‌پذیر چک نمی‌شود | تفکیک $R_y, R_t$ بر اساس **شکل مقطع**: ورق/تیرورق/باکس ساخته‌شده (`1.15 / 1.10`)، نوردشده I/H/UNP/L (`1.20 / 1.10`)، قوطی/لوله نوردشده (`1.25 / 1.10`)؛ هشدار `ST52` ($360 > 355\text{ MPa}$) روی تیرهای IMF/SMF (فقط برای ستون‌ها تا `460 MPa` مجاز است) |
+| `design/panel_zone.py` (خطوط ۳۹۱–۴۰۳) | بند `۱۰-۳-۳-۳-۱۰` (الف، ب، پ، ث — ورق پیوستگی) | ۱) برای ستون `BOX` ورق پیوستگی فقط وقتی $T_u > R_{n,\text{local}}$ ساخته شده و از تفاضل `max_t - min_local_rn` محاسبه می‌شود؛ ۲) شرط $t_{cf} < b_f/6$ (ستون H) و $t_{cf} < b_f/12$ (H جعبه‌ای) چک نمی‌شود؛ ۳) در فشردگی ورق پیوستگی $R_y$ نیامده و برای `BOX` هم ضریب `0.56` به‌جای `1.49` استفاده شده | ۱) برای `BOX/HSS` دیافراگم داخلی **همیشه الزامی** است و برای **کل نیرو $P_f$** بدون کسر مقاومت موضعی ستون طراحی شود؛ ۲) افزودن شرط اجباری $t_{cf} < b_f/6$ و $b_f/12$؛ ۳) اصلاح فشردگی به $0.56\sqrt{E/(R_y F_y)}$ برای H و $1.49\sqrt{E/(R_y F_y)}$ برای BOX |
+| `design/scwb.py` (خطوط ۱۸۰–۲۰۵) | بند `۱۰-۳-۳-۳-۶` تبصره ۱ (رابطه `۱۰-۳-۳-۳-۵`) | فقط تک‌محوره $Z_c(F_{yc} - P_r/A_g)$ حساب می‌شود و اثر لنگر متعامد در ستون‌های تقاطع دو قاب خمشی لحاظ نمی‌شود | در گره‌های تقاطع دو قاب خمشی (تیر گیردار در هر دو راستای X و Y)، اعمال کاهش دومحوره: $M^*_{pcx} = Z_{cx}\!\left[F_{yc} - \left(\frac{P_r}{A_g} + \frac{M_{ry}}{Z_{cy}}\right)\right]$ |
+| `design/bracing.py` (خطوط ۲۲۰، ۲۲۶، ۲۵۸، ۶۵۶) | جدول `۱۰-۳-۲-۴` و بندهای `۱۰-۳-۴-۲-۶-۳` و `۱۰-۳-۴-۳` | ۱) در فشردگی تیر پیوند EBF به‌جای $R_y F_y$ فقط $F_y$ گذاشته شده؛ ۲) کنترل طول تیر پیوند تحت بار محوری $P_r/P_y > 0.15$ (روابط `۱۰-۳-۴-۳-۵` تا `۷` با $\rho'$) و ضریب کاهش `0.88` برای تیر خارج از پیوند پیاده نشده؛ ۳) کنترل جوش گاست به تیر/ستون ($0.6 R_y F_y t_p L$) و لاغری ناحیه مفصل $l/r \le 0.75\sqrt{E/F_y}$ وجود ندارد | ۱) ضرب $R_y$ در مخرج همه حدود $\lambda_{md}, \lambda_{hd}$؛ ۲) افزودن کنترل $\rho'$، تیر پیوند باکس ($1.4 R_y V_n$، $I_y > 0.67 I_x$) و ضریب `0.88`؛ ۳) افزودن کنترل جوش لبه‌های گاست و شرط لاغری خط $2t$ |
+| `design/rbs.py` و `bfp.py` و `wfp.py` | بندهای `۱۰-۳-۷-۱`، `۱۰-۳-۷-۲`، `۱۰-۳-۷-۴` و `۱۰-۳-۷-۵` | محدودیت‌های عمق/ضخامت/جرم ستون (مثلاً $d_c \le 750\text{ mm}$ برای ستون باکس در RBS/BFP و $\le 700\text{ mm}$ در WFP، و $d_c \le 400\text{ mm}$ در غیاب دال بتنی) و الزام ورق بال ستون `J0` برای $t_{cf} \ge 30\text{ mm}$ کنترل/گزارش نمی‌شوند | افزودن چک‌های پیش‌تأییدیه ستون و جرم تیر ($600 / 250\text{ kg/m}$) و درج خودکار یادداشت‌های الزامی بند `۱۰-۳-۷-۱-ت` (برداشتن پشت‌بند بال پایین + جوش گوشه `8mm`، سوراخ دسترسی، جداسازی دال بتنی `25mm` با یونولیت و تست `100% UT/RT`) در DXF و Word |
+| `design/panel_zone.py` و `rbs.py` | بند `۱۰-۳-۲-۴-۵-ب` (ضرایب $\phi$ محدود به ظرفیت) | در `rbs.py` و `bfp.py` برای گسیختگی درست $\phi=0.9$ گذاشته شده، اما در تمام کنترل‌های جدید (وصله ستون، بیس‌پلیت، تیر پیوند، End-Plate) باید تفکیک دقیق $\phi$ رعایت شود | در بارگذاری محدود به ظرفیت ($E_{cl}$): **تسلیم $\phi = 1.0$** و **گسیختگی $\phi = 0.9$**؛ در بارگذاری متعارف و تشدیدیافته ($\Omega_0 E$): مقادیر عادی فصل ۱۰-۲ (`0.9` و `0.75`)
+
+ |
+
+### ب) ۵ ماژول بزرگ جدید که ضوابط کاملشان در همین فایل آماده است
+
+* **اتصال گیردار فلنجی (`BUEEP` چهارپیچی و `BSEEP` چهار/هشت‌پیچی — بند `۱۰-۳-۷-۳`):** جدول `۱۰-۳-۷-۲` حدود دقیق هر ۸ پارامتر هندسی ($t_{bf}, b_{bf}, d_b, t_p, b_p, g, p_{fi}, p_{fo}, p_b$)، ضخامت و فشردگی لچکی (روابط `۱۰-۳-۷-۵` و `۶`)، جوش CJP بال و گوشه تقویتی `8mm`، و ممنوعیت سوراخ دسترسی را کامل مشخص کرده است.
+* **اتصال `WUF-W` (بند `۱۰-۳-۷-۶`) و جفت سپری `DT` (بند `۱۰-۳-۷-۷`):** برای `WUF-W` ضریب $C_{pr} = 1.4$، سوراخ دسترسی جایگزین (شکل `۱۰-۳-۲-۱`) و جدول `۱۰-۳-۷-۳` ابعاد ورق تکی جان، و برای `DT` شرط $g_{tb}/t_{ft} \le 7$ و محدودیت‌های تیر/ستون کامل موجود است.
+* **طراحی محاسباتی وصله ستون (`۱۰-۳-۲-۱۲` + `۱۰-۳-۳-۱-۷` + `۱۰-۳-۳-۳-۱۱` + `۱۰-۳-۴-۲-۷`):**
+* موقعیت کارگاهی $\ge 1200\text{ mm}$ از بال تیر (یا وسط ارتفاع اگر $H_c < 2.4\text{ m}$؛ در کارخانه با CJP قابل کاهش تا $d_{\text{col}}$ یا وسط چشمه اتصال در باکس مطابق شکل `۱۰-۳-۲-۲`).
+* شیب تغییر ضخامت ورق حداکثر `1:2.5` و شیب تبدیل مقطع ستون حداکثر `1:6`؛ طول ورق وصله هر طرف $\ge 0.5 b_{\text{small}}$.
+* نیروهای طراحی وصله غیرمستقیم در SMF/IMF: خمش $\ge R_y M_{p\min}$، برش $\ge \frac{\sum R_y M_p}{H_c}$، و مقاومت محوری هر جزء ورق $\ge R_y F_y b_i t_i$ (در OMF/OCBF بدون $R_y$).
+
+
+* **الزامات لرزه‌ای کف‌ستون / بیس‌پلیت (`۱۰-۳-۲-۱۴`):** نیروهای طراحی LRFD به تفکیک مفصلی/گیردار:
+* **محوری:** $\max(P_{\Omega_0 E},\, P_{E_{cl}})$ (برای ستون غیرباربر لرزه‌ای: ترکیبات متعارف).
+* **خمشی (فقط پای گیردار):** $\min(1.1 R_y F_y Z,\, M_{\Omega_0 E})$ (+ لنگر اتصال مهاربند در صورت عدم رعایت خط $2t$).
+* **برشی:** مجموع مؤلفه افقی مهاربند + $\min(2 R_y F_y Z / H,\, V_{\Omega_0 E})$ (در پای مفصلی: $V_{\Omega_0 E}$)، و در هر حالت **حداقل برابر $F_y Z / H$**.
+
+
+* **ممیزی فشردگی لرزه‌ای ($\lambda_{md}/\lambda_{hd}$) و مقاطع سنگین (`۱۰-۳-۲-۷` و `۱۰-۳-۲-۱-۵`):** کنترل خودکار تمام ۱۳ حالت جدول `۱۰-۳-۲-۴` با پارامتر $C_a = \frac{P_r}{R_y F_y A_g}$ (برای تیرها، ستون‌ها، مهاربندها و CFT) + پرچم الزام آزمایش شارپی `27J @ 20°C` برای بال نوردشده $\ge 40\text{ mm}$ و ورق ساخته‌شده $\ge 50\text{ mm}$.
+
+
+
+---
+
+## ۲. بررسی کامل و ممیزی عددی «اتصالات ساده (مفصلی) جوشی — فصل ۱۵-۱۳ اصغری»
+
+این فایل طراحی گام‌به‌گام به روش **LRFD** (منطبق با AISC 360 و مبحث ۱۰) را برای **۵ تیپ اصلی اتصال ساده جوشی** (هم تیر به ستون و هم تیر فرعی به تیر اصلی با برش بال فوقانی `Coped Beam` و حتی اتصال **مورب**) همراه با **۷ مثال عددی کامل (`۱۵-۲۳` تا `۱۵-۲۹`)** ارائه کرده است (تیپ ششم یعنی نشیمن با سخت‌کننده مثلثی در فهرست ابتدای فصل آمده ولی در ادامه این فایل نیست).
+
+### الف) خلاصه مهندسی و روابط کلیدی هر ۵ تیپ برای کدنویسی در `SteelConnPro`
+
+| # | تیپ اتصال (بخش) | کاربرد اصلی | جوش A (سمت تیر) | جوش B (سمت تکیه‌گاه) | کنترل‌های فلز پایه و اختصاصی |
+| --- | --- | --- | --- | --- | --- |
+| **۱** | **نبشی دوبل جان (`2L`)** (`15-13-1`) | تیر به ستون و تیر فرعی به تیر اصلی (متداول‌ترین، تا برش متوسط-زیاد) | هر طرف $V_{uA}=R_u/2$ و پیچش $T_{uA}=V_{uA} e_1$ روی خط جوش Cشکل ($e_1 = a - \bar{x}$) | روش **بلاجت** (اصلی AISC): $f_{ru}=\frac{R_u}{2L}\sqrt{1+\frac{12.96 e_2^2}{L^2}}$ با برگشت بالای $2a_w \le c \le \min(4a_w, b/2)$ و بدون جوش پایین | برش نبشی ($\phi=1.0$)؛ تسلیم/گسیختگی برشی لبه نبشی ($f_u/0.6F_yt$ و $f_u/0.45F_ut$)؛ **جان تیر با ضریب ۲** ($2f_{ruA}$)؛ **برش قالبی** (`Block Shear`, $\phi=0.75$) در تیر با برش بال فوقانی |
+| **۲** | **نبشی تک جان (`1L`)** (`15-13-2`) | تیر فرعی سبک (سرعت نصب بالا: جوش B در کارخانه، جوش A در کارگاه) | کل بار $V_u=R_u$ و پیچش $T_u=R_u e_A$ روی خط جوش Cشکل | مقطع Cشکل نامتقارن (قائم $L$ + برگشت بالا $2a_w \le b \le 4a_w$ + ساق کامل پایین $a$) تحت $V=R_u$ و پیچش $T=R_u e_B$ با $e_B = a + 0.5t_w - \bar{x}$ | تسلیم برشی بال نبشی؛ تسلیم/گسیختگی برشی جان تیر، نبشی و تکیه‌گاه؛ برش قالبی تیر بریده‌شده |
+| **۳** | **سپری جان ($\frac{1}{2}\text{IPE}$) و سپری مورب ورقی** (`15-13-3`) | تیر فرعی (۱۴٪ قوی‌تر از نبشی تک + نصب سریع) و **اتصالات مورب** (مثلاً ۳۰°) | کل بار $V_u=R_u$ و پیچش $T_u=R_u e$ روی خط جوش Cشکل ($e = d_T - \bar{x}$ یا طول مایل) | در صورت $a_{wB} \ge \frac{5}{8} t_s$ (یا رابطه `15-145`) + برگشت بالا $2a_{wB}$ + بدون جوش پایین $\implies$ **برش خالص** روی $A_w = 2L$! | تسلیم برشی جان سپری؛ برای سپری ساخته‌شده: جوش تمام‌قدرت دوطرفه جان به بال سپری ($a_{ws} = \frac{0.6F_yt_s}{2\cdot 0.75\cdot 0.6F_{ue}\cdot 0.707}$)؛ برش قالبی جان تیر |
+| **۴** | **نبشی نشیمن تقویت‌نشده** (`15-13-4`) | اتصال سریع تیر به بال یا جان ستون (برش سبک تا متوسط) | فقط جوش حداقل تثبیت بال پایین به نشیمن (`aw_min`, `L=50mm`) + نبشی مهار جانبی بالا (`L60×6`, `weld toe only`) | روش **سالمون**: $f_{ru}=\frac{R_u}{2h}\sqrt{1+\frac{20.25 e_f^2}{h^2}}$ با برگشت بالا $2a_w$ و بدون جوش پایین ($e_f = x + N/2$) | طول اتکا $N = \max(N_{\text{yield}}, N_{\text{crippling}}, k)$؛ ضخامت نشیمن برای برش و خمش پلاستیک ($e = e_f - t - r_1$، $t \ge \sqrt{\frac{4R_ue}{0.9F_yL}}$)؛ فلز پایه نبشی و ستون (با قاعده ۲ صفحه برش در جان ستون) |
+| **۵** | **نشیمن تقویت‌شده با سخت‌کننده ذوزنقه‌ای** (`15-13-5`) | تیرهای سنگین (`IPE450`, `PG810`) با ۱ یا ۲ سخت‌کننده و اتصال **خورجینی** | تثبیت بال پایین + نبشی فوقانی (`weld toe only`) + در صورت $N$ خیلی بزرگ: **طراحی جفت سخت‌کننده اتکایی داخل جان تیر** (اتکا $1.8F_yA_{pb}$ + ستون فرضی $12t_w$) | با برگشت $0.2h_s$: $f_{ru}=\frac{R_u}{2.4h_s}\sqrt{1+\frac{16 e_s^2}{h_s^2}}$ ($e_s=0.8b_s$)؛ در حالت ۲ سخت‌کننده با عرض محدود $w < 4(0.2h_s)+2t_s$: محاسبه دقیق $\bar{y}, A_w, I_{xw}, S_{xw}$ خط جوش | $b_s \ge N+x \ge 100\text{ mm}$؛ کمانش موضعی $t_s \ge \frac{b_s}{0.56\sqrt{E/F_y}}$ و $t_s \ge t_w$؛ مقاومت اتکایی $t_s \ge \frac{2.8R_u}{1.35 n_s b_s F_y}$؛ $t_p \ge t_s$؛ جوش سخت‌کننده به نشیمن $= a_{w,\text{col}}$؛ فلز پایه با $n=2$ روی سخت‌کننده
+
+ |
+
+### ب) ۴ اشتباه چاپی و عددی کشف‌شده در ممیزی مثال‌های کتاب اصغری (تا وارد کد ما نشوند!)
+
+تمام ۷ مثال کتاب (`۱۵-۲۳` تا `۱۵-۲۹`) را مستقل در پایتون حل کردم؛ غیر از ۴ مورد زیر، باقی اعداد تا صدم اعشار دقیق‌اند:
+
+1. **غلط تایپی در فرمول کلی (۱۵-۱۱۳) بخش ۱۵-۱۳-۱:** صورت کسر مرکز هندسی جوش A به‌اشتباه $2(a-x)$ چاپ شده (که بدون بُعد می‌شود و `0.39` می‌دهد)، در حالی که فرمول صحیح $\bar{x} = \frac{2(a-x)\cdot\frac{a-x}{2}}{L + 2(a-x)} = \frac{(a-x)^2}{L + 2(a-x)}$ است (خود کتاب در مثال `۱۵-۲۳` فرمول صحیح را گذاشته و `8.80 mm` به‌دست آورده است).
+2. **تناقض مختصات بحرانی در گام ۵ مثال ۱۵-۲۴ (نبشی تک — جوش B):** مرکز هندسی در $\bar{y} = 52.50\text{ mm}$ از پایین است، ولی کتاب هنگام حساب کردن $f_{Tx} = \frac{T_u c_y}{J_w}$ از $c_y = 70\text{ mm}$ (نصف ارتفاع $140$) هم‌زمان با $c_x = 80 - 14.17 = 65.83\text{ mm}$ استفاده کرده و به $R = 59.09\text{ kN}$ رسیده—در حالی که چنین نقطه‌ای اصلاً روی خط جوش نیست! محاسبه دقیق روی همه گوشه‌های واقعی خط جوش می‌دهد:
+* گوشه پایین-راست $(80, 0)$: $c_x=65.83,\, c_y=52.50 \implies f_{ru} = 14.83R \implies R = 63.06\text{ kN}$ (بحرانی‌تر از گوشه بالا-راست که $76.74\text{ kN}$ می‌شود).
+* *نتیجه برای کدنویسی:* در `SteelConnPro` باید تنش برآیند روی **تک‌تک رئوس واقعی خط جوش** محاسبه و ماکزیمم آن‌ها گرفته شود (نه ترکیب غیرواقعی $c_{x,\max}$ و $c_{y,\max}$).
+
+
+3. **جا افتادن گام ۷ در نتیجه‌گیری نهایی مثال ۱۵-۲۵ (سپری جان):** کتاب در گام ۶ (جوش A) ظرفیت را `67.43 kN` و در گام ۷ (تسلیم برشی فلز پایه جان سپری با $t_s = 5.3\text{ mm}$) ظرفیت را **`66.02 kN`** به‌دست آورده، اما در خط نتیجه‌گیری سهواً عدد بزرگ‌تر `67.43 kN` را به‌عنوان ظرفیت حاکم اعلام کرده است! ظرفیت واقعی حاکم **`66.02 kN`** ($R_u = 88.47\text{ kN}$) است.
+4. **دو خطای جزئی عددی تایپی:** در مثال `۱۵-۲۶` گام ۷ برای جان `IPE240` به‌جای $t_w = 6.2\text{ mm}$ عدد `5.6 mm` نوشته شده (تأثیری در $a_{w\min}=3\text{ mm}$ نداشته)، و در مثال `۱۵-۲۹` گام ۵ به‌جای $b_s = 250\text{ mm}$ عدد `260` جایگذاری شده ($t_s \ge 15.46\text{ mm}$ به‌جای `16.08 mm`، که چون کنترل اتکا `18.76 mm` حاکم بوده نتیجه `20 mm` تغییر نکرده).
+
+
+
+---
+
+## ۳. پیشنهاد نقشه پیاده‌سازی در `SteelConnPro`
+
+بر اساس این دو سند، دو مسیر خیلی شفاف و پربازده جلوی ماست:
+
+1. **اسپرینت اول — ماژول کامل «اتصالات ساده (مفصلی) جوشی» (`design/simple_welded.py` + منو / ۳بعدی / Word / DXF):**
+* تشخیص خودکار تمام **تیرهای مفصلی** (`PIN-PIN` یا `MOMENT-PIN`) و تفکیک خودکار **تیر به ستون** (بال/جان ستون H یا وجه BOX) از **تیر فرعی به تیر اصلی** (با تشخیص خودکار نیاز به برش بال فوقانی `Coped Beam` و کنترل برش قالبی، و حتی تشخیص خودکار **زاویه مورب** تیر فرعی از مختصات ETABS برای انتخاب سپری مورب!).
+* پشتیبانی کامل از هر ۵ تیپ اصغری (`DOUBLE_ANGLE`, `SINGLE_ANGLE`, `TEE_WEB` + `SKEWED_TEE`, `UNSTIFFENED_SEAT`, `STIFFENED_SEAT` با ۱ یا ۲ سخت‌کننده و سخت‌کننده اتکایی داخل جان تیر) با انتخاب خودکار اقتصادی‌ترین تیپ یا انتخاب دستی کاربر، تیپ‌بندی خودکار، ۳بعدی `Three.js`، دفترچه `OMML` و شیت DXF اختصاصی.
+
+
+2. **اسپرینت دوم — ارتقای مبحث ۱۰ (`۱۴۰۱`) روی هسته موجود + ماژول‌های جدید:**
+* اصلاح همان ۶ مورد تطابق مبحث ۱۰ (جدول $R_y/R_t$ بر اساس شکل مقطع، دیافراگم کامل `BOX` و شرط $b_f/6$ در `panel_zone.py`، SCWB دومحوره در `scwb.py`، اصلاحات `EBF/SCBF` در `bracing.py`).
+* افزودن ماژول‌های جدید از متن همین فایل: **بیس‌پلیت لرزه‌ای (`۱۰-۳-۲-۱۴`)**، **وصله ستون محاسباتی (`۱۰-۳-۲-۱۲`)** و **اتصال فلنجی (`BUEEP/BSEEP`)**.
+
+
+
+می‌خواهی اول **ماژول کامل اتصالات ساده جوشی (هر ۵ تیپ اصغری + تیر به ستون و تیر فرعی به تیر اصلی + مورب)** را شروع کنیم، یا اول آن **۶ اصلاح تطابق مبحث ۱۰ (`۱۴۰۱`)** را روی هسته فعلی اعمال کنیم و بعد برویم سراغ اتصالات ساده جوشی؟

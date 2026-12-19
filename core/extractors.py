@@ -827,6 +827,8 @@ class ModelExtractor:
 
         with debug_step(f"استخراج بارهای ثقلی {len(snap.beams)} تیر ({len(grav_cases)} کیس)", "Extractor.Beams"):
             vu_by_beam_case: Dict[str, Dict[str, float]] = {b: {} for b in snap.beams}
+            vu_i_by_beam_case: Dict[str, Dict[str, float]] = {b: {} for b in snap.beams}
+            vu_j_by_beam_case: Dict[str, Dict[str, float]] = {b: {} for b in snap.beams}
             for case_name in grav_cases:
                 if not self.client.select_output_case_or_combo(case_name, is_combo=False):
                     self.diag.warn("Extractor.Beams", case_name, f"کیس بار '{case_name}' در نتایج ETABS یافت نشد.")
@@ -838,10 +840,15 @@ class ModelExtractor:
                     q_eq, vu_c = self.compute_equivalent_q_from_forces(sf, bm.length_real, sh=0.0)
                     bm.gravity_q_by_case[case_name] = q_eq
                     vu_by_beam_case[bname][case_name] = vu_c
+                    if sf.v2:
+                        vu_i_by_beam_case[bname][case_name] = abs(sf.v2[0])
+                        vu_j_by_beam_case[bname][case_name] = abs(sf.v2[-1])
 
             for bname, bm in snap.beams.items():
                 bm.qu_seismic = round(snap.load_mapping.compute_seismic_gravity(bm.gravity_q_by_case), 4)
                 bm.vu_max_gravity = round(snap.load_mapping.compute_seismic_gravity(vu_by_beam_case[bname]), 4)
+                bm.vu_lrfd_i = round(snap.load_mapping.compute_gravity_lrfd(vu_i_by_beam_case[bname]), 2)
+                bm.vu_lrfd_j = round(snap.load_mapping.compute_gravity_lrfd(vu_j_by_beam_case[bname]), 2)
 
     def _extract_column_forces(self, snap: StructuralModelSnapshot) -> None:
         lm = snap.load_mapping

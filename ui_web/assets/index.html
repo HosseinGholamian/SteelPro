@@ -23,7 +23,7 @@
     <nav class="nav-list">
       <button class="nav-btn active" data-page="connect"><span class="nav-num">۱</span>اتصال و نگاشت بارها</button>
       <button class="nav-btn" data-page="preprocessor"><span class="nav-num">۲</span>Pre-Processor و کلونر ۲۸۰۰</button>
-      <button class="nav-btn" data-page="design"><span class="nav-num">۳</span>طراحی و تیپ‌بندی اتصالات</button>
+      <button class="nav-btn" data-page="design"><span class="nav-num">۳</span>اتصالات (صلب و مفصلی)</button>
       <button class="nav-btn" data-page="floorplan"><span class="nav-num">۴</span>نقشه پلان طبقات</button>
       <button class="nav-btn" data-page="scwb"><span class="nav-num">۵</span>ستون قوی – تیر ضعیف (SCWB)</button>
       <button class="nav-btn" data-page="panelzone"><span class="nav-num">۶</span>چشمه اتصال و سخت‌کننده ستون</button>
@@ -231,15 +231,23 @@
       <section id="page-design" class="page">
         <div class="page-header">
           <div>
-            <div class="page-title">طراحی و تیپ‌بندی اتصالات تیر به ستون</div>
-            <div class="page-sub">اعمال محدودیت‌های واقعی بازار، قید سخت ضخامت ورق، ارتقای خودکار ST52 و بهینه‌ساز پرت تیپ‌ها</div>
-          </div>
-          <div class="toolbar">
-            <button class="btn btn-success" onclick="App.runDesign()">▶ اجرای طراحی و تیپ‌بندی</button>
-            <button class="btn btn-warn" onclick="App.optimizeWaste()">★ بهینه‌سازی پرت تیپ‌ها</button>
-            <button class="btn btn-primary" onclick="App.mergeSelectedTypes()">ادغام دستی (Merge)</button>
+            <div class="page-title">طراحی و تیپ‌بندی اتصالات فولادی (صلب و مفصلی جوشی)</div>
+            <div class="page-sub">اتصالات گیردار لرزه‌ای (RBS / BFP / WFP / درختی) + اتصالات ساده مفصلی جوشی (مبحث دهم مقررات ملی ساختمان و AISC 360)</div>
           </div>
         </div>
+
+        <div class="card" style="padding:10px 12px;">
+          <div class="subtabs" style="margin-bottom:10px;">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'des-rigid')">۱. اتصالات صلب (گیردار لرزه‌ای)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'des-simple')">۲. اتصالات مفصلی جوشی (تیر-ستون / تیر فرعی / مورب)</button>
+          </div>
+
+          <div id="des-rigid" class="subtab-pane active" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="toolbar" style="justify-content:flex-end;">
+              <button class="btn btn-success" onclick="App.runDesign()">▶ اجرای طراحی و تیپ‌بندی صلب</button>
+              <button class="btn btn-warn" onclick="App.optimizeWaste()">★ بهینه‌سازی پرت تیپ‌ها</button>
+              <button class="btn btn-primary" onclick="App.mergeSelectedTypes()">ادغام دستی (Merge)</button>
+            </div>
 
         <div class="card" style="display:flex;flex-direction:column;gap:9px;">
           <div class="toolbar">
@@ -287,7 +295,7 @@
           </div>
 
           <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-            <div class="card-title"><span id="selTypeTitle">نمای ۳بعدی / ۲بعدی و جزئیات کنترل‌های تیپ</span><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span></div>
+            <div class="card-title" style="flex-wrap:wrap;gap:6px;"><span id="selTypeTitle">نمای ۳بعدی / ۲بعدی و جزئیات کنترل‌های تیپ</span><div class="toolbar"><span id="selTypeMeta" style="font-size:11px;color:var(--muted);"></span><button class="btn btn-sm btn-primary" onclick="App.locateSelectedRigidOnPlan()">📍 روی پلان</button></div></div>
             <div id="connSvgBox" class="svg-box" style="height:350px;"><span style="color:var(--muted)">روی یکی از تیپ‌های جدول کلیک کنید</span></div>
             <div class="table-wrap" style="max-height:210px;">
               <table>
@@ -296,6 +304,175 @@
               </table>
             </div>
             <ul id="typeWarnsList" class="warn-list"></ul>
+          </div>
+        </div>
+          </div>
+
+          <div id="des-simple" class="subtab-pane" style="display:none;flex-direction:column;gap:10px;">
+            <div class="toolbar" style="justify-content:space-between;">
+              <span style="font-size:12px;color:var(--accent);font-weight:700;">طراحی LRFD پنج خانواده اصلی اتصال مفصلی جوشی (نبشی دوبل، نبشی تک، سپری ½IPE، سپری مورب، نبشی نشیمن و نشیمن تقویت‌شده)</span>
+              <div class="toolbar">
+                <button class="btn btn-success" onclick="SimpleUI.runDesign()">▶ اجرای طراحی و تیپ‌بندی مفصلی</button>
+                <button class="btn btn-primary" onclick="SimpleUI.mergeSelected()">ادغام دستی تیپ‌ها (Merge)</button>
+              </div>
+            </div>
+
+            <div class="card" style="background:var(--bg-elev);display:flex;flex-direction:column;gap:8px;padding:10px;">
+              <div class="toolbar">
+                <div class="field"><label>تیر به ستون:</label>
+                  <select id="simpStratCol">
+                    <option value="AUTO">هوشمند خودکار (2L / نشیمن / سخت‌شده)</option>
+                    <option value="SIMPLE_2L">نبشی دوبل جان (2L)</option>
+                    <option value="SIMPLE_SEAT">نبشی نشیمن تقویت‌نشده</option>
+                    <option value="SIMPLE_STIFF_SEAT">نشیمن تقویت‌شده ذوزنقه‌ای</option>
+                    <option value="SIMPLE_TEE">سپری جان (½IPE)</option>
+                    <option value="SIMPLE_1L">نبشی تک جان (1L)</option>
+                  </select>
+                </div>
+                <div class="field"><label>تیر فرعی به تیر اصلی:</label>
+                  <select id="simpStratBeam">
+                    <option value="AUTO">هوشمند خودکار (1L سبک / 2L)</option>
+                    <option value="SIMPLE_2L">نبشی دوبل جان (2L)</option>
+                    <option value="SIMPLE_1L">نبشی تک جان (1L)</option>
+                    <option value="SIMPLE_TEE">سپری جان (½IPE)</option>
+                  </select>
+                </div>
+                <div class="field"><label>تیر مورب (&gt;3°):</label>
+                  <select id="simpStratSkew">
+                    <option value="SIMPLE_SKEW_TEE">سپری مورب ساخته‌شده از ورق</option>
+                    <option value="SIMPLE_2L">نبشی دوبل جان (2L)</option>
+                  </select>
+                </div>
+                <div class="field"><label>الکترود:</label><select id="simpElectrode"><option value="E70">E70 (لرزه‌ای)</option><option value="E60">E60</option><option value="E80">E80</option></select></div>
+                <div class="field"><label>فولاد اتصال:</label><select id="simpSteel"><option value="ST37">ST37</option><option value="ST52">ST52</option></select></div>
+                <div class="field"><label>بادخور (mm):</label><input type="number" id="simpGap" value="15" min="10" max="25" class="ltr" style="width:52px;" /></div>
+              </div>
+              <div class="toolbar">
+                <div class="field"><label>روش جوش B (2L):</label>
+                  <select id="simpWeldBMethod">
+                    <option value="BLODGETT">بلاجت (روش اصلی AISC)</option>
+                    <option value="SALMON_MOD">سالمون اصلاح‌شده</option>
+                  </select>
+                </div>
+                <div class="field"><label>منبع نیروی برش Ru:</label>
+                  <select id="simpShearMode">
+                    <option value="MAX_WITH_CAPACITY_PCT">بیشینه (ETABS , درصد ظرفیت تیر)</option>
+                    <option value="ETABS_ONLY">فقط برش ثقلی LRFD ایتبس</option>
+                    <option value="CAPACITY_PCT_ONLY">درصد ظرفیت برشی/خمشی تیر</option>
+                  </select>
+                </div>
+                <div class="field"><label>حداقل % ظرفیت:</label><input type="number" id="simpCapPct" value="45" min="15" max="100" class="ltr" style="width:54px;" /></div>
+                <div class="field"><label>تلرانس ادغام (%):</label><input type="number" id="simpTolPct" value="45" min="5" max="50" class="ltr" style="width:52px;" /></div>
+                <div class="field"><label>سقف تیپ/گروه:</label><input type="number" id="simpMaxTypes" value="1" min="1" max="8" class="ltr" style="width:46px;" /></div>
+                <label class="chk"><input type="checkbox" id="simpSeismic" checked /> کنترل یادداشت‌های لرزه‌ای مبحث ۱۰</label>
+              </div>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi info"><div class="k-lbl">کل انتهاهای مفصلی</div><div class="k-val" id="kpiSimpEnds">-</div></div>
+              <div class="kpi"><div class="k-lbl">ستون / تیر فرعی / مورب</div><div class="k-val" id="kpiSimpTopo" style="font-size:14px;">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">تیپ نهایی (کاهش تنوع)</div><div class="k-val" id="kpiSimpTypes">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">تیپ‌های قبول (PASS)</div><div class="k-val" id="kpiSimpPass">-</div></div>
+              <div class="kpi bad"><div class="k-lbl">نیازمند بررسی (CHECK)</div><div class="k-val" id="kpiSimpFail">-</div></div>
+            </div>
+
+            <!-- نمای ۳بعدی / ۲بعدی تمام‌عرض با هدر تمیز و دکمه‌های پلان و کشوی همبرگری جدول -->
+            <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="card-title" style="flex-wrap:wrap;gap:8px;">
+                <span id="selSimpleTitle" style="font-size:13.5px;">نمای ۳بعدی / ۲بعدی اتصال مفصلی جوشی</span>
+                <div class="toolbar">
+                  <div class="field" style="gap:4px;"><label style="font-size:11px;">ترکیب ۳بعدی:</label><select id="selSimple3DCombo" onchange="SimpleUI.onChange3DCombo()" style="max-width:265px;font-size:11px;"></select></div>
+                  <button class="btn btn-sm btn-primary" onclick="SimpleUI.locateSelectedOnPlan()" title="مشاهده دقیق تمام موقعیت‌های این تیپ روی نقشه پلان طبقات">📍 نمایش این تیپ روی پلان</button>
+                  <button class="btn btn-sm" id="btnToggleSimpleTable" onclick="SimpleUI.toggleTypesDrawer()" title="بستن یا باز کردن جدول فهرست تیپ‌ها">☰ بستن جدول تیپ‌ها</button>
+                </div>
+              </div>
+              <div id="selSimpleMeta" style="font-size:11.5px;color:var(--accent);background:var(--bg-elev);padding:5px 10px;border-radius:6px;border:1px solid var(--border);direction:ltr;text-align:right;">روی یکی از تیپ‌های جدول زیر کلیک کنید</div>
+              <div id="simpleConnViewBox" class="svg-box" style="height:430px;"><span style="color:var(--muted)">روی یکی از تیپ‌های جدول کلیک کنید</span></div>
+            </div>
+
+            <!-- نوار تغییر دستی نوع اتصال همین تیپ + کنترل تک‌تک اعضای متصل + سوئیچ نمایش جداول -->
+            <div class="card" style="background:var(--bg-elev);padding:8px 12px;">
+              <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+                <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
+                  <span style="font-size:12px;font-weight:700;color:var(--accent);">⚙ تغییر نوع این تیپ و کنترل کل اعضا:</span>
+                  <select id="overrideConnType" style="width:155px;">
+                    <option value="SIMPLE_2L">نبشی دوبل جان (2L)</option>
+                    <option value="SIMPLE_1L">نبشی تک جان (1L)</option>
+                    <option value="SIMPLE_TEE">سپری جان (½IPE / PL)</option>
+                    <option value="SIMPLE_SKEW_TEE">سپری مورب ورقی</option>
+                    <option value="SIMPLE_SEAT">نبشی نشیمن تقویت‌نشده</option>
+                    <option value="SIMPLE_STIFF_SEAT">نشیمن تقویت‌شده ذوزنقه‌ای</option>
+                    <option value="AUTO">بازگشت به هوشمند (AUTO)</option>
+                  </select>
+                  <select id="overrideSteelGrade" style="width:92px;">
+                    <option value="AUTO">فولاد پیش‌فرض</option>
+                    <option value="ST37">ST37</option>
+                    <option value="ST52">ST52</option>
+                  </select>
+                  <button class="btn btn-sm btn-warn" onclick="SimpleUI.overrideSelectedType()">🔄 اعمال و کنترل همه اعضا</button>
+                </div>
+                <div class="toolbar" style="gap:4px;">
+                  <button class="btn btn-sm" id="btnViewBoth" onclick="SimpleUI.setBottomViewMode('both')">هر دو (تمام‌عرض)</button>
+                  <button class="btn btn-sm" id="btnViewChecks" onclick="SimpleUI.setBottomViewMode('checks')">فقط کنترل‌ها</button>
+                  <button class="btn btn-sm" id="btnViewTypes" onclick="SimpleUI.setBottomViewMode('types')">فقط لیست تیپ‌ها</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- گزارش کنترل تک‌تک اعضای متصل پس از تغییر دستی نوع تیپ -->
+            <div id="memberAuditBox" class="card" style="display:none;border-color:var(--accent);padding:10px 12px;">
+              <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+                <span id="memberAuditTitle" style="font-size:12.5px;">نتیجه کنترل تمام اعضای متصل به این تیپ</span>
+                <div class="toolbar">
+                  <button class="btn btn-sm btn-danger" id="btnSplitFailed" style="display:none;" onclick="SimpleUI.splitFailedMembers()">✂ جداسازی اعضای ردشده در تیپ جدید</button>
+                  <button class="btn btn-sm" onclick="document.getElementById('memberAuditBox').style.display='none'">بستن</button>
+                </div>
+              </div>
+              <div class="table-wrap" style="max-height:220px;">
+                <table>
+                  <thead><tr><th>طبقه</th><th>تیر</th><th>انتها</th><th>تکیه‌گاه</th><th>Ru (kN)</th><th>D/C</th><th>وضعیت</th><th>علت رد / جزئیات</th><th style="width:42px;">پلان</th></tr></thead>
+                  <tbody id="tblMemberAuditBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ردیف پایین تمام‌عرض (بدون بریدگی هیچ ستونی!) با اسکرول‌بار باریک -->
+            <div id="simpleBottomGrid" style="display:grid;grid-template-columns:1fr;gap:12px;">
+              <div id="simpleChecksCard" class="card" style="display:flex;flex-direction:column;gap:8px;">
+                <div class="card-title"><span>کنترل‌های آیین‌نامه‌ای LRFD (مبحث ۱۰ / AISC 360)</span></div>
+                <div class="table-wrap" style="max-height:280px;">
+                  <table>
+                    <thead><tr><th>عنوان کنترل</th><th>بند</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblSimpleChecks"></tbody>
+                  </table>
+                </div>
+                <ul id="simpleWarnsList" class="warn-list"></ul>
+              </div>
+
+              <div id="simpleTypesCard" class="card">
+                <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+                  <span>فهرست تیپ‌های مفصلی</span>
+                  <div class="toolbar">
+                    <select id="filterSimpleType" onchange="SimpleUI.renderTypesTable()" style="width:128px;">
+                      <option value="ALL">همه تیپ‌ها</option>
+                      <option value="SIMPLE_2L">نبشی دوبل (2L)</option>
+                      <option value="SIMPLE_1L">نبشی تک (1L)</option>
+                      <option value="SIMPLE_TEE">سپری ½IPE / PL</option>
+                      <option value="SIMPLE_SKEW_TEE">سپری مورب</option>
+                      <option value="SIMPLE_SEAT">نبشی نشیمن</option>
+                      <option value="SIMPLE_STIFF_SEAT">نشیمن سخت‌شده</option>
+                    </select>
+                    <input type="text" id="searchSimpleTypes" placeholder="فیلتر تیپ/مقطع..." oninput="SimpleUI.renderTypesTable()" style="width:155px;" />
+                  </div>
+                </div>
+                <div class="table-wrap" style="max-height:330px;">
+                  <table>
+                    <thead><tr><th style="width:26px;"></th><th>شناسه</th><th>نوع</th><th>مقطع</th><th>تکیه‌گاه</th><th>تعداد</th><th>Ru (kN)</th><th>DCR</th><th>وضعیت</th><th style="width:46px;">پلان</th></tr></thead>
+                    <tbody id="tblSimpleTypesBody"><tr><td colspan="10" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای طراحی و تیپ‌بندی مفصلی» را بزنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -315,11 +492,27 @@
                 <option value="status">بر اساس قبول / نیاز به بررسی</option>
               </select>
             </div>
+            <div class="field"><label>نمایش تیرها:</label>
+              <select id="selPlanBeamFilter" onchange="App.renderFloorPlan()">
+                <option value="ALL">همه (صلب + مفصلی)</option>
+                <option value="RIGID">فقط اتصالات صلب (گیردار)</option>
+                <option value="SIMPLE">فقط اتصالات مفصلی</option>
+              </select>
+            </div>
             <button class="btn btn-sm" onclick="App.resetPlanZoom()">نمای کامل پلان</button>
             <button class="btn btn-primary btn-sm" onclick="App.loadFloorPlan()">به‌روزرسانی نقشه</button>
           </div>
         </div>
 
+        <div id="planHighlightBanner" class="card" style="display:none;border-color:#facc15;background:rgba(250,204,21,0.10);padding:8px 12px;margin-bottom:8px;">
+          <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="planHlTitle" style="font-weight:800;color:#facc15;font-size:12.5px;"></span>
+              <div id="planHlStories" class="toolbar" style="gap:4px;"></div>
+            </div>
+            <div class="toolbar" style="gap:5px;"><button class="btn btn-sm" onclick="App.focusPlanInstance(-1)" title="پرش و زوم روی اتصال قبلی">◀ قبلی</button><span id="planHlCounter" style="font-size:11.5px;font-weight:700;color:#facc15;min-width:52px;text-align:center;direction:ltr;">-</span><button class="btn btn-sm" onclick="App.focusPlanInstance(1)" title="پرش و زوم روی اتصال بعدی">بعدی ▶</button><button class="btn btn-sm btn-primary" onclick="App.resetPlanZoom()">نمای کل طبقه</button><button class="btn btn-sm btn-danger" onclick="App.clearPlanHighlight()">✖ بستن</button></div>
+          </div>
+        </div>
         <div class="card">
           <div id="floorPlanSvg" class="svg-box floor-box"><span style="color:var(--muted)">ابتدا مدل را بارگذاری کنید.</span></div>
           <div class="toolbar" style="margin-top:8px;justify-content:space-between;font-size:11.5px;color:var(--muted);">
@@ -327,7 +520,7 @@
               <span><span class="pill ok">سبز</span> SCWB قبول / تیپ PASS</span>
               <span><span class="pill bad">قرمز</span> SCWB ردشده / تیپ CHECK</span>
               <span><span class="pill warn">نارنجی</span> نیاز به ورق مضاعف یا پیوستگی</span>
-              <span><span class="pill info">خاکستری خط‌چین</span> تیر مفصلی (Pinned)</span>
+              <span><span class="pill info">فیروزه‌ای/بنفش (دایره مفصل)</span> تیر مفصلی طراحی‌شده [S2L / SSKW / SEAT]</span>
             </div>
             <div id="planLegendStats"></div>
           </div>
@@ -1054,6 +1247,8 @@
 <script src="three_viewers.js"></script>
 <script src="stair_3d.js"></script>
 <script src="stair_ui.js"></script>
+<script src="simple_3d.js"></script>
+<script src="simple_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -46,6 +46,8 @@ from design.staircase import (
     get_default_material_layers, run_full_staircase_design,
 )
 from grouping.nesting_optimizer import NestingOptimizer, ProjectBOMReport
+from design.simple_welded import SimpleWeldedConfig
+from grouping.simple_typifier import SimpleTypificationSummary, SimpleWeldedTypifier
 from grouping.typifier import (
     ConnectionTypifier,
     TypificationSummary,
@@ -108,6 +110,7 @@ class SteelConnBridgeAPI:
         self.config: ProjectConfig = ProjectConfig()
         self.snapshot: Optional[StructuralModelSnapshot] = None
         self.typ_summary: Optional[TypificationSummary] = None
+        self.simple_summary: Optional[SimpleTypificationSummary] = None
         self.pz_results: List[JointPanelZoneResult] = []
         self.scwb_results: List[JointSCWBResult] = []
         self.stiffener_results: List[BeamWebReinforcementResult] = []
@@ -635,6 +638,7 @@ class SteelConnBridgeAPI:
             self.snapshot.link_references()
             if changed_count > 0:
                 self.typ_summary = None
+                self.simple_summary = None
                 self.pz_results = []
                 self.scwb_results = []
                 self.stiffener_results = []
@@ -665,6 +669,7 @@ class SteelConnBridgeAPI:
         self._available_cases = snap.available_load_cases
         self._available_combos = snap.available_load_combos
         self.typ_summary = None
+        self.simple_summary = None
         self.pz_results = []
         self.scwb_results = []
         self.stiffener_results = []
@@ -995,6 +1000,101 @@ class SteelConnBridgeAPI:
             "types": types_out,
         }
 
+    def _dict_to_simple_cfg(self, d: Dict[str, Any]) -> SimpleWeldedConfig:
+        raw_pl = d.get("available_plates_mm")
+        if isinstance(raw_pl, str):
+            plates = [float(x.strip()) for x in raw_pl.split(",") if x.strip()]
+        elif isinstance(raw_pl, list) and raw_pl:
+            plates = [float(x) for x in raw_pl]
+        else:
+            plates = list(self.config.design.available_plate_thicknesses_mm or [6, 8, 10, 12, 15, 20, 25, 30, 35, 40])
+        grade = str(d.get("steel_grade", "ST37")).upper()
+        fy_def = 360.0 if grade == "ST52" else 240.0
+        fu_def = 520.0 if grade == "ST52" else 370.0
+        return SimpleWeldedConfig(
+            strategy_beam_to_col=str(d.get("strategy_beam_to_col", "AUTO")).upper(),
+            strategy_beam_to_beam=str(d.get("strategy_beam_to_beam", "AUTO")).upper(),
+            strategy_skewed=str(d.get("strategy_skewed", "SIMPLE_SKEW_TEE")).upper(),
+            electrode=str(d.get("electrode", self.config.design.weld_electrode or "E70")).upper(),
+            steel_grade=grade,
+            fy_conn_mpa=float(d.get("fy_conn_mpa", fy_def) or fy_def),
+            fu_conn_mpa=float(d.get("fu_conn_mpa", fu_def) or fu_def),
+            gap_mm=float(d.get("gap_mm", 15.0) or 15.0),
+            weld_b_method=str(d.get("weld_b_method", "BLODGETT")).upper(),
+            min_shear_mode=str(d.get("min_shear_mode", "MAX_WITH_CAPACITY_PCT")).upper(),
+            min_shear_capacity_pct=float(d.get("min_shear_capacity_pct", 0.45) or 0.45),
+            available_plates_mm=plates,
+            max_plate_thickness_mm=float(d.get("max_plate_thickness_mm", self.config.design.max_plate_thickness_mm) or 40.0),
+            force_ratio_merge_tol=float(d.get("force_ratio_merge_tol", 0.20) or 0.20),
+            max_types_per_group=int(d.get("max_types_per_group", 3) or 3),
+            seismic_project=bool(d.get("seismic_project", True)),
+        )
+
+    def run_simple_connection_design(self, p_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS را استخراج یا Snapshot بارگذاری کنید.")
+            req = p_dict or {}
+            cfg = self._dict_to_simple_cfg(req)
+            limit = int(req.get("beam_limit", 0) or 0)
+            typ = SimpleWeldedTypifier(cfg)
+            summary = typ.run(self.snapshot, limit_beams=limit, excluded_beams=self.config.excluded_beams)
+            self.simple_summary = summary
+            return _ok(summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی اتصالات مفصلی جوشی: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def get_simple_type_detail(self, type_id: str) -> Dict[str, Any]:
+        try:
+            if self.simple_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی را اجرا کنید.")
+            grp = self.simple_summary.get_type(str(type_id))
+            if grp is None:
+                return _err(f"تیپ مفصلی '{type_id}' یافت نشد.")
+            return _ok(grp.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    def override_simple_type_connection(self, type_id: str, new_conn_type: str, steel_grade: str = "AUTO") -> Dict[str, Any]:
+        try:
+            if self.simple_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی را اجرا کنید.")
+            typ = SimpleWeldedTypifier(self.simple_summary.config)
+            grp = typ.override_type_connection(self.simple_summary, str(type_id), str(new_conn_type), str(steel_grade or "AUTO"))
+            return _ok({"summary": self.simple_summary.to_dict(), "updated_type": grp.to_dict()})
+        except Exception as exc:
+            self.log.error(f"خطا در تغییر نوع اتصال تیپ '{type_id}': {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def split_failed_from_simple_type(self, type_id: str) -> Dict[str, Any]:
+        try:
+            if self.simple_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی را اجرا کنید.")
+            typ = SimpleWeldedTypifier(self.simple_summary.config)
+            grp, new_grp = typ.split_failed_from_type(self.simple_summary, str(type_id))
+            return _ok({
+                "summary": self.simple_summary.to_dict(),
+                "updated_type_id": grp.type_id,
+                "new_type_id": new_grp.type_id if new_grp else None,
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در جداسازی اعضای ردشده تیپ '{type_id}': {exc}")
+            return _err(exc)
+
+    def merge_simple_types(self, type_ids: List[str]) -> Dict[str, Any]:
+        try:
+            if self.simple_summary is None:
+                return _err("ابتدا طراحی اتصالات مفصلی را اجرا کنید.")
+            typ = SimpleWeldedTypifier(self.simple_summary.config)
+            typ.merge_types(self.simple_summary, list(type_ids or []))
+            return _ok(self.simple_summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در ادغام تیپ‌های مفصلی: {exc}")
+            return _err(exc)
+
     # ==========================================================================
     # ۵. منوی ۴: نقشه پلان تعاملی طبقات از ETABS (Floor Plan Type Map)
     # ==========================================================================
@@ -1008,6 +1108,8 @@ class SteelConnBridgeAPI:
             target_story = story if (story and story in stories) else stories[0]
 
             typ_map = self.typ_summary.beam_results if self.typ_summary else {}
+            simp_end_map = self.simple_summary.beam_to_end_types if self.simple_summary else {}
+            simp_grp_map = {g.type_id: g for g in self.simple_summary.types} if self.simple_summary else {}
             scwb_map = {s.joint_name: s for s in self.scwb_results}
             pz_map = {j.joint_name: j for j in self.pz_results}
 
@@ -1021,6 +1123,20 @@ class SteelConnBridgeAPI:
                 xs.extend([x1, x2])
                 ys.extend([y1, y2])
                 cr = typ_map.get(bm.name)
+                se = simp_end_map.get(bm.name, {})
+                sti, stj = se.get("I", ""), se.get("J", "")
+                g_i = simp_grp_map.get(sti) if sti else None
+                g_j = simp_grp_map.get(stj) if stj else None
+                s_grps = [g for g in (g_i, g_j) if g is not None]
+                if sti and stj and sti == stj:
+                    s_lbl = sti
+                elif sti and stj:
+                    s_lbl = f"{sti}/{stj}"
+                else:
+                    s_lbl = sti or stj
+                s_ok = all(g.design_result.all_checks_ok for g in s_grps if g.design_result) if s_grps else None
+                s_dcr = max((g.design_result.max_dcr for g in s_grps if g.design_result), default=0.0)
+                s_gov = max(s_grps, key=lambda g: g.max_ru_kN) if s_grps else None
                 beams_out.append({
                     "name": bm.name,
                     "label": bm.label,
@@ -1034,6 +1150,17 @@ class SteelConnBridgeAPI:
                     "conn_type": cr.conn_type if cr else "",
                     "max_dcr": cr.max_dcr if cr else 0.0,
                     "ok": cr.all_checks_ok if cr else None,
+                    "simple_type_i": sti,
+                    "simple_type_j": stj,
+                    "simple_type_label": s_lbl,
+                    "simple_conn_type": s_gov.conn_type if s_gov else "",
+                    "simple_primary_spec": (s_gov.design_result.primary_spec if (s_gov and s_gov.design_result) else ""),
+                    "simple_support_kind": s_gov.support_kind if s_gov else "",
+                    "simple_coped": bool(s_gov.is_coped_top) if s_gov else False,
+                    "simple_skew_deg": s_gov.skew_bucket_deg if s_gov else 0,
+                    "simple_ru_max": round(s_gov.max_ru_kN, 1) if s_gov else 0.0,
+                    "simple_dcr": round(s_dcr, 3),
+                    "simple_ok": s_ok,
                 })
 
             joints_out = []

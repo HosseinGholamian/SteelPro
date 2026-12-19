@@ -356,7 +356,7 @@ const SVGDrawers = (() => {
   }
 
   // 6. نقشه پلان تعاملی طبقات از ETABS
-  function drawFloorPlan(plan, colorMode = 'type') {
+  function drawFloorPlan(plan, colorMode = 'type', beamFilter = 'ALL', highlightTypeId = '', focusBeamName = '') {
     const b = plan.bounds;
     const dx = Math.max(2, b.max_x - b.min_x), dy = Math.max(2, b.max_y - b.min_y);
     const pad = Math.max(dx, dy) * 0.08;
@@ -365,27 +365,102 @@ const SVGDrawers = (() => {
     const sw = Math.max(dx, dy) * 0.0055, fs = Math.max(dx, dy) * 0.015, jr = Math.max(dx, dy) * 0.011;
     const ty = (y) => (b.max_y + b.min_y) - y;
 
+    const SIMPLE_PALETTE = ['#22d3ee', '#a78bfa', '#f472b6', '#34d399', '#fbbf24', '#fb923c', '#60a5fa', '#c084fc'];
     const typeColors = {};
-    let tIdx = 0, beamsSvg = '';
+    const simpColors = {};
+    let tIdx = 0, sIdx = 0, beamsSvg = '';
+
     for (const bm of plan.beams) {
+      const isPurePinned = bm.pin_status === 'Pinned-Pinned';
+      const isSemiPinned = bm.pin_status === 'Pinned-Start' || bm.pin_status === 'Pinned-End';
+      const isFixed = bm.pin_status === 'Fixed';
+      const hasSimple = !!bm.simple_type_label;
+
+      if (beamFilter === 'RIGID' && isPurePinned) continue;
+      if (beamFilter === 'SIMPLE' && isFixed) continue;
+
       let col = '#64748b', dash = '';
-      if (bm.pin_status !== 'Fixed') {
-        col = '#64748b'; dash = `stroke-dasharray="${(sw * 2.5).toFixed(3)},${(sw * 2).toFixed(3)}"`;
-      } else if (colorMode === 'status') {
-        col = bm.ok === true ? '#10b981' : (bm.ok === false ? '#ef4444' : '#38bdf8');
-      } else if (bm.type_id) {
-        if (!typeColors[bm.type_id]) typeColors[bm.type_id] = PALETTE[(tIdx++) % PALETTE.length];
-        col = typeColors[bm.type_id];
+      if (isPurePinned) {
+        if (hasSimple) {
+          if (colorMode === 'status') {
+            col = bm.simple_ok === true ? '#10b981' : (bm.simple_ok === false ? '#ef4444' : '#22d3ee');
+          } else {
+            if (!simpColors[bm.simple_type_label]) simpColors[bm.simple_type_label] = SIMPLE_PALETTE[(sIdx++) % SIMPLE_PALETTE.length];
+            col = simpColors[bm.simple_type_label];
+          }
+        } else {
+          col = '#64748b';
+          dash = `stroke-dasharray="${(sw * 2.5).toFixed(3)},${(sw * 2).toFixed(3)}"`;
+        }
       } else {
-        col = '#38bdf8';
+        if (colorMode === 'status') {
+          col = (bm.ok === false || bm.simple_ok === false) ? '#ef4444' : (bm.ok === true || bm.simple_ok === true ? '#10b981' : '#38bdf8');
+        } else if (bm.type_id) {
+          if (!typeColors[bm.type_id]) typeColors[bm.type_id] = PALETTE[(tIdx++) % PALETTE.length];
+          col = typeColors[bm.type_id];
+        } else if (hasSimple) {
+          if (!simpColors[bm.simple_type_label]) simpColors[bm.simple_type_label] = SIMPLE_PALETTE[(sIdx++) % SIMPLE_PALETTE.length];
+          col = simpColors[bm.simple_type_label];
+        } else {
+          col = '#38bdf8';
+        }
       }
 
       const x1 = bm.x1, y1 = ty(bm.y1), x2 = bm.x2, y2 = ty(bm.y2);
-      const tip = `<strong>تیر ${bm.label}</strong> (${bm.section})<br>وضعیت: ${bm.pin_status} | طول: ${bm.length_m}m<br>تیپ اتصال: <strong>${bm.type_id || 'طراحی‌نشده'}</strong>${bm.type_id ? ` (${bm.conn_type} | DCR=${bm.max_dcr})` : ''}`;
-      beamsSvg += `<g class="plan-el" data-tip="${tip.replace(/"/g, '&quot;')}">
-        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${(bm.pin_status === 'Fixed' ? sw * 1.35 : sw * 0.75).toFixed(4)}" stroke-linecap="round" ${dash}/>`;
+      const blen = Math.max(1e-4, Math.hypot(x2 - x1, y2 - y1));
+      const ux = (x2 - x1) / blen, uy = (y2 - y1) / blen;
+      const pinOff = Math.min(blen * 0.16, jr * 2.1);
+      const pinR = jr * 0.48;
+
+      let tagText = '';
+      if (bm.type_id && hasSimple) tagText = `${bm.type_id} | ${bm.simple_type_label}`;
+      else if (bm.type_id) tagText = bm.type_id;
+      else if (hasSimple) tagText = bm.simple_type_label;
+
+      let tip = `<strong>تیر ${bm.label}</strong> (${bm.section})<br>وضعیت: ${bm.pin_status} | طول: ${bm.length_m}m`;
       if (bm.type_id) {
-        beamsSvg += `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - sw * 1.4}" text-anchor="middle" fill="${col}" font-size="${(fs * 0.82).toFixed(4)}" font-weight="700" font-family="Consolas">${bm.type_id}</text>`;
+        tip += `<br>اتصال صلب: <strong>${bm.type_id}</strong> (${bm.conn_type} | DCR=${bm.max_dcr})`;
+      }
+      if (hasSimple) {
+        const flags = [bm.simple_coped ? 'Coped' : '', bm.simple_skew_deg > 0 ? `مورب ${bm.simple_skew_deg}°` : ''].filter(Boolean).join('، ');
+        tip += `<br>اتصال مفصلی: <strong>${bm.simple_type_label}</strong> (${bm.simple_primary_spec || bm.simple_conn_type})<br>Ru=${bm.simple_ru_max} kN | DCR=${bm.simple_dcr}${flags ? ` | ${flags}` : ''}`;
+      } else if (!bm.type_id) {
+        tip += `<br>تیپ اتصال: <strong>طراحی‌نشده</strong>`;
+      }
+
+      // حالت هایلایت هوشمند یک تیپ مشخص (صلب یا مفصلی) روی پلان
+      const hl = (highlightTypeId || '').trim();
+      const matchRigid = hl && bm.type_id === hl;
+      const matchI = hl && bm.simple_type_i === hl;
+      const matchJ = hl && bm.simple_type_j === hl;
+      const isMatch = Boolean(matchRigid || matchI || matchJ);
+      const isFocused = Boolean(focusBeamName && bm.name === focusBeamName);
+      const grpOpacity = hl ? (isMatch ? '1' : '0.14') : '1';
+      const drawCol = isFocused ? '#22d3ee' : (isMatch ? '#facc15' : col);
+      const strokeW = isMatch
+        ? sw * 2.15
+        : (isFixed ? sw * 1.35 : (isSemiPinned ? sw * 1.15 : (hasSimple ? sw * 0.95 : sw * 0.72)));
+
+      beamsSvg += `<g class="plan-el" opacity="${grpOpacity}" data-tip="${tip.replace(/"/g, '&quot;')}">
+        ${isFocused ? `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#ffffff" stroke-opacity="0.55" stroke-width="${(sw * 6.5).toFixed(4)}" stroke-linecap="round"/>` : (isMatch ? `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#facc15" stroke-opacity="0.32" stroke-width="${(sw * 4.4).toFixed(4)}" stroke-linecap="round"/>` : '')}
+        <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${drawCol}" stroke-width="${strokeW.toFixed(4)}" stroke-linecap="round" ${isMatch ? '' : dash}/>`;
+
+      const pinI = isPurePinned || bm.pin_status === 'Pinned-Start';
+      const pinJ = isPurePinned || bm.pin_status === 'Pinned-End';
+      if (pinI && blen > pinOff * 2.2) {
+        const cxI = (x1 + ux * pinOff).toFixed(3), cyI = (y1 + uy * pinOff).toFixed(3);
+        if (matchI) beamsSvg += `<circle cx="${cxI}" cy="${cyI}" r="${(pinR * 2.3).toFixed(3)}" fill="rgba(250,204,21,0.28)" stroke="#facc15" stroke-width="${(sw * 0.45).toFixed(4)}"/>`;
+        beamsSvg += `<circle cx="${cxI}" cy="${cyI}" r="${(matchI ? pinR * 1.25 : pinR).toFixed(3)}" fill="${matchI ? '#facc15' : '#0b1120'}" stroke="${drawCol}" stroke-width="${(sw * 0.35).toFixed(4)}"/>`;
+      }
+      if (pinJ && blen > pinOff * 2.2) {
+        const cxJ = (x2 - ux * pinOff).toFixed(3), cyJ = (y2 - uy * pinOff).toFixed(3);
+        if (matchJ) beamsSvg += `<circle cx="${cxJ}" cy="${cyJ}" r="${(pinR * 2.3).toFixed(3)}" fill="rgba(250,204,21,0.28)" stroke="#facc15" stroke-width="${(sw * 0.45).toFixed(4)}"/>`;
+        beamsSvg += `<circle cx="${cxJ}" cy="${cyJ}" r="${(matchJ ? pinR * 1.25 : pinR).toFixed(3)}" fill="${matchJ ? '#facc15' : '#0b1120'}" stroke="${drawCol}" stroke-width="${(sw * 0.35).toFixed(4)}"/>`;
+      }
+
+      if (tagText && (!hl || isMatch)) {
+        const fsz = isMatch ? fs * 0.96 : (hasSimple && !bm.type_id ? fs * 0.68 : fs * 0.80);
+        beamsSvg += `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - sw * 1.5}" text-anchor="middle" fill="${drawCol}" font-size="${fsz.toFixed(4)}" font-weight="800" font-family="Consolas">${isMatch ? hl : tagText}</text>`;
       }
       beamsSvg += `</g>`;
     }

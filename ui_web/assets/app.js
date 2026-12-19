@@ -2,7 +2,7 @@
    کنترلر کامل ۸ منوی مستقل دسکتاپ SteelConnPro v2 متصل به PyWebView Backend API
 */
 
-const App = (() => {
+window.App = (() => {
   const $ = (id) => document.getElementById(id);
 
   const state = {
@@ -22,6 +22,7 @@ const App = (() => {
     planData: null,
     planBaseVB: null,
     planCurVB: null,
+    planHighlight: null, // { typeId, stories, kind, meta }
     sdSections: [],
     sdActiveName: null,
   };
@@ -89,7 +90,7 @@ const App = (() => {
         btn.classList.add('active');
         document.querySelectorAll('.page').forEach((p) => p.classList.remove('active'));
         $('page-' + key).classList.add('active');
-        if (key === 'floorplan' && !state.planData && state.hasSnap) loadFloorPlan();
+        if (key === 'floorplan' && !state.planData && state.hasSnap && !state.skipNextAutoPlan) loadFloorPlan();
         if (key === 'staircase' && window.StairUI) StairUI.onPageOpen();
       });
     });
@@ -97,10 +98,14 @@ const App = (() => {
 
   function switchSubtab(btn, paneId) {
     const parent = btn.closest('.card');
-    parent.querySelectorAll('.subtab-btn').forEach((b) => b.classList.remove('active'));
-    parent.querySelectorAll('.subtab-pane').forEach((p) => p.classList.remove('active'));
+    parent.querySelectorAll(':scope > .subtabs > .subtab-btn').forEach((b) => b.classList.remove('active'));
+    parent.querySelectorAll(':scope > .subtab-pane').forEach((p) => { p.classList.remove('active'); p.style.display = 'none'; });
     btn.classList.add('active');
-    $(paneId).classList.add('active');
+    const target = $(paneId);
+    if (target) {
+      target.classList.add('active');
+      target.style.display = (paneId === 'des-rigid' || paneId === 'des-simple') ? 'flex' : 'block';
+    }
   }
 
   function toggleTheme() { document.body.classList.toggle('light'); }
@@ -727,16 +732,143 @@ const App = (() => {
     renderFloorPlan();
   }
 
-  function renderFloorPlan() {
+  function _getHighlightedBeamsOnStory() {
+    if (!state.planData || !state.planHighlight) return [];
+    const hlId = state.planHighlight.typeId;
+    const fBeam = state.planHighlight.focusBeamName || '';
+    const list = state.planData.beams.filter((b) =>
+      b.type_id === hlId || b.simple_type_i === hlId || b.simple_type_j === hlId || (fBeam && b.name === fBeam)
+    );
+    return list;
+  }
+
+  function _zoomToPlanBeam(bm) {
+    if (!bm || !state.planData || !state.planBaseVB) return;
+    const b = state.planData.bounds;
+    const ty = (y) => (b.max_y + b.min_y) - y;
+    const x1 = bm.x1, y1 = ty(bm.y1), x2 = bm.x2, y2 = ty(bm.y2);
+    const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+    const span = Math.max(4.5, Math.hypot(x2 - x1, y2 - y1) * 2.1);
+    const ratio = state.planBaseVB.w / Math.max(1, state.planBaseVB.h);
+    const vw = Math.max(span, span * ratio);
+    const vh = vw / Math.max(0.5, ratio);
+    const vb = { x: cx - vw / 2, y: cy - vh / 2, w: vw, h: vh };
+    state.planCurVB = vb;
+    if (window.ThreeViewers && typeof ThreeViewers.setViewBox === 'function') {
+      ThreeViewers.setViewBox('floorPlanSvg', vb);
+    }
+  }
+
+  function renderFloorPlan(autoZoomFocused = false) {
     if (!state.planData) return;
-    const mode = $('selPlanColorMode').value;
-    const res = SVGDrawers.drawFloorPlan(state.planData, mode);
+    const mode = $('selPlanColorMode') ? $('selPlanColorMode').value : 'type';
+    const bFilter = $('selPlanBeamFilter') ? $('selPlanBeamFilter').value : 'ALL';
+    const hlId = state.planHighlight ? state.planHighlight.typeId : '';
+    const hlList = _getHighlightedBeamsOnStory();
+    let activeBm = null;
+    if (state.planHighlight && hlList.length) {
+      if (state.planHighlight.focusBeamName) {
+        const fi = hlList.findIndex((b) => b.name === state.planHighlight.focusBeamName);
+        if (fi >= 0) state.planHighlight.focusIdx = fi;
+      }
+      const idx = Math.max(0, Math.min(hlList.length - 1, state.planHighlight.focusIdx || 0));
+      state.planHighlight.focusIdx = idx;
+      activeBm = hlList[idx];
+    }
+
+    const res = SVGDrawers.drawFloorPlan(state.planData, mode, bFilter, hlId, activeBm ? activeBm.name : '');
     state.planBaseVB = { ...res.viewBox };
     state.planCurVB = { ...res.viewBox };
     ThreeViewers.show2DZoomable('floorPlanSvg', res.html, (el) => bindTooltips(el));
 
-    const nTyp = state.planData.beams.filter((b) => b.type_id).length;
-    $('planLegendStats').textContent = `طبقه ${state.planData.story} | تیرها: ${state.planData.beams.length} (تیپ‌بندی‌شده: ${nTyp}) | گره‌ها: ${state.planData.joints.length}`;
+    const nRigid = state.planData.beams.filter((b) => b.type_id).length;
+    const nSimp = state.planData.beams.filter((b) => b.simple_type_label).length;
+    $('planLegendStats').textContent = `طبقه ${state.planData.story} | تیرها: ${state.planData.beams.length} (صلب: ${nRigid} | مفصلی: ${nSimp}) | گره‌ها: ${state.planData.joints.length}`;
+
+    const ban = $('planHighlightBanner');
+    if (ban) {
+      if (state.planHighlight) {
+        ban.style.display = 'block';
+        const onStoryEnds = state.planData.beams.reduce((acc, b) => {
+          if (b.type_id === hlId) return acc + 1;
+          return acc + (b.simple_type_i === hlId ? 1 : 0) + (b.simple_type_j === hlId ? 1 : 0);
+        }, 0);
+        const focusNote = activeBm ? ` | فوکوس: ${activeBm.label} (${activeBm.section})` : '';
+        $('planHlTitle').textContent = `📍 تیپ ${hlId} (${state.planHighlight.meta || ''}) — در ${state.planData.story}: ${onStoryEnds} مورد${focusNote}`;
+        if ($('planHlCounter')) {
+          $('planHlCounter').textContent = hlList.length ? `${(state.planHighlight.focusIdx || 0) + 1} / ${hlList.length}` : '0 / 0';
+        }
+        const sc = state.planHighlight.storyCounts || {};
+        const stList = (state.planHighlight.stories && state.planHighlight.stories.length) ? state.planHighlight.stories : Object.keys(sc);
+        // مرتب‌سازی طبقات بر اساس بیشترین تعداد ocorrência
+        const ordered = [...stList].sort((a, b) => (sc[b] || 0) - (sc[a] || 0));
+        $('planHlStories').innerHTML = ordered.slice(0, 10).map((s) => {
+          const cnt = sc[s] ? ` (${sc[s]})` : '';
+          const esc = s.split('\\').join('\\\\').split("'").join("\\'");
+          return `<button class="btn btn-sm ${s === state.planData.story ? 'btn-warn' : ''}" style="padding:2px 7px;font-size:11px;" onclick="App.jumpHighlightStory('${esc}')">${s}${cnt}</button>`;
+        }).join('') + (ordered.length > 10 ? `<span style="font-size:11px;color:var(--muted);">+${ordered.length - 10} طبقه دیگر (از کشویی طبقه انتخاب کنید)</span>` : '');
+      } else {
+        ban.style.display = 'none';
+      }
+    }
+    if (autoZoomFocused && activeBm) {
+      setTimeout(() => _zoomToPlanBeam(activeBm), 40);
+    }
+  }
+
+  async function jumpHighlightStory(story) {
+    if (state.planHighlight) {
+      state.planHighlight.focusIdx = 0;
+      state.planHighlight.focusBeamName = '';
+    }
+    await loadFloorPlan(story);
+    if ($('selPlanStory')) $('selPlanStory').value = story;
+  }
+
+  function focusPlanInstance(delta) {
+    if (!state.planHighlight || !state.planData) return;
+    const hlList = _getHighlightedBeamsOnStory();
+    if (!hlList.length) { toast('این تیپ در طبقه فعلی وجود ندارد.', 'err'); return; }
+    const n = hlList.length;
+    const nextIdx = (((state.planHighlight.focusIdx || 0) + delta) % n + n) % n;
+    state.planHighlight.focusIdx = nextIdx;
+    state.planHighlight.focusBeamName = hlList[nextIdx].name;
+    renderFloorPlan(true);
+  }
+
+  async function locateTypeOnPlan(typeId, stories = [], kind = 'simple', meta = '', storyCounts = {}, focusBeamName = '') {
+    state.planHighlight = { typeId, stories, kind, meta, storyCounts: storyCounts || {}, focusIdx: 0, focusBeamName: focusBeamName || '' };
+    state.skipNextAutoPlan = true;
+    const navBtn = document.querySelector('.nav-btn[data-page="floorplan"]');
+    if (navBtn) navBtn.click();
+    state.skipNextAutoPlan = false;
+    if ($('selPlanBeamFilter')) $('selPlanBeamFilter').value = 'ALL';
+    // اگر هیچ طبقه‌ای مشخص نبود، طبقه‌ای با بیشترین تعداد انتخاب شود
+    const scKeys = Object.keys(storyCounts || {}).sort((a, b) => storyCounts[b] - storyCounts[a]);
+    const targetStory = (stories && stories.length === 1) ? stories[0] : (scKeys[0] || (stories && stories[0]) || null);
+    await loadFloorPlan(targetStory);
+    if ($('selPlanStory') && targetStory) $('selPlanStory').value = targetStory;
+    if (focusBeamName) {
+      renderFloorPlan(true);
+    }
+    toast(`تیپ ${typeId} روی پلان طبقه ${targetStory || ''} هایلایت شد.`);
+  }
+
+  function locateSelectedRigidOnPlan() {
+    const grp = state.typesData.find((t) => t.type_id === state.selectedTypeId);
+    if (!grp) { toast('ابتدا یک تیپ صلب از جدول انتخاب کنید.', 'err'); return; }
+    locateTypeOnPlan(grp.type_id, grp.stories || [], 'rigid', `${grp.conn_type} | ${grp.member_count} تیر`, {});
+  }
+
+  function clearPlanHighlight() {
+    state.planHighlight = null;
+    renderFloorPlan(false);
+  }
+
+  function refreshFloorPlanIfLoaded() {
+    if (state.planData && state.hasSnap) {
+      loadFloorPlan(state.planData.story);
+    }
   }
 
   function resetPlanZoom() {
@@ -1121,7 +1253,7 @@ const App = (() => {
     previewCustomSection, addCustomSection, clearSelectedSections, injectSections,
     previewCombos, injectCombos, previewCloner, executeCloner,
     runDesign, renderTypesTable, toggleMerge, selectType, mergeSelectedTypes, optimizeWaste,
-    loadFloorPlan, renderFloorPlan, resetPlanZoom,
+    loadFloorPlan, renderFloorPlan, resetPlanZoom, refreshFloorPlanIfLoaded, locateTypeOnPlan, locateSelectedRigidOnPlan, clearPlanHighlight, focusPlanInstance, jumpHighlightStory,
     runSCWB, renderScwbTable, selectScwbRow,
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,

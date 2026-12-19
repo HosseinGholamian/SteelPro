@@ -73,7 +73,9 @@ ANGLE_PROFILES: List[Dict[str, Any]] = [
     {"name": "L90x9",   "leg_mm": 90,  "t_mm": 9,  "r1_mm": 11.0},
     {"name": "L100x8",  "leg_mm": 100, "t_mm": 8,  "r1_mm": 12.0},
     {"name": "L100x10", "leg_mm": 100, "t_mm": 10, "r1_mm": 12.0},
+    {"name": "L120x10", "leg_mm": 120, "t_mm": 10, "r1_mm": 13.0},
     {"name": "L120x12", "leg_mm": 120, "t_mm": 12, "r1_mm": 13.0},
+    {"name": "L150x12", "leg_mm": 150, "t_mm": 12, "r1_mm": 16.0},
     {"name": "L150x15", "leg_mm": 150, "t_mm": 15, "r1_mm": 16.0},
     {"name": "L180x18", "leg_mm": 180, "t_mm": 18, "r1_mm": 18.0},
 ]

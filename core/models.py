@@ -269,6 +269,8 @@ class BeamData:
     gravity_q_by_case: Dict[str, float] = field(default_factory=dict)
     qu_seismic: float = 0.0             # بار گسترده ترکیب ثقلی لرزه‌ای (kN/m)
     vu_max_gravity: float = 0.0         # برش بیشینه ثقلی جهت کنترل‌های تکمیلی
+    vu_lrfd_i: float = 0.0              # برش ثقلی LRFD انتهای I (max(1.4D, 1.2D+1.6L+0.5S)) بر حسب kN
+    vu_lrfd_j: float = 0.0              # برش ثقلی LRFD انتهای J (max(1.4D, 1.2D+1.6L+0.5S)) بر حسب kN
 
     # ارجاع اختیاری به مقادیر حل‌شده
     section: Optional[SectionGeometry] = None
@@ -381,6 +383,16 @@ class LoadMapping:
         for c in self.snow_cases:
             total += self.factor_snow * values_by_case.get(c, 0.0)
         return total
+
+    def compute_gravity_lrfd(self, values_by_case: Dict[str, float]) -> float:
+        """ترکیب ثقلی کامل LRFD مبحث ۶ برای طراحی اتصالات ساده: max(1.4D, 1.2D + 1.6L + 0.5S)."""
+        d_sum = sum(abs(values_by_case.get(c, 0.0)) for c in self.dead_cases)
+        l_sum = sum(abs(values_by_case.get(c, 0.0)) for c in (self.live_full_cases + self.live_reduced_cases))
+        s_sum = sum(abs(values_by_case.get(c, 0.0)) for c in self.snow_cases)
+        c1 = 1.4 * d_sum
+        c2 = 1.2 * d_sum + 1.6 * l_sum + 0.5 * s_sum
+        c3 = 1.2 * d_sum + 1.0 * l_sum + 1.6 * s_sum
+        return max(c1, c2, c3)
 
 
 @dataclass
