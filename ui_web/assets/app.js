@@ -1252,7 +1252,17 @@ window.App = (() => {
     if (d && !d.cancelled) toast(`دفترچه محاسبات Word ذخیره شد: ${d.path}`);
   }
 
+  let _ifc4PollTimer = null;
+
   async function exportIFC4() {
+    if (!window.pywebview || !window.pywebview.api) {
+      toast('ارتباط با هسته پایتون برقرار نیست.', 'err');
+      return;
+    }
+    if (_ifc4PollTimer) {
+      toast('خروجی BIM (IFC4) هم‌اکنون در حال اجرا است...', 'warn');
+      return;
+    }
     const opts = {
       story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
       include_frame: true,
@@ -1263,10 +1273,59 @@ window.App = (() => {
       include_bolts: $('ifcBolts') ? $('ifcBolts').checked : true,
       include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
     };
-    const d = await callApi('export_ifc4_dialog', [opts], 'در حال ساخت مدل سه‌بعدی BIM استاندارد IFC4 با متریال و اتصالات (Tekla / Revit)...');
-    if (d && !d.cancelled && d.path) {
-      toast(`مدل سه‌بعدی IFC4 ذخیره شد (${d.file_size_kb} KB | ستون:${d.columns}، تیر:${d.beams}، ورق:${d.plates}، پیچ:${d.bolts}): ${d.path}`);
-    }
+
+    const startRes = await callApi('start_ifc4_export_dialog', [opts], 'انتخاب مسیر ذخیره فایل BIM (IFC4)...');
+    if (!startRes || startRes.cancelled || !startRes.started) return;
+
+    // باز کردن خودکار پنل لاگ پایین صفحه برای مشاهده لحظه‌ای درصدها
+    const dock = $('logDock');
+    if (dock && dock.classList.contains('collapsed')) dock.classList.remove('collapsed');
+
+    const wrap = $('ifcProgressWrap');
+    const bar = $('ifcProgressBar');
+    const txt = $('ifcProgressText');
+    const pctEl = $('ifcProgressPct');
+    if (wrap) wrap.style.display = 'block';
+    if (bar) bar.style.width = '2%';
+    if (pctEl) pctEl.textContent = '2%';
+    if (txt) txt.textContent = 'شروع تولید مدل سه‌بعدی IFC4...';
+    setBusy(true, 'خروجی BIM (IFC4): 2% — در حال ساخت مدل...');
+
+    _ifc4PollTimer = setInterval(async () => {
+      try {
+        await pollLogs();
+        const r = await window.pywebview.api.poll_ifc4_export();
+        if (!r || !r.ok || !r.data) return;
+        const j = r.data;
+        const p = Math.max(0, Math.min(100, Number(j.pct || 0)));
+        if (bar) bar.style.width = p + '%';
+        if (pctEl) pctEl.textContent = p + '%';
+        if (txt && j.msg) txt.textContent = j.msg;
+        setBusy(true, `خروجی BIM (IFC4): ${p}% — ${j.msg || 'در حال پردازش...'}`);
+
+        if (j.done || !j.running) {
+          clearInterval(_ifc4PollTimer);
+          _ifc4PollTimer = null;
+          setBusy(false, 'آماده به کار');
+          await pollLogs();
+          if (j.error) {
+            toast('خطا در تولید مدل IFC4: ' + j.error, 'err');
+            if (txt) txt.textContent = 'خطا: ' + j.error;
+          } else if (j.stats) {
+            const d = j.stats;
+            if (bar) bar.style.width = '100%';
+            if (pctEl) pctEl.textContent = '100%';
+            if (txt) txt.textContent = `✔ تکمیل شد (${d.file_size_kb} KB در ${d.elapsed_sec}s) — ستون:${d.columns}، تیر:${d.beams}، ورق:${d.plates}، پیچ:${d.bolts}`;
+            toast(`مدل سه‌بعدی IFC4 ذخیره شد (${d.file_size_kb} KB در ${d.elapsed_sec}s): ${d.path}`);
+          }
+        }
+      } catch (e) {
+        clearInterval(_ifc4PollTimer);
+        _ifc4PollTimer = null;
+        setBusy(false, 'آماده به کار');
+        toast('خطای ارتباطی حین خروجی IFC4: ' + e, 'err');
+      }
+    }, 320);
   }
 
   function _populateIfcStories(stories) {
@@ -1315,6 +1374,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage,
+    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4,
   };
 })();

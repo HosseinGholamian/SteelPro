@@ -1284,7 +1284,16 @@
             <label class="chk"><input type="checkbox" id="ifcBolts" checked /> پیچ‌های سه‌بعدی</label>
             <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
           </div>
-          <button class="btn btn-info" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>
+          <button class="btn btn-info" id="btnExportIfc4" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>
+          <div id="ifcProgressWrap" style="display:none;width:100%;margin-top:4px;">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#7dd3fc;margin-bottom:4px;">
+              <span id="ifcProgressText">در حال آماده‌سازی...</span>
+              <strong id="ifcProgressPct" class="ltr">0%</strong>
+            </div>
+            <div style="width:100%;height:7px;background:rgba(15,23,42,0.85);border-radius:6px;overflow:hidden;border:1px solid rgba(56,189,248,0.35);">
+              <div id="ifcProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#0ea5e9,#22c55e);transition:width 0.25s ease;"></div>
+            </div>
+          </div>
         </div>
 
         <div class="kpi-row">

@@ -1976,6 +1976,101 @@ class SteelConnBridgeAPI:
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
+    def start_ifc4_export_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """شروع غیرمسدودکننده (پس‌زمینه) خروجی BIM استاندارد IFC4 بدون هنگ کردن رابط کاربری + درصد پیشرفت زنده."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            cur_job = getattr(self, "_ifc4_job", None)
+            if cur_job and cur_job.get("running"):
+                return _err("یک عملیات خروجی BIM (IFC4) هم‌اکنون در حال اجرا است. لطفاً تا پایان صبر کنید.")
+
+            od = opts_dict or {}
+            st_filt = str(od.get("story_filter", "ALL") or "ALL").strip()
+            suf = "" if st_filt.upper() == "ALL" else f"_{st_filt}"
+            fpath = self._save_file_dialog(
+                f"{self.config.project_name}{suf}_BIM_IFC4.ifc",
+                ("IFC4 BIM Model (*.ifc)",),
+            )
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".ifc"):
+                fpath = str(fpath) + ".ifc"
+
+            opts = IFC4ExportOptions(
+                include_frame=bool(od.get("include_frame", True)),
+                include_grid=bool(od.get("include_grid", True)),
+                include_rigid_connections=bool(od.get("include_rigid_connections", True)),
+                include_simple_connections=bool(od.get("include_simple_connections", True)),
+                include_panel_zone=bool(od.get("include_panel_zone", True)),
+                include_bolts=bool(od.get("include_bolts", True)),
+                include_staircase=bool(od.get("include_staircase", True)),
+                story_filter=st_filt,
+            )
+
+            import threading
+            job_state: Dict[str, Any] = {
+                "running": True,
+                "done": False,
+                "pct": 1,
+                "msg": "شروع تولید فایل سه‌بعدی IFC4...",
+                "path": str(fpath),
+                "error": None,
+                "stats": None,
+            }
+            self._ifc4_job = job_state
+
+            def _on_prog(pct: int, msg: str) -> None:
+                job_state["pct"] = int(pct)
+                job_state["msg"] = str(msg)
+
+            def _worker() -> None:
+                try:
+                    st = export_model_to_ifc4(
+                        output_path=fpath,
+                        project_name=self.config.project_name,
+                        snap=self.snapshot,
+                        typ_summary=self.typ_summary,
+                        simple_summary=self.simple_summary,
+                        simple_bolted_summary=self.simple_bolted_summary,
+                        pz_results=self.pz_results or None,
+                        stair_package=self.stair_package,
+                        options=opts,
+                        progress_cb=_on_prog,
+                    )
+                    job_state["stats"] = st.to_dict()
+                    job_state["pct"] = 100
+                    job_state["msg"] = f"مدل IFC4 آماده شد ({st.file_size_kb:.1f} KB)"
+                except Exception as exc:
+                    self.log.error(f"خطا در تولید مدل IFC4: {exc}")
+                    self.log.debug(traceback.format_exc())
+                    job_state["error"] = str(exc)
+                finally:
+                    job_state["running"] = False
+                    job_state["done"] = True
+
+            th = threading.Thread(target=_worker, name="IFC4ExporterWorker", daemon=True)
+            th.start()
+            return _ok({"started": True, "path": str(fpath)})
+        except Exception as exc:
+            self.log.error(f"خطا در شروع خروجی IFC4: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def poll_ifc4_export(self) -> Dict[str, Any]:
+        """گزارش درصد پیشرفت لحظه‌ای خروجی BIM (IFC4) در حال اجرا."""
+        j = getattr(self, "_ifc4_job", None)
+        if not j:
+            return _ok({"running": False, "done": False, "pct": 0, "msg": "", "error": None, "stats": None})
+        return _ok({
+            "running": bool(j.get("running", False)),
+            "done": bool(j.get("done", False)),
+            "pct": int(j.get("pct", 0)),
+            "msg": str(j.get("msg", "")),
+            "error": j.get("error"),
+            "stats": j.get("stats"),
+        })
+
     def export_ifc4_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """خروجی مدل سه‌بعدی استاندارد BIM به فرمت IFC4 (سازگار با Tekla Structures و Autodesk Revit)."""
         try:

@@ -24,7 +24,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from core.logger import debug_step, get_logger
 from core.models import BeamData, BraceData, ColumnData, SectionGeometry, StructuralModelSnapshot
@@ -564,7 +564,9 @@ class _IFC4StepBuilder:
                     f"$,$,({chunk}),#{pid})"
                 )
 
-    def write_file(self, out_path: Path) -> None:
+    def write_file(self, out_path: Path, progress_cb: Optional[Callable[[int, str], None]] = None) -> None:
+        if progress_cb:
+            progress_cb(86, "ثبت روابط متریال و PropertySetهای BIM...")
         self.finalize_relations()
         ts = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
         hdr = [
@@ -578,11 +580,18 @@ class _IFC4StepBuilder:
         ]
         ftr = ["ENDSEC;", "END-ISO-10303-21;"]
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="\n") as f:
+        total_lines = max(1, len(self._lines))
+        chunk_sz = 20000
+        with open(out_path, "w", encoding="utf-8", newline="\n", buffering=1024 * 1024) as f:
             f.write("\n".join(hdr))
             f.write("\n")
-            f.write("\n".join(self._lines))
-            f.write("\n")
+            for idx in range(0, len(self._lines), chunk_sz):
+                f.write("\n".join(self._lines[idx : idx + chunk_sz]))
+                f.write("\n")
+                if progress_cb:
+                    frac = min(1.0, (idx + chunk_sz) / total_lines)
+                    progress_cb(88 + int(frac * 11), f"نوشتن فایل IFC4 روی دیسک ({min(total_lines, idx + chunk_sz):,}/{total_lines:,} موجودیت)...")
+                time.sleep(0.001)
             f.write("\n".join(ftr))
             f.write("\n")
 
@@ -965,6 +974,7 @@ def export_model_to_ifc4(
     pz_results: Optional[List[Any]] = None,
     stair_package: Optional[Any] = None,
     options: Optional[IFC4ExportOptions] = None,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> IFC4ExportStats:
     """تولید کامل فایل استاندارد IFC4 (مناسب برای Tekla Structures و Autodesk Revit) همراه با متریال و رنگ‌بندی واقعی."""
     t0 = time.perf_counter()
@@ -975,7 +985,21 @@ def export_model_to_ifc4(
         out_p = out_p.with_suffix(".ifc")
     stats = IFC4ExportStats(path=str(out_p.resolve()))
 
+    _last_logged_pct = [-10]
+
+    def _report(pct: int, msg: str, force_log: bool = False) -> None:
+        pct_c = max(0, min(100, int(pct)))
+        if progress_cb is not None:
+            try:
+                progress_cb(pct_c, msg)
+            except Exception:
+                pass
+        if force_log or pct_c >= _last_logged_pct[0] + 10 or pct_c in (0, 100):
+            _last_logged_pct[0] = pct_c
+            log.info(f"[IFC4 {pct_c:3d}%] {msg}")
+
     with debug_step(f"تولید مدل سه‌بعدی BIM استاندارد IFC4: {out_p.name}", "IFC4Exporter"):
+        _report(2, f"آماده‌سازی ساختار BIM و پالت متریال‌ها ({out_p.name})...", force_log=True)
         b = _IFC4StepBuilder(project_name, opts.author, opts.organization)
 
         # ۱) تعریف پالت متریال‌های واقعی سازه‌ای با خواص مکانیکی و رندرینگ فلزی/مات
@@ -1093,9 +1117,26 @@ def export_model_to_ifc4(
                     bnm, etag = ekey.rsplit("@", 1)
                     simple_by_end[(bnm, etag)] = tmap_w[tid]
 
+        # محافظ هوشمند مدل‌های عظیم: جلوگیری از تولید بیش از ۱۵۰ هزار پیچ تکراری در حالت کل ساختمان
+        eff_bolts_rigid = bool(opts.include_bolts)
+        eff_bolts_simple = bool(opts.include_bolts)
+        if opts.include_bolts and sel_story.upper() == "ALL" and len(snap.beams) > 3000:
+            eff_bolts_simple = False
+            log.warning(
+                f"مدل بسیار بزرگ ({len(snap.beams):,} تیر در حالت کل ساختمان): برای جلوگیری از هنگ در Revit/Tekla، "
+                f"پیچ‌های تکراری تیرهای فرعی در حالت کل ساختمان حذف شدند (در حالت تک‌طبقه ۱۰۰٪ پیچ‌ها صادر می‌شوند)."
+            )
+
+        _report(12, f"صدور {len(snap.columns):,} ستون، {len(snap.beams):,} تیر و {len(snap.braces):,} مهاربند...", force_log=True)
+
         # ۴) صدور کل ستون‌ها (IfcColumn)
         if opts.include_frame:
-            for col in snap.columns.values():
+            col_list = list(snap.columns.values())
+            n_cols_tot = max(1, len(col_list))
+            for idx_c, col in enumerate(col_list):
+                if idx_c % 250 == 0:
+                    _report(12 + int(16 * idx_c / n_cols_tot), f"در حال صدور ستون‌ها ({idx_c:,}/{n_cols_tot:,})...")
+                    time.sleep(0.001)
                 st = col.story or story_elevs[0][0]
                 if st not in storey_ids:
                     continue
@@ -1134,8 +1175,14 @@ def export_model_to_ifc4(
                 storey_elems[st].append(cid)
                 stats.columns += 1
 
+            _report(28, f"ستون‌ها کامل شد ({stats.columns:,}). شروع صدور تیرها و اتصالات...", force_log=True)
             # ۵) صدور کل تیرها (IfcBeam) + اتصالات صلب و مفصلی
-            for bm in snap.beams.values():
+            bm_list = list(snap.beams.values())
+            n_bms_tot = max(1, len(bm_list))
+            for idx_b, bm in enumerate(bm_list):
+                if idx_b % 350 == 0:
+                    _report(28 + int(46 * idx_b / n_bms_tot), f"صدور تیرها و اتصالات ({idx_b:,}/{n_bms_tot:,} | ورق={stats.plates:,})...")
+                    time.sleep(0.001)
                 st = bm.story or story_elevs[0][0]
                 if st not in storey_ids:
                     continue
@@ -1188,7 +1235,7 @@ def export_model_to_ifc4(
                 if opts.include_rigid_connections and rigid_res is not None:
                     for e_idx in (0, 1):
                         storey_elems[st].extend(
-                            _add_rigid_conn_3d(b, bm, rigid_res, e_idx, storey_pls[st], z_st, opts.include_bolts, stats)
+                            _add_rigid_conn_3d(b, bm, rigid_res, e_idx, storey_pls[st], z_st, eff_bolts_rigid, stats)
                         )
                 # اتصالات مفصلی دو سر تیر
                 if opts.include_simple_connections:
@@ -1196,9 +1243,10 @@ def export_model_to_ifc4(
                         sgrp = simple_by_end.get((bm.name, etag))
                         if sgrp is not None:
                             storey_elems[st].extend(
-                                _add_simple_conn_3d(b, bm, sgrp, etag, storey_pls[st], z_st, opts.include_bolts, stats)
+                                _add_simple_conn_3d(b, bm, sgrp, etag, storey_pls[st], z_st, eff_bolts_simple, stats)
                             )
 
+            _report(75, f"تیرها و اتصالات کامل شد ({stats.beams:,} تیر، {stats.plates:,} ورق). صدور مهاربندها...", force_log=True)
             # ۶) صدور کل مهاربندها (IfcMember — BRACE)
             for br in snap.braces.values():
                 st = br.story or story_elevs[0][0]
@@ -1225,6 +1273,7 @@ def export_model_to_ifc4(
                 storey_elems[st].append(mid)
                 stats.braces += 1
 
+        _report(80, "صدور ورق‌های چشمه اتصال (Panel Zone) و راهپله...", force_log=True)
         # ۷) ورق‌های پیوستگی / دیافراگم چشمه اتصال (Panel Zone)
         if opts.include_panel_zone and pz_results:
             for pzr in pz_results:
@@ -1295,7 +1344,8 @@ def export_model_to_ifc4(
                 f"{_esc('Elems_' + st_name)},$,({','.join(f'#{e}' for e in elems)}),#{storey_ids[st_name]})"
             )
 
-        b.write_file(out_p)
+        b.write_file(out_p, progress_cb=_report)
+        _report(100, f"تکمیل شد! {out_p.name} ({out_p.stat().st_size/1024.0:.1f} KB)", force_log=True)
         stats.materials = len(b._mat_cache)
         stats.total_entities = b._id
         stats.file_size_kb = out_p.stat().st_size / 1024.0
