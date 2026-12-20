@@ -241,6 +241,7 @@
             <button class="subtab-btn active" onclick="App.switchSubtab(this,'des-rigid')">۱. اتصالات صلب (گیردار لرزه‌ای)</button>
             <button class="subtab-btn" onclick="App.switchSubtab(this,'des-simple')">۲. اتصالات مفصلی جوشی (تیر-ستون / تیر فرعی / مورب)</button>
             <button class="subtab-btn" onclick="App.switchSubtab(this,'des-bolted')">۳. اتصالات مفصلی پیچی (Bolted — مبحث ۱۰ / AISC 360)</button>
+          <button class="subtab-btn" onclick="App.switchSubtab(this,'des-continuous')">۴. اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2)</button>
           </div>
 
           <div id="des-rigid" class="subtab-pane active" style="display:flex;flex-direction:column;gap:10px;">
@@ -667,6 +668,103 @@
             </div>
             </div>
           </div>
+
+        <!-- زیرتب ۴: اتصال پیوسته تیر روی تیر (Alt 1 & Alt 2) -->
+        <div id="des-continuous" class="subtab-pane" style="display:none;flex-direction:column;gap:10px;">
+          <div class="card toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:12px;color:#38bdf8;font-weight:700;">طراحی LRFD اتصال پیوسته تیر روی تیر — دیتیل اجرایی Alt 1 (عمق متفاوت: نشیمن + سخت‌کننده ذوزنقه‌ای) و Alt 2 (هم‌عمق: ورق پیوستگی بالا و پایین)</span>
+            <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-success" onclick="ContinuousUI.runDesign()">▶ تشخیص خودکار و طراحی اتصالات پیوسته</button>
+            </div>
+          </div>
+
+          <div class="card toolbar" style="flex-wrap:wrap;gap:10px;">
+            <div class="field"><label>فولاد ورق/نبشی:</label>
+              <select id="contSteel" style="width:92px;"><option value="ST37" selected>ST37</option><option value="ST52">ST52</option></select>
+            </div>
+            <div class="field"><label>الکترود اصلی:</label>
+              <select id="contElectrode" style="width:82px;"><option value="E70" selected>E70</option><option value="E60">E60</option></select>
+            </div>
+            <div class="field"><label>آستانه هم‌عمق Alt 2 (mm):</label>
+              <input type="number" id="contAlt2Tol" value="35" min="10" max="80" style="width:70px;" />
+            </div>
+            <div class="field"><label>درصد ظرفیت لنگر (%φMp):</label>
+              <input type="number" id="contMomPct" value="50" min="20" max="100" style="width:68px;" />
+            </div>
+            <div class="field"><label>درصد ظرفیت برش (%φVn):</label>
+              <input type="number" id="contShrPct" value="45" min="20" max="100" style="width:68px;" />
+            </div>
+            <label class="chk"><input type="checkbox" id="contZagros30" checked /> قاعده ورق بالای ۳۰mm برای tf&lt;30</label>
+          </div>
+
+          <div class="kpi-row">
+            <div class="kpi info"><div class="k-lbl">کل تقاطع‌های پیوسته</div><div class="k-val" id="kpiContTotal">-</div></div>
+            <div class="kpi warn"><div class="k-lbl">عمق متفاوت (Alt 1)</div><div class="k-val" id="kpiContAlt1">-</div></div>
+            <div class="kpi"><div class="k-lbl">هم‌عمق (Alt 2)</div><div class="k-val" id="kpiContAlt2">-</div></div>
+            <div class="kpi info"><div class="k-lbl">تعداد تیپ‌ها</div><div class="k-val" id="kpiContTypes">-</div></div>
+            <div class="kpi ok"><div class="k-lbl">قبول / بررسی</div><div class="k-val" id="kpiContOkNg">-</div></div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">
+              <span id="selContTitle">نمای سه‌بعدی تعاملی اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2)</span>
+              <span id="selContSpec" class="ltr" style="font-size:11.5px;color:#fbbf24;"></span>
+            </div>
+            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:6px 8px;background:rgba(15,23,42,0.45);border-radius:8px;">
+              <strong style="font-size:11.5px;color:#7dd3fc;">ویرایش دستی تیپ انتخابی:</strong>
+              <div class="field"><label>ضخامت ورق بالا (mm):</label><input type="number" id="edContTopT" value="30" style="width:62px;" /></div>
+              <div class="field"><label>امتداد Lw (mm):</label><input type="number" id="edContTopExt" value="300" style="width:68px;" /></div>
+              <div class="field"><label>جوش بالا aw:</label><input type="number" id="edContAwTop" value="8" style="width:54px;" /></div>
+              <div class="field"><label>نبشی جان Lx:</label>
+                <select id="edContAngle" style="width:118px;">
+                  <option value="L80x80x8">L80×80×8</option>
+                  <option value="L100x100x10">L100×100×10</option>
+                  <option value="L120x120x12" selected>L120×120×12</option>
+                  <option value="L150x150x15">L150×150×15</option>
+                </select>
+              </div>
+              <div class="field"><label>ضخامت نشیمن/ورق پایین (mm):</label><input type="number" id="edContBotT" value="10" style="width:62px;" /></div>
+              <button class="btn btn-primary btn-sm" onclick="ContinuousUI.applyCustomEdit()">✔ اعمال و بازطراحی</button>
+            </div>
+            <div id="cont3dBox" class="svg-box" style="height:370px;">
+              <span style="color:var(--muted)">دکمه «▶ تشخیص خودکار و طراحی اتصالات پیوسته» را بزنید تا نمای ۳بعدی و کنترل‌های LRFD نمایش داده شوند.</span>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div class="card">
+              <div class="card-title">
+                <span>فهرست تیپ‌های اتصال پیوسته (CONT1 / CONT2)</span>
+                <div class="toolbar" style="gap:6px;">
+                  <select id="fltContAlt" onchange="ContinuousUI.renderTypesTable()" style="width:120px;">
+                    <option value="ALL">همه (Alt1 + Alt2)</option>
+                    <option value="ALT1">فقط Alt 1</option>
+                    <option value="ALT2">فقط Alt 2</option>
+                  </select>
+                  <input type="text" id="searchContTypes" placeholder="جستجوی تیپ/مقطع..." oninput="ContinuousUI.renderTypesTable()" style="width:130px;" />
+                </div>
+              </div>
+              <div class="table-wrap" style="max-height:310px;">
+                <table>
+                  <thead><tr><th>شناسه</th><th>دیتیل</th><th>تیر اصلی</th><th>تیر عبوری</th><th>تعداد</th><th>Mu</th><th>Vu</th><th>DCR</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblContTypesBody"><tr><td colspan="9" style="text-align:center;color:var(--muted)">دکمه «▶ تشخیص خودکار و طراحی اتصالات پیوسته» را بزنید.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="card-title"><span>جدول کنترل‌های LRFD (مبحث دهم ویرایش ۱۴۰۱ / AISC 360)</span></div>
+              <div class="table-wrap" style="max-height:240px;">
+                <table>
+                  <thead><tr><th>کنترل مهندسی</th><th>بند آیین‌نامه</th><th>تقاضا / ظرفیت</th><th>DCR</th><th>وضعیت</th></tr></thead>
+                  <tbody id="contChecksBody"><tr><td colspan="5" style="text-align:center;color:var(--muted)">یک تیپ را انتخاب کنید.</td></tr></tbody>
+                </table>
+              </div>
+              <ul id="contWarnsList" class="warn-list"></ul>
+            </div>
+          </div>
+        </div>
+
         </div>
       </section>
 
@@ -1521,6 +1619,8 @@
 <script src="simple_ui.js"></script>
 <script src="simple_bolted_3d.js"></script>
 <script src="simple_bolted_ui.js"></script>
+<script src="continuous_3d.js"></script>
+<script src="continuous_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

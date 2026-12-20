@@ -396,6 +396,25 @@ class LoadMapping:
 
 
 @dataclass
+class BeamCrossingData:
+    """تقاطع میانی دو تیر فولادی هم‌تراز در پلان (نیازمند اتصال پیوسته تیر روی تیر — Alt 1 یا Alt 2)."""
+    crossing_id: str
+    story: str
+    main_beam_name: str                 # تیر اصلی (یکسره و دست‌نخورده)
+    main_beam_label: str
+    main_section: str
+    cross_beam_name: str                # تیر عبوری پیوسته (برش در دو سمت تیر اصلی + ورق پیوستگی)
+    cross_beam_label: str
+    cross_section: str
+    intersection_xy_m: Tuple[float, float] = (0.0, 0.0)
+    intersection_z_m: float = 0.0
+    main_t_param: float = 0.5           # موقعیت نسبی تقاطع روی تیر اصلی (0..1)
+    cross_t_param: float = 0.5          # موقعیت نسبی تقاطع روی تیر عبوری (0..1)
+    angle_deg: float = 90.0             # زاویه تقاطع دو تیر (درجه)
+    alt_mode: str = "ALT1"              # ALT1 (عمق متفاوت) | ALT2 (هم‌عمق)
+
+
+@dataclass
 class StructuralModelSnapshot:
     """
     عکس لحظه‌ای کامل از مدل استخراج‌شده ETABS.
@@ -417,7 +436,109 @@ class StructuralModelSnapshot:
     columns: Dict[str, ColumnData] = field(default_factory=dict)
     braces: Dict[str, BraceData] = field(default_factory=dict)
     joints: Dict[str, JointData] = field(default_factory=dict)
+    beam_crossings: List[BeamCrossingData] = field(default_factory=list)
     diagnostics: List[Dict[str, Any]] = field(default_factory=list)
+
+    def detect_beam_crossings(self, alt2_depth_tol_mm: float = 35.0) -> List[BeamCrossingData]:
+        """
+        تشخیص خودکار تمام تقاطع‌های میانی واقعی تیر-از-تیر فولادی (Mid-Span Beam Crossings) در کل ساختمان
+        برای طراحی اتصال پیوسته تیر (Alt 1 و Alt 2) و برش دوطرفه در Tekla/BIM.
+        مقاطع مجازی/دیوار (b0, None, Dummy) و اعضای بتنی خودکار فیلتر می‌شوند.
+        """
+        import math as _m
+
+        skip_secs = {"B0", "NONE", "NULL", "DUMMY", "WALL", ""}
+        by_story: Dict[str, List[BeamData]] = {}
+        for bm in self.beams.values():
+            sec = bm.section
+            if sec is None or not sec.is_valid_geometry or sec.d < 0.08:
+                continue
+            sn = (bm.section_name or "").upper().strip()
+            if sn in skip_secs:
+                continue
+            if (sec.shape_family or "").upper() in ("RECT", "RECTANGLE", "CIRCLE") or sec.tw <= 1e-6 or sec.tf <= 1e-6:
+                continue
+            mat = bm.material
+            if mat is not None and (str(getattr(mat, "material_type", "") or "").lower() == "concrete" or (mat.name or "").upper().startswith(("C2", "C3", "C4", "CONC", "FC"))):
+                continue
+            by_story.setdefault(bm.story or "STORY1", []).append(bm)
+
+        def _seg_hit(p1, p2, p3, p4):
+            x1, y1 = p1[0], p1[1]
+            x2, y2 = p2[0], p2[1]
+            x3, y3 = p3[0], p3[1]
+            x4, y4 = p4[0], p4[1]
+            denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+            if abs(denom) < 1e-8:
+                return None
+            t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom
+            u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom
+            if not (0.02 < t < 0.98 and 0.02 < u < 0.98):
+                return None
+            L1 = _m.hypot(x2 - x1, y2 - y1)
+            L2 = _m.hypot(x4 - x3, y4 - y3)
+            if min(t, 1.0 - t) * L1 < 0.14 or min(u, 1.0 - u) * L2 < 0.14:
+                return None
+            ix = x1 + t * (x2 - x1)
+            iy = y1 + t * (y2 - y1)
+            cos_a = abs(((x2 - x1) * (x4 - x3) + (y2 - y1) * (y4 - y3)) / max(1e-9, L1 * L2))
+            ang = _m.degrees(_m.acos(max(-1.0, min(1.0, cos_a))))
+            if ang < 12.0:
+                return None
+            return (ix, iy, t, u, ang)
+
+        found: List[BeamCrossingData] = []
+        for st, lst in sorted(by_story.items()):
+            n = len(lst)
+            for i in range(n):
+                b1 = lst[i]
+                z1 = 0.5 * (b1.coord_i[2] + b1.coord_j[2])
+                for j in range(i + 1, n):
+                    b2 = lst[j]
+                    z2 = 0.5 * (b2.coord_i[2] + b2.coord_j[2])
+                    # فقط تیرهای هم‌تراز T.O.S. (یا دارای همپوشانی ارتفاعی)
+                    if abs(z1 - z2) > max(0.15, min(b1.section.d, b2.section.d) * 0.65):
+                        continue
+                    hit = _seg_hit(b1.coord_i, b1.coord_j, b2.coord_i, b2.coord_j)
+                    if hit is None:
+                        continue
+                    ix, iy, t1, t2, ang = hit
+
+                    # تعیین تیر اصلی (یکسره) در برابر تیر عبوری (برش و پیوستگی):
+                    # ۱) تیر عمیق‌تر اصلی است؛ ۲) در هم‌عمق، Fixed بر Pinned مقدم است؛ ۳) بال عریض‌تر
+                    def _rank(b: BeamData):
+                        return (
+                            round(b.section.d, 3),
+                            1 if (b.pin_status or "Fixed") == "Fixed" else 0,
+                            round(b.section.bf, 3),
+                        )
+
+                    if _rank(b1) >= _rank(b2):
+                        main_b, cross_b, t_m, t_c = b1, b2, t1, t2
+                    else:
+                        main_b, cross_b, t_m, t_c = b2, b1, t2, t1
+
+                    d_diff_mm = abs(main_b.section.d - cross_b.section.d) * 1000.0
+                    alt_mode = "ALT2" if d_diff_mm <= alt2_depth_tol_mm else "ALT1"
+                    cid = f"{st}:{cross_b.name}X{main_b.name}"
+                    found.append(BeamCrossingData(
+                        crossing_id=cid,
+                        story=st,
+                        main_beam_name=main_b.name,
+                        main_beam_label=main_b.label,
+                        main_section=main_b.section_name,
+                        cross_beam_name=cross_b.name,
+                        cross_beam_label=cross_b.label,
+                        cross_section=cross_b.section_name,
+                        intersection_xy_m=(round(ix, 4), round(iy, 4)),
+                        intersection_z_m=round(0.5 * (z1 + z2), 4),
+                        main_t_param=round(t_m, 5),
+                        cross_t_param=round(t_c, 5),
+                        angle_deg=round(ang, 2),
+                        alt_mode=alt_mode,
+                    ))
+        self.beam_crossings = found
+        return found
 
     def link_references(self) -> None:
         """متصل کردن ارجاع section و material برای همه تیرها، ستون‌ها و مهاربندها."""
@@ -427,6 +548,8 @@ class StructuralModelSnapshot:
                 obj.section = sec
                 if sec and sec.material_name in self.materials:
                     obj.material = self.materials[sec.material_name]
+        if not self.beam_crossings:
+            self.detect_beam_crossings()
 
     def save_json(self, filepath: str | Path) -> Path:
         p = Path(filepath)
@@ -490,6 +613,10 @@ class StructuralModelSnapshot:
         for k, v in data.get("joints", {}).items():
             v["coord"] = tuple(v.get("coord", (0.0, 0.0, 0.0)))
             snap.joints[k] = JointData(**v)
+        for item in data.get("beam_crossings", []):
+            it = dict(item)
+            it["intersection_xy_m"] = tuple(it.get("intersection_xy_m", (0.0, 0.0)))
+            snap.beam_crossings.append(BeamCrossingData(**it))
 
         snap.link_references()
         return snap

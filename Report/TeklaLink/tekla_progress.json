@@ -1,57 +1,6 @@
 {
-  "running": false,
-  "done": true,
-  "pct": 100,
-  "msg": "ارسال به Tekla با موفقیت تکمیل شد.",
-  "stats": {
-    "tekla_version": "2023 Service Pack 8",
-    "model_name": "Test_IFC.db1",
-    "model_path": "D:\\uni\\fooladProject\\autocadtest\\teklamodeltest\\Test_IFC",
-    "bin_dir": "D:\\Program Files\\Tekla Structure\\2023.0\\bin",
-    "story_filter": "ST1+8.1",
-    "grid_created": false,
-    "columns": 0,
-    "roof_caps": 0,
-    "cantilever_end_plates": 0,
-    "beams": 0,
-    "braces": 0,
-    "reused_members": 591,
-    "simple_connections": {
-      "total_requested": 626,
-      "built_ends": 622,
-      "cope_cuts": 586,
-      "plates": 2255,
-      "angles": 965,
-      "bolt_groups": 0,
-      "welds": 3435,
-      "skipped_missing_part": 4,
-      "skipped_free_end": 0,
-      "replaced_old": 2586,
-      "by_family": {
-        "SIMPLE_2L": 452,
-        "SIMPLE_STIFF_SEAT": 41,
-        "SIMPLE_SKEW_TEE": 40,
-        "SIMPLE_1L": 21,
-        "SIMPLE_TEE": 68
-      }
-    },
-    "rigid_and_pz": {
-      "rigid_requested": 201,
-      "rigid_built": 190,
-      "rbs_cuts": 388,
-      "rigid_plates": 570,
-      "rigid_bolts": 376,
-      "rigid_welds": 667,
-      "pz_joints_built": 0,
-      "pz_plates": 0,
-      "pz_welds": 0,
-      "replaced_old": 0,
-      "by_type": {
-        "RBS": 97,
-        "BFP": 93
-      }
-    },
-    "failed": 0,
-    "elapsed_sec": 79.8
-  }
+  "running": true,
+  "done": false,
+  "pct": 53,
+  "msg": "پاکسازی اتصالات مفصلی قبلی جهت جایگزینی تمیز..."
 }

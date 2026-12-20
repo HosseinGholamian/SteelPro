@@ -104,7 +104,7 @@ window.App = (() => {
     const target = $(paneId);
     if (target) {
       target.classList.add('active');
-      target.style.display = (paneId === 'des-rigid' || paneId === 'des-simple') ? 'flex' : 'block';
+      target.style.display = (paneId === 'des-rigid' || paneId === 'des-simple' || paneId === 'des-bolted' || paneId === 'des-continuous') ? 'flex' : 'block';
     }
   }
 
@@ -1380,7 +1380,7 @@ window.App = (() => {
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
       include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
       include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
-      include_panel_zones: $('ifcPanelZone') ? $('ifcPanelZone').checked : true,
+      include_panel_zones: $('ifcPz') ? $('ifcPz').checked : true,
     };
     const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت و اتصالات بومی جهت ارسال به Tekla...');
     if (!startRes || !startRes.started) return;

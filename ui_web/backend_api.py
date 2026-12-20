@@ -119,6 +119,7 @@ class SteelConnBridgeAPI:
         self.typ_summary: Optional[TypificationSummary] = None
         self.simple_summary: Optional[SimpleTypificationSummary] = None
         self.simple_bolted_summary: Optional[SimpleBoltedTypificationSummary] = None
+        self.continuous_summary: Optional[Any] = None
         self.pz_results: List[JointPanelZoneResult] = []
         self.scwb_results: List[JointSCWBResult] = []
         self.stiffener_results: List[BeamWebReinforcementResult] = []
@@ -2380,6 +2381,19 @@ class SteelConnBridgeAPI:
                 include_panel_zones=bool(od.get("include_panel_zones", True)),
                 align_tos=True,
             )
+            # اجرای خودکار چشمه اتصال (منوی ۶) در صورت روشن بودن تیک چشمه اتصال و خالی بودن pz_results
+            if opts.include_panel_zones and not self.pz_results:
+                try:
+                    conn_map_pz = {}
+                    if self.typ_summary:
+                        tmap_pz = {g.type_id: g.design_result for g in self.typ_summary.types}
+                        for bnm_p, tid_p in self.typ_summary.beam_to_type_id.items():
+                            if tid_p in tmap_pz:
+                                conn_map_pz[bnm_p] = tmap_pz[tid_p]
+                    self.pz_results = design_panel_zone_all_joints(self.snapshot, self.config.design, conn_map_pz)
+                    self.log.info(f"محاسبه خودکار چشمه اتصال پیش از ارسال به Tekla: {len(self.pz_results)} گره")
+                except Exception as _pz_exc:
+                    self.log.warning(f"خطا در محاسبه خودکار چشمه اتصال: {_pz_exc}")
             res = self._tekla_bridge.start_send_frame(
                 snap=self.snapshot,
                 project_name=self.config.project_name,
@@ -2516,4 +2530,60 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             self.log.error(f"خطا در تولید پکیج DXF: {exc}")
             self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    # ==========================================================================
+    # اتصالات پیوسته تیر روی تیر (Continuous Beam-Over-Beam — Alt 1 & Alt 2)
+    # ==========================================================================
+    def run_continuous_beam_design(self, cfg_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """تشخیص خودکار تقاطع‌های میانی تیرهای فولادی و طراحی LRFD اتصالات پیوسته (Alt 1 & Alt 2)."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            from design.continuous_beam import ContinuousBeamConfig
+            from grouping.continuous_typifier import ContinuousBeamTypifier
+
+            cd = cfg_dict or {}
+            cfg = ContinuousBeamConfig(
+                steel_grade=str(cd.get("steel_grade", "ST37") or "ST37").upper(),
+                fy_plate_mpa=float(cd.get("fy_plate_mpa", 240.0) or 240.0),
+                fu_plate_mpa=float(cd.get("fu_plate_mpa", 370.0) or 370.0),
+                electrode_main=str(cd.get("electrode_main", "E70") or "E70").upper(),
+                fue_main_mpa=float(cd.get("fue_main_mpa", 480.0) or 480.0),
+                alt2_depth_tol_mm=float(cd.get("alt2_depth_tol_mm", 35.0) or 35.0),
+                prefer_zagros_30mm_top=bool(cd.get("prefer_zagros_30mm_top", True)),
+                moment_capacity_pct=float(cd.get("moment_capacity_pct", 0.50) or 0.50),
+                shear_capacity_pct=float(cd.get("shear_capacity_pct", 0.45) or 0.45),
+            )
+            # بازاسکن تقاطع‌ها با آستانه Alt 2 کاربر
+            self.snapshot.detect_beam_crossings(alt2_depth_tol_mm=cfg.alt2_depth_tol_mm)
+            self.continuous_summary = ContinuousBeamTypifier(cfg).run(self.snapshot)
+            return _ok(self.continuous_summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی اتصالات پیوسته تیر: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def get_continuous_type_detail(self, type_id: str) -> Dict[str, Any]:
+        try:
+            if self.continuous_summary is None:
+                return _err("ابتدا طراحی اتصالات پیوسته تیر را اجرا کنید.")
+            grp = next((g for g in self.continuous_summary.types if g.type_id == type_id), None)
+            if grp is None:
+                return _err(f"تیپ {type_id} یافت نشد.")
+            return _ok(grp.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    def update_continuous_type_custom(self, type_id: str, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.continuous_summary is None:
+                return _err("ابتدا طراحی اتصالات پیوسته تیر را اجرا کنید.")
+            from grouping.continuous_typifier import ContinuousBeamTypifier
+            ContinuousBeamTypifier(self.continuous_summary.config).redesign_single_type(
+                self.continuous_summary, str(type_id), overrides or {},
+            )
+            return _ok(self.continuous_summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در بازطراحی دستی تیپ پیوسته {type_id}: {exc}")
             return _err(exc)
