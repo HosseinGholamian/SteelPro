@@ -1267,9 +1267,13 @@ window.App = (() => {
       story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
       include_frame: true,
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
+      include_cope_rbs_cuts: $('ifcCopeRbs') ? $('ifcCopeRbs').checked : true,
+      include_web_stiffeners: $('ifcWebStiff') ? $('ifcWebStiff').checked : true,
       include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
       include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
       include_panel_zone: $('ifcPz') ? $('ifcPz').checked : true,
+      include_gussets: $('ifcGusset') ? $('ifcGusset').checked : true,
+      include_fly_brace: $('ifcFlyBrace') ? $('ifcFlyBrace').checked : true,
       include_bolts: $('ifcBolts') ? $('ifcBolts').checked : true,
       include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
     };
@@ -1277,7 +1281,6 @@ window.App = (() => {
     const startRes = await callApi('start_ifc4_export_dialog', [opts], 'انتخاب مسیر ذخیره فایل BIM (IFC4)...');
     if (!startRes || startRes.cancelled || !startRes.started) return;
 
-    // باز کردن خودکار پنل لاگ پایین صفحه برای مشاهده لحظه‌ای درصدها
     const dock = $('logDock');
     if (dock && dock.classList.contains('collapsed')) dock.classList.remove('collapsed');
 
@@ -1288,7 +1291,7 @@ window.App = (() => {
     if (wrap) wrap.style.display = 'block';
     if (bar) bar.style.width = '2%';
     if (pctEl) pctEl.textContent = '2%';
-    if (txt) txt.textContent = 'شروع تولید مدل سه‌بعدی IFC4...';
+    if (txt) txt.textContent = 'شروع تولید مدل سه‌بعدی IFC4 حرفه‌ای...';
     setBusy(true, 'خروجی BIM (IFC4): 2% — در حال ساخت مدل...');
 
     _ifc4PollTimer = setInterval(async () => {
@@ -1315,8 +1318,9 @@ window.App = (() => {
             const d = j.stats;
             if (bar) bar.style.width = '100%';
             if (pctEl) pctEl.textContent = '100%';
-            if (txt) txt.textContent = `✔ تکمیل شد (${d.file_size_kb} KB در ${d.elapsed_sec}s) — ستون:${d.columns}، تیر:${d.beams}، ورق:${d.plates}، پیچ:${d.bolts}`;
-            toast(`مدل سه‌بعدی IFC4 ذخیره شد (${d.file_size_kb} KB در ${d.elapsed_sec}s): ${d.path}`);
+            const sumTxt = `✔ تکمیل شد (${d.file_size_kb} KB در ${d.elapsed_sec}s) — ستون:${d.columns}، تیر:${d.beams}، Cope/RBS:${d.cope_cuts || 0}/${d.rbs_cuts || 0}، ورق:${d.plates}، گاست:${d.gussets || 0}، FlyBrace:${d.fly_braces || 0}، پیچ:${d.bolts}، پله:${d.stair_elements || 0}`;
+            if (txt) txt.textContent = sumTxt;
+            toast(`مدل سه‌بعدی BIM (IFC4) ذخیره شد (${d.file_size_kb} KB): ${d.path}`);
           }
         }
       } catch (e) {

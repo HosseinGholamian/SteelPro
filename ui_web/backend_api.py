@@ -689,6 +689,7 @@ class SteelConnBridgeAPI:
         self.bom_report = None
         self.stair_extraction = None
         self.stair_package = None
+        self._try_restore_stair_sidecar()
 
     # ==========================================================================
     # ۳. منوی ۲: Pre-Processor کاتالوگ کامل ایرانی + ترکیب‌بار + کلونر ۲۸۰۰
@@ -1631,6 +1632,42 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
+    def _stair_sidecar_path(self) -> Path:
+        raw_nm = ""
+        if self.snapshot is not None and getattr(self.snapshot, "model_filename", ""):
+            raw_nm = Path(self.snapshot.model_filename).stem
+        if not raw_nm:
+            raw_nm = self.config.project_name or "default_project"
+        safe = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in raw_nm).strip("_") or "project"
+        return Path("Report") / f"stair_layout_{safe}.json"
+
+    def _try_restore_stair_sidecar(self) -> None:
+        try:
+            from bim.staircase_builder import load_stair_layout_sidecar
+            from design.staircase.models import StairBoxExtraction, StairStoryLevel
+            data = load_stair_layout_sidecar(self._stair_sidecar_path())
+            if not data or not isinstance(data, dict):
+                return
+            ex_d = data.get("extraction")
+            if isinstance(ex_d, dict) and float(ex_d.get("x_max_m", 0) or 0) > float(ex_d.get("x_min_m", 0) or 0) + 0.5:
+                st_list = [
+                    StairStoryLevel(**{k: v for k, v in s.items() if k in StairStoryLevel.__dataclass_fields__})
+                    for s in (ex_d.get("stories") or []) if isinstance(s, dict)
+                ]
+                ex_clean = {k: v for k, v in ex_d.items() if k in StairBoxExtraction.__dataclass_fields__ and k != "stories"}
+                self.stair_extraction = StairBoxExtraction(**ex_clean, stories=st_list)
+                cfg_d = data.get("config") or {}
+                if cfg_d:
+                    cfg = self._dict_to_stair_config(cfg_d)
+                    wall_q = float(cfg_d.get("wall_dead_on_landing_beam_kN_m", 4.5))
+                    self.stair_package = run_full_staircase_design(cfg, extracted_box=self.stair_extraction, wall_dead_on_landing_beam_kN_m=wall_q)
+                    self.log.info(
+                        f"جانمایی و طراحی ذخیره‌شده راهپله خودکار بازیابی شد "
+                        f"({self.stair_extraction.box_length_clear_m}×{self.stair_extraction.box_width_clear_m}m -> {self.stair_package.stringer.profile_name})."
+                    )
+        except Exception as exc:
+            self.log.debug(f"عدم بازیابی جانمایی راهپله: {exc}")
+
     def extract_stair_box(self, req: Dict[str, Any]) -> Dict[str, Any]:
         try:
             if self.snapshot is None:
@@ -1645,6 +1682,11 @@ class SteelConnBridgeAPI:
                 ramp_along_axis=str(req.get("ramp_along_axis", "AUTO")),
             )
             self.stair_extraction = ex
+            try:
+                from bim.staircase_builder import save_stair_layout_sidecar
+                save_stair_layout_sidecar(self._stair_sidecar_path(), ex)
+            except Exception:
+                pass
             self.log.info(f"باکس راهپله استخراج شد: خالص {ex.box_length_clear_m}×{ex.box_width_clear_m}m ({len(ex.stories)} طبقه)")
             return _ok({"extraction": ex.to_dict()})
         except Exception as exc:
@@ -1673,6 +1715,12 @@ class SteelConnBridgeAPI:
             wall_q = float((req or {}).get("wall_dead_on_landing_beam_kN_m", 4.5))
             pkg = run_full_staircase_design(cfg, extracted_box=self.stair_extraction, wall_dead_on_landing_beam_kN_m=wall_q)
             self.stair_package = pkg
+            if self.stair_extraction is not None:
+                try:
+                    from bim.staircase_builder import save_stair_layout_sidecar
+                    save_stair_layout_sidecar(self._stair_sidecar_path(), self.stair_extraction, req or {})
+                except Exception:
+                    pass
             st_lbl = "OK" if pkg.all_checks_ok else "CHECK"
             self.log.info(
                 f"طراحی و تیپ‌بندی راهپله برای {len(pkg.architecture.story_levels)} طبقه ({len(pkg.story_types)} تیپ) کامل شد -> "
@@ -1976,8 +2024,25 @@ class SteelConnBridgeAPI:
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
+    def _build_ifc4_options(self, od: Dict[str, Any]) -> IFC4ExportOptions:
+        return IFC4ExportOptions(
+            include_frame=bool(od.get("include_frame", True)),
+            include_grid=bool(od.get("include_grid", True)),
+            include_cope_rbs_cuts=bool(od.get("include_cope_rbs_cuts", True)),
+            include_web_stiffeners=bool(od.get("include_web_stiffeners", True)),
+            include_rigid_connections=bool(od.get("include_rigid_connections", True)),
+            include_simple_connections=bool(od.get("include_simple_connections", True)),
+            include_panel_zone=bool(od.get("include_panel_zone", True)),
+            include_gussets=bool(od.get("include_gussets", True)),
+            include_fly_brace=bool(od.get("include_fly_brace", True)),
+            include_bolts=bool(od.get("include_bolts", True)),
+            include_staircase=bool(od.get("include_staircase", True)),
+            align_tos=True,
+            story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
+        )
+
     def start_ifc4_export_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """شروع غیرمسدودکننده (پس‌زمینه) خروجی BIM استاندارد IFC4 بدون هنگ کردن رابط کاربری + درصد پیشرفت زنده."""
+        """شروع غیرمسدودکننده (پس‌زمینه) خروجی BIM حرفه‌ای IFC4 v2.1 بدون هنگ + درصد پیشرفت زنده."""
         try:
             if self.snapshot is None:
                 return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
@@ -1986,8 +2051,8 @@ class SteelConnBridgeAPI:
                 return _err("یک عملیات خروجی BIM (IFC4) هم‌اکنون در حال اجرا است. لطفاً تا پایان صبر کنید.")
 
             od = opts_dict or {}
-            st_filt = str(od.get("story_filter", "ALL") or "ALL").strip()
-            suf = "" if st_filt.upper() == "ALL" else f"_{st_filt}"
+            opts = self._build_ifc4_options(od)
+            suf = "" if opts.story_filter.upper() == "ALL" else f"_{opts.story_filter}"
             fpath = self._save_file_dialog(
                 f"{self.config.project_name}{suf}_BIM_IFC4.ifc",
                 ("IFC4 BIM Model (*.ifc)",),
@@ -1996,17 +2061,6 @@ class SteelConnBridgeAPI:
                 return _ok({"cancelled": True})
             if not str(fpath).lower().endswith(".ifc"):
                 fpath = str(fpath) + ".ifc"
-
-            opts = IFC4ExportOptions(
-                include_frame=bool(od.get("include_frame", True)),
-                include_grid=bool(od.get("include_grid", True)),
-                include_rigid_connections=bool(od.get("include_rigid_connections", True)),
-                include_simple_connections=bool(od.get("include_simple_connections", True)),
-                include_panel_zone=bool(od.get("include_panel_zone", True)),
-                include_bolts=bool(od.get("include_bolts", True)),
-                include_staircase=bool(od.get("include_staircase", True)),
-                story_filter=st_filt,
-            )
 
             import threading
             job_state: Dict[str, Any] = {
@@ -2034,6 +2088,9 @@ class SteelConnBridgeAPI:
                         simple_summary=self.simple_summary,
                         simple_bolted_summary=self.simple_bolted_summary,
                         pz_results=self.pz_results or None,
+                        stiffener_results=self.stiffener_results or None,
+                        gusset_results=self.gusset_results or None,
+                        beam_bracing_results=self.beam_bracing_results or None,
                         stair_package=self.stair_package,
                         options=opts,
                         progress_cb=_on_prog,
@@ -2072,13 +2129,13 @@ class SteelConnBridgeAPI:
         })
 
     def export_ifc4_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """خروجی مدل سه‌بعدی استاندارد BIM به فرمت IFC4 (سازگار با Tekla Structures و Autodesk Revit)."""
+        """خروجی مستقیم همگام BIM استاندارد IFC4 (سازگار با Tekla Structures و Autodesk Revit)."""
         try:
             if self.snapshot is None:
                 return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
             od = opts_dict or {}
-            st_filt = str(od.get("story_filter", "ALL") or "ALL").strip()
-            suf = "" if st_filt.upper() == "ALL" else f"_{st_filt}"
+            opts = self._build_ifc4_options(od)
+            suf = "" if opts.story_filter.upper() == "ALL" else f"_{opts.story_filter}"
             fpath = self._save_file_dialog(
                 f"{self.config.project_name}{suf}_BIM_IFC4.ifc",
                 ("IFC4 BIM Model (*.ifc)",),
@@ -2087,16 +2144,6 @@ class SteelConnBridgeAPI:
                 return _ok({"cancelled": True})
             if not str(fpath).lower().endswith(".ifc"):
                 fpath = str(fpath) + ".ifc"
-            opts = IFC4ExportOptions(
-                include_frame=bool(od.get("include_frame", True)),
-                include_grid=bool(od.get("include_grid", True)),
-                include_rigid_connections=bool(od.get("include_rigid_connections", True)),
-                include_simple_connections=bool(od.get("include_simple_connections", True)),
-                include_panel_zone=bool(od.get("include_panel_zone", True)),
-                include_bolts=bool(od.get("include_bolts", True)),
-                include_staircase=bool(od.get("include_staircase", True)),
-                story_filter=st_filt,
-            )
             st = export_model_to_ifc4(
                 output_path=fpath,
                 project_name=self.config.project_name,
@@ -2105,6 +2152,9 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 pz_results=self.pz_results or None,
+                stiffener_results=self.stiffener_results or None,
+                gusset_results=self.gusset_results or None,
+                beam_bracing_results=self.beam_bracing_results or None,
                 stair_package=self.stair_package,
                 options=opts,
             )
