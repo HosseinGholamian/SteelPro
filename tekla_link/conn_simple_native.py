@@ -156,10 +156,16 @@ class _TeklaBoltCatalogResolver:
 
     def resolve(self, grade: str, d_b_mm: float) -> str:
         sz = int(round(float(d_b_mm or 20.0)))
-        pool = self._by_size.get(sz) or self._all
+        raw_pool = self._by_size.get(sz) or self._all
+        bad_kw = ("CSK", "COUNTERSUNK", "7991", "10642", "STUD", "NELSON", "ANCHOR", "EYE", "HOOK", "SQUARE", "TC")
+        pool = [c for c in raw_pool if not any(bk in c.upper() for bk in bad_kw)] or raw_pool
         g = str(grade or "10.9").upper()
         want_109 = ("10.9" in g) or ("A490" in g)
-        prefs = ("10.9XOX", "10.9", "DIN6914", "EN14399", "A490") if want_109 else ("8.8XOX", "8.8", "DIN931", "A325")
+        prefs = (
+            ("10.9XOX", "10.9HV", "DIN6914", "EN14399-4", "EN14399", "ISO4014", "ISO4017", "A490N", "A490X", "A490", "10.9")
+            if want_109 else
+            ("8.8XOX", "8.8HV", "DIN931", "DIN933", "ISO4014", "ISO4017", "A325N", "A325X", "A325", "8.8")
+        )
         for pref in prefs:
             for cand in pool:
                 if pref in cand.upper():
@@ -167,7 +173,6 @@ class _TeklaBoltCatalogResolver:
         if pool:
             return pool[0]
         return "10.9XOX" if want_109 else "8.8XOX"
-
 
 def index_existing_tekla_parts(rt: TeklaRuntimeHandle) -> Dict[str, Any]:
     """اسکن اعضای اصلی (ستون، تیر، مهاربند) موجود در مدل باز Tekla بر اساس SCP_ID."""
@@ -463,8 +468,8 @@ class _NativeDetailBuilder:
             ba.BoltStandard = self.bolt_resolver.resolve(bolt_grade, bolt_diam_mm)
             ba.BoltType = self.TSM.BoltGroup.BoltTypeEnum.BOLT_TYPE_SITE
             ba.CutLength = 120.0
-            ba.Length = 75.0
-            ba.ExtraLength = 15.0
+            ba.Length = 0.0
+            ba.ExtraLength = 5.0
             ba.ThreadInMaterial = self.TSM.BoltGroup.BoltThreadInMaterialEnum.THREAD_IN_MATERIAL_YES
             ba.Bolt = True
             ba.Washer1 = True
@@ -556,6 +561,44 @@ class _NativeDetailBuilder:
         p_node = tuple(item["p_node"])
         p_plane = _v_add(p_node, _v_scale(n_sup, sup_half_t + gap_n))
         return self.apply_end_fitting(beam_obj, p_plane, t_sup, vy_up, item["story"])
+
+    def apply_neighbor_flange_cut(self, beam_obj: Any, cut_item: Dict[str, Any]) -> bool:
+        """
+        برش تمیز گوشه بال فوقانی تیرچه فرعی (مثل B1035 کنار B881 روی C92) در محل همپوشانی با بال تیر اصلی مجاور
+        توسط TSM.BooleanPart (BOOLEAN_CUT) تا تداخل Z-fighting دو بال کنار ستون ۱۰۰٪ حذف شود.
+        """
+        if beam_obj is None:
+            return False
+        p1 = tuple(cut_item["p1"])
+        p2 = tuple(cut_item["p2"])
+        w_cut = max(40.0, float(cut_item["width_mm"]))
+        h_cut = max(25.0, float(cut_item["height_mm"]))
+        op = self.TSM.Beam(self._pt3(p1), self._pt3(p2))
+        op.Name = f"NBR_FLANGE_CUT_{cut_item['beam_label']}"
+        op.Profile.ProfileString = f"{int(round(h_cut))}*{int(round(w_cut))}"
+        op.Material.MaterialString = "ANTIMATERIAL"
+        op.Class = getattr(self.TSM.BooleanPart, "BooleanOperativeClassName", "0")
+        op.Position.Plane = self.TSM.Position.PlaneEnum.MIDDLE
+        op.Position.Depth = self.TSM.Position.DepthEnum.MIDDLE
+        op.Position.Rotation = self.TSM.Position.RotationEnum.TOP
+        if not op.Insert():
+            return False
+        try:
+            bp = self.TSM.BooleanPart()
+            bp.Father = beam_obj
+            bp.SetOperativePart(op)
+            bp.Type = self.TSM.BooleanPart.BooleanTypeEnum.BOOLEAN_CUT
+            if bp.Insert():
+                _safe_set_uda(bp, "SCP_ROLE", "SIMPLE_CONN")
+                _safe_set_uda(bp, "SCP_STORY", cut_item["story"])
+                self.stats.cope_cuts += 1
+                return True
+        finally:
+            try:
+                op.Delete()
+            except Exception:
+                pass
+        return False
 
     def apply_cope_cut(self, beam_obj: Any, item: Dict[str, Any]) -> int:
         """
@@ -740,6 +783,21 @@ def _col_seat_back_contour(item: Dict[str, Any], w_seat: float, y_z: float) -> L
     return [_pt_local(item, sp, xp, y_z) for xp, sp in xs_pts]
 
 
+def _support_half_thick_mm(item: Dict[str, Any]) -> float:
+    """
+    تشخیص دقیق نیم‌ضخامت عضو تکیه‌گاهی (فاصله از محور مرکزی تکیه‌گاه تا وجه خارجی محل جوش):
+      - تیر باکس/قوطی (BOX / JB / CFT / HSS / RHS): نصف عرض بیرونی باکس (0.5 * support_bf_mm) -> مثلاً 225mm برای JB90-1!
+      - تیر I شکل: نصف ضخامت جان (0.5 * support_tw_mm) -> مثلاً 6mm برای PG100-1-T!
+    """
+    sup_sec = str(item.get("support_section_name") or "").upper()
+    is_box_sup = sup_sec.startswith(("BOX", "JB", "CFT", "HSS", "RHS")) or (
+        float(item.get("face_mm", 0.0) or 0.0) > 60.0 and float(item.get("support_bf_mm", 0.0) or 0.0) > 120.0
+    )
+    if is_box_sup:
+        return 0.5 * float(item.get("support_bf_mm", 200.0) or 200.0)
+    return 0.5 * float(item.get("support_tw_mm", 8.0) or 8.0)
+
+
 def _skew_plate_s_start(item: Dict[str, Any], x_plate_mm: float, t_plate_mm: float) -> float:
     """محاسبه دقیق مختصه طولی شروع ورق (s_start) جهت تماس کاملاً فلاش با وجه جان تیر تکیه‌گاهی در اتصالات مورب."""
     face = float(item["face_mm"])
@@ -756,7 +814,7 @@ def _skew_plate_s_start(item: Dict[str, Any], x_plate_mm: float, t_plate_mm: flo
         nx, ny = -nx, -ny
     un = max(0.25, float(u[0]) * nx + float(u[1]) * ny)
     vxn = float(vx[0]) * nx + float(vx[1]) * ny
-    sup_half_tw = 0.5 * float(item.get("support_tw_mm", 8.0) or 8.0)
+    sup_half_tw = _support_half_thick_mm(item)
     s_hit = (sup_half_tw - float(x_plate_mm) * vxn) / un
     tan_sk = abs(vxn) / un
     s_hit -= min(0.5 * float(t_plate_mm) * tan_sk, 0.45 * sup_half_tw / un)
@@ -948,7 +1006,7 @@ def _build_tee_family(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: An
         # ۲) ساق ۲ (فلاش روی وجه جان تیر کنسول، از محل گوشه به اندازه leg_sup به سمت داخل کنسول -> صفر بیرون‌زدگی!)
         leg_sup = max(55.0, min(90.0, avail_in - 8.0))
         p_node = tuple(item["p_node"])
-        sup_half_tw = 0.5 * float(item.get("support_tw_mm", 8.0) or 8.0)
+        sup_half_tw = _support_half_thick_mm(item)
         # تصویر نقطه گوشه روی صفحه میانی ساق ۲ (فاصله sup_half_tw + 0.5*t_use از محور جان کنسول)
         d_c_n = _v_dot((p_c_bot[0] - p_node[0], p_c_bot[1] - p_node[1], 0.0), n_sup)
         shift_n = (sup_half_tw + 0.5 * t_use) - d_c_n
@@ -1223,15 +1281,23 @@ def _build_top_clip_angle(
     bolted: bool,
     cls_c: str,
 ) -> None:
-    """نبشی مهار جانبی فوقانی L80*80*8 روی بال بالای تیر در اتصالات نشیمن."""
+    """
+    نبشی مهار جانبی فوقانی روی بال بالای تیر در اتصالات نشیمن:
+      - ساق عمودی دقیقاً روی وجه ستون (s_tc = _col_ray_exit_s)
+      - ساق افقی به طول max(80mm, (cutback - s_tc) + 75mm) تا حتی در تیرهای مورب (مثل B339 روی C92/C211)
+        حداقل 75mm کاملاً روی بال بالای تیر بنشیند و هرگز روی هوا نماند!
+    """
     u_in, vx_in, vy_up = tuple(item["u_in"]), tuple(item["vx_in"]), tuple(item["vy_up"])
     face, d_bm, bf_bm = float(item["face_mm"]), float(item["d_mm"]), float(item["bf_mm"])
+    cutback = float(item.get("cutback_mm", face + 15.0) or (face + 15.0))
     w_clip = max(60.0, min(bf_bm * 0.85, 120.0))
-    leg_t = 80.0
     s_tc = _col_ray_exit_s(item, 0.0) if (item.get("support_kind") or "").upper() == "COLUMN" else face
     s_tc = face if s_tc is None else s_tc
+
+    leg_v = 80.0
+    leg_h = round(max(80.0, (cutback - s_tc) + 75.0), 1)
     ang_top = b.add_angle_beam(
-        f"TOP_CLIP_{item['type_id']}", "L80*80*8", leg_t, leg_t,
+        f"TOP_CLIP_{item['type_id']}", "L80*80*8", leg_h, leg_v,
         _pt_local(item, s_tc, -0.5 * w_clip, 0.5 * d_bm),
         _pt_local(item, s_tc, +0.5 * w_clip, 0.5 * d_bm),
         u_in, vy_up, mat, item["story"], item["type_id"], part_class=cls_c,
@@ -1240,16 +1306,16 @@ def _build_top_clip_angle(
         return
     if bolted:
         g_top = min(w_clip - 36.0, max(45.0, 0.55 * w_clip))
+        s_bolt = max(s_tc + 45.0, cutback + 38.0)
         b.add_bolt_array(
             sec_obj, ang_top, [],
-            _pt_local(item, face + 45.0, 0.0, 0.5 * d_bm),
+            _pt_local(item, s_bolt, 0.0, 0.5 * d_bm),
             vx_in, u_in, 16.0, item.get("bolt_grade", "8.8"), 2, g_top, 1, 0.0, item["story"], item["type_id"],
         )
         b.add_weld(pri_obj, b.angle_support_leg(ang_top), 5.0, shop_weld=False)
     else:
         b.add_weld(pri_obj, b.angle_support_leg(ang_top), 5.0, shop_weld=False)
         b.add_weld(sec_obj, ang_top, 5.0, shop_weld=False)
-
 
 def _build_unstiffened_seat(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: Any, sec_obj: Any) -> bool:
     """SIMPLE_SEAT, BOLT_SEAT."""
@@ -1436,6 +1502,8 @@ def apply_all_simple_connections_native(
     progress_cb: Optional[Callable[[int, str], None]] = None,
     pct_start: int = 10,
     pct_end: int = 92,
+    extra_copes: Optional[List[Dict[str, Any]]] = None,
+    neighbor_flange_cuts: Optional[List[Dict[str, Any]]] = None,
 ) -> TeklaSimpleConnStats:
     """
     ساخت بومی و بدون مخروط قرمز تمام ۱۶ خانواده اتصال مفصلی جوشی و پیچی در Tekla Structures
@@ -1503,5 +1571,18 @@ def apply_all_simple_connections_native(
         if ok:
             stats.built_ends += 1
             stats.by_family[ct] = stats.by_family.get(ct, 0) + 1
+
+    # اعمال برش Cope و فارسی روی تمام انتهاهای غیرمفصلی (مثل B1010@I و B977@I) که قبلاً رد می‌شدند
+    for c_it in (extra_copes or ()):
+        bm_obj = part_by_scp_id.get(c_it.get("beam_id", ""))
+        if bm_obj is not None:
+            builder.apply_skew_end_fitting(bm_obj, c_it)
+            builder.apply_cope_cut(bm_obj, c_it)
+
+    # اعمال برش بال روی تیرچه‌های همگرا کنار تیر اصلی روی یک ستون (مثل B1035 کنار B881)
+    for n_it in (neighbor_flange_cuts or ()):
+        bm_obj = part_by_scp_id.get(n_it.get("beam_id", ""))
+        if bm_obj is not None:
+            builder.apply_neighbor_flange_cut(bm_obj, n_it)
 
     return stats

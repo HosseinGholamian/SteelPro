@@ -26,6 +26,8 @@ class TeklaTransferOptions:
     include_braces: bool = True
     include_roof_caps: bool = True
     include_simple_connections: bool = True
+    include_rigid_connections: bool = True
+    include_panel_zones: bool = True
     align_tos: bool = True
 
 
@@ -47,6 +49,7 @@ def build_tekla_frame_payload(
     simple_summary: Optional[Any] = None,
     simple_bolted_summary: Optional[Any] = None,
     stiffener_results: Optional[Sequence[Any]] = None,
+    pz_results: Optional[Sequence[Any]] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -198,6 +201,7 @@ def build_tekla_frame_payload(
 
     beams_out: List[Dict[str, Any]] = []
     simple_conns_out: List[Dict[str, Any]] = []
+    beam_copes_out: List[Dict[str, Any]] = []
     cantilever_end_plates_out: List[Dict[str, Any]] = []
     if opts.include_beams or opts.include_simple_connections:
         for bm in snap.beams.values():
@@ -206,6 +210,40 @@ def build_tekla_frame_payload(
             rb = resolver.resolve_beam(bm)
             if rb is None:
                 continue
+            # ۱) ثبت برش‌های Cope برای تمام انتهاهای تیر (حتی انتهاهای غیرمفصلی/Fixed مثل B1010@I و B977@I!)
+            for etag_c, eg_c in (("I", rb.end_i), ("J", rb.end_j)):
+                if eg_c.support_kind == "BEAM" and (eg_c.is_coped_top or eg_c.is_coped_bot):
+                    p_nd_c = rb.cl_p_i_mm if etag_c == "I" else rb.cl_p_j_mm
+                    u_in_c = rb.u_axis if etag_c == "I" else (-rb.u_axis[0], -rb.u_axis[1], -rb.u_axis[2])
+                    vx_in_c = rb.vx_width if etag_c == "I" else (-rb.vx_width[0], -rb.vx_width[1], -rb.vx_width[2])
+                    beam_copes_out.append({
+                        "beam_id": bm.name,
+                        "beam_label": bm.label,
+                        "story": rb.story,
+                        "end_tag": etag_c,
+                        "support_kind": eg_c.support_kind,
+                        "support_section_name": str(eg_c.support_section_name or ""),
+                        "support_dir_xy": [round(eg_c.support_dir_xy[0], 6), round(eg_c.support_dir_xy[1], 6)],
+                        "support_bf_mm": float(eg_c.support_bf_mm or 0.0),
+                        "support_tw_mm": float(eg_c.support_tw_mm or 0.0),
+                        "p_node": [round(p_nd_c[0], 2), round(p_nd_c[1], 2), round(p_nd_c[2], 2)],
+                        "u_in": [round(u_in_c[0], 6), round(u_in_c[1], 6), round(u_in_c[2], 6)],
+                        "vx_in": [round(vx_in_c[0], 6), round(vx_in_c[1], 6), round(vx_in_c[2], 6)],
+                        "vy_up": [round(rb.vy_up[0], 6), round(rb.vy_up[1], 6), round(rb.vy_up[2], 6)],
+                        "d_mm": round(rb.d_mm, 1),
+                        "bf_mm": round(rb.bf_mm, 1),
+                        "face_mm": float(eg_c.support_face_mm or 0.0),
+                        "gap_mm": float(eg_c.gap_mm or 15.0),
+                        "cutback_mm": float(eg_c.cutback_mm or 0.0),
+                        "skew_deg": float(eg_c.skew_angle_deg or 0.0),
+                        "is_coped_top": bool(eg_c.is_coped_top),
+                        "cope_length_mm": float(eg_c.cope_length_mm or 0.0),
+                        "cope_depth_mm": float(eg_c.cope_depth_mm or 0.0),
+                        "is_coped_bot": bool(eg_c.is_coped_bot),
+                        "cope_bot_length_mm": float(eg_c.cope_bot_length_mm or 0.0),
+                        "cope_bot_depth_mm": float(eg_c.cope_bot_depth_mm or 0.0),
+                    })
+
             if opts.include_simple_connections:
                 for etag, eg in (("I", rb.end_i), ("J", rb.end_j)):
                     if eg.support_kind == "FREE" or not eg.support_name:
@@ -334,6 +372,68 @@ def build_tekla_frame_payload(
                 "support_kind_j": rb.end_j.support_kind,
             })
 
+    # تشخیص خودکار همپوشانی بال فوقانی دو تیر همگرا روی یک ستون (مثل B1035 کنار B881 روی C92) -> برش تمیز بال تیرچه کم‌عمق‌تر!
+    neighbor_flange_cuts_out: List[Dict[str, Any]] = []
+    _col_ends: Dict[str, List[Tuple[Any, Any, str, Any]]] = {}
+    for bm in snap.beams.values():
+        if (bm.story or "STORY1") not in valid_stories:
+            continue
+        rb_n = resolver.resolve_beam(bm)
+        if rb_n is None:
+            continue
+        for et_n, eg_n in (("I", rb_n.end_i), ("J", rb_n.end_j)):
+            if eg_n.support_kind == "COLUMN" and eg_n.support_name:
+                _col_ends.setdefault(eg_n.support_name, []).append((bm, rb_n, et_n, eg_n))
+
+    import math as _m_nbr
+    for _cid, _lst in _col_ends.items():
+        if len(_lst) < 2:
+            continue
+        for _i in range(len(_lst)):
+            bm1, rb1, et1, eg1 = _lst[_i]
+            u1 = rb1.u_axis if et1 == "I" else (-rb1.u_axis[0], -rb1.u_axis[1], -rb1.u_axis[2])
+            for _j in range(_i + 1, len(_lst)):
+                bm2, rb2, et2, eg2 = _lst[_j]
+                u2 = rb2.u_axis if et2 == "I" else (-rb2.u_axis[0], -rb2.u_axis[1], -rb2.u_axis[2])
+                dot12 = max(-1.0, min(1.0, u1[0] * u2[0] + u1[1] * u2[1]))
+                ang12 = _m_nbr.degrees(_m_nbr.acos(dot12))
+                if ang12 >= 32.0 or ang12 < 1.0:
+                    continue
+                tos1 = rb1.tos_z_i_mm if et1 == "I" else rb1.tos_z_j_mm
+                tos2 = rb2.tos_z_i_mm if et2 == "I" else rb2.tos_z_j_mm
+                if abs(tos1 - tos2) > 40.0:
+                    continue
+                # تیرچه کم‌عمق‌تر (یا مفصلی‌تر) برش بال می‌خورد تا بال تیر اصلی/عمیق‌تر دست‌نخورده بماند
+                score1 = (0 if (bm1.pin_status or "Fixed") == "Fixed" else 1, -rb1.d_mm)
+                score2 = (0 if (bm2.pin_status or "Fixed") == "Fixed" else 1, -rb2.d_mm)
+                if score1 <= score2:
+                    dom_bm, dom_rb, dom_et, dom_u = bm1, rb1, et1, u1
+                    sub_bm, sub_rb, sub_et = bm2, rb2, et2
+                else:
+                    dom_bm, dom_rb, dom_et, dom_u = bm2, rb2, et2, u2
+                    sub_bm, sub_rb, sub_et = bm1, rb1, et1
+                if sub_rb.d_mm > dom_rb.d_mm + 20.0:
+                    continue
+                # طول همپوشانی بال‌های دو تیر از مرکز ستون تا محل جدا شدن کامل دو بال
+                sin_a = max(0.08, _m_nbr.sin(_m_nbr.radians(ang12)))
+                s_clear = (0.5 * dom_rb.bf_mm + 0.5 * sub_rb.bf_mm + 25.0) / sin_a
+                s_clear = min(s_clear, 0.55 * min(dom_rb.length_cc_mm, sub_rb.length_cc_mm), 2600.0)
+                p_col_c = dom_rb.cl_p_i_mm if dom_et == "I" else dom_rb.cl_p_j_mm
+                h_cut = max(sub_rb.tf_mm + 24.0, dom_rb.tf_mm + 20.0, 36.0)
+                z_mid = (dom_rb.tos_z_i_mm if dom_et == "I" else dom_rb.tos_z_j_mm) - 0.5 * h_cut + 10.0
+                p1_c = [round(p_col_c[0], 2), round(p_col_c[1], 2), round(z_mid, 2)]
+                p2_c = [round(p_col_c[0] + dom_u[0] * s_clear, 2), round(p_col_c[1] + dom_u[1] * s_clear, 2), round(z_mid, 2)]
+                neighbor_flange_cuts_out.append({
+                    "beam_id": sub_bm.name,
+                    "beam_label": sub_bm.label,
+                    "dom_label": dom_bm.label,
+                    "story": sub_rb.story,
+                    "p1": p1_c,
+                    "p2": p2_c,
+                    "width_mm": round(dom_rb.bf_mm + 24.0, 1),
+                    "height_mm": round(h_cut + 16.0, 1),
+                })
+
     braces_out: List[Dict[str, Any]] = []
     for br in snap.braces.values():
         if (br.story or "STORY1") not in valid_stories:
@@ -385,6 +485,131 @@ def build_tekla_frame_payload(
             "end": [round(rbr.end_mm[0], 2), round(rbr.end_mm[1], 2), round(rbr.end_mm[2], 2)],
         })
 
+    rigid_conns_out: List[Dict[str, Any]] = []
+    if opts.include_rigid_connections and typ_summary and getattr(typ_summary, "types", None):
+        tmap_r = {g.type_id: g for g in typ_summary.types}
+        bm_to_tid = getattr(typ_summary, "beam_to_type_id", None) or {}
+        for bm in snap.beams.values():
+            if (bm.story or "STORY1") not in valid_stories:
+                continue
+            tid_r = bm_to_tid.get(bm.name)
+            if not tid_r or tid_r not in tmap_r:
+                continue
+            grp_r = tmap_r[tid_r]
+            dr_r = getattr(grp_r, "design_result", None)
+            if dr_r is None:
+                continue
+            rb_r = resolver.resolve_beam(bm)
+            if rb_r is None:
+                continue
+            ct_r = (getattr(dr_r, "conn_type", "") or "WFP").upper()
+            for etag_r, eg_r in (("I", rb_r.end_i), ("J", rb_r.end_j)):
+                if eg_r.support_kind != "COLUMN" or not eg_r.support_name:
+                    continue
+                p_nd_r = rb_r.cl_p_i_mm if etag_r == "I" else rb_r.cl_p_j_mm
+                u_in_r = rb_r.u_axis if etag_r == "I" else (-rb_r.u_axis[0], -rb_r.u_axis[1], -rb_r.u_axis[2])
+                vx_in_r = rb_r.vx_width if etag_r == "I" else (-rb_r.vx_width[0], -rb_r.vx_width[1], -rb_r.vx_width[2])
+                rigid_conns_out.append({
+                    "beam_id": bm.name,
+                    "beam_label": bm.label,
+                    "story": rb_r.story,
+                    "end_tag": etag_r,
+                    "support_id": eg_r.support_name,
+                    "conn_type": ct_r,
+                    "type_id": tid_r,
+                    "p_node": [round(p_nd_r[0], 2), round(p_nd_r[1], 2), round(p_nd_r[2], 2)],
+                    "u_in": [round(u_in_r[0], 6), round(u_in_r[1], 6), round(u_in_r[2], 6)],
+                    "vx_in": [round(vx_in_r[0], 6), round(vx_in_r[1], 6), round(vx_in_r[2], 6)],
+                    "vy_up": [round(rb_r.vy_up[0], 6), round(rb_r.vy_up[1], 6), round(rb_r.vy_up[2], 6)],
+                    "d_mm": round(rb_r.d_mm, 1),
+                    "bf_mm": round(rb_r.bf_mm, 1),
+                    "tf_mm": round(rb_r.tf_mm, 1),
+                    "tw_mm": round(rb_r.tw_mm, 1),
+                    "face_mm": float(eg_r.support_face_mm or 0.0),
+                    "length_net_mm": round(rb_r.length_net_mm, 1),
+                    "flange_connection": dict(getattr(dr_r, "flange_connection", None) or {}),
+                    "web_connection": dict(getattr(dr_r, "web_connection", None) or {}),
+                    "geometry": dict(getattr(dr_r, "geometry", None) or {}),
+                })
+
+    panel_zones_out: List[Dict[str, Any]] = []
+    if opts.include_panel_zones and pz_results:
+        from bim.geometry_engine import column_ref_x
+        resolved_bms_map = {}
+        for bm_p in snap.beams.values():
+            if (bm_p.story or "STORY1") in valid_stories:
+                rbp = resolver.resolve_beam(bm_p)
+                if rbp is not None:
+                    resolved_bms_map[bm_p.name] = rbp
+        for pzr in pz_results:
+            jnt = snap.joints.get(getattr(pzr, "joint_name", ""))
+            if jnt is None:
+                continue
+            col_id = getattr(pzr, "bottom_col_name", "") or jnt.column_below or jnt.column_above
+            col = snap.columns.get(col_id) if col_id else None
+            if col is None or col.section is None or not col.section.is_valid_geometry:
+                continue
+            if (col.story or "STORY1") not in valid_stories:
+                continue
+            dx_r = getattr(pzr, "dir_x", None)
+            dy_r = getattr(pzr, "dir_y", None)
+            t_cp = max(
+                float(getattr(dx_r, "t_continuity_selected_mm", 0.0) or 0.0) if dx_r else 0.0,
+                float(getattr(dy_r, "t_continuity_selected_mm", 0.0) or 0.0) if dy_r else 0.0,
+            )
+            dm_x = (getattr(dx_r, "doubler_mode", "NONE") or "NONE") if dx_r else "NONE"
+            dm_y = (getattr(dy_r, "doubler_mode", "NONE") or "NONE") if dy_r else "NONE"
+            t_db = max(
+                float(getattr(dx_r, "t_doubler_each_mm", 0.0) or 0.0) if (dx_r and dm_x == "WEB_DOUBLER_PLATE") else 0.0,
+                float(getattr(dy_r, "t_doubler_each_mm", 0.0) or 0.0) if (dy_r and dm_y == "WEB_DOUBLER_PLATE") else 0.0,
+            )
+            if t_cp < 6.0 and t_db < 4.0:
+                continue
+            sec_c = col.section
+            fam_c = (sec_c.shape_family or "I").upper()
+            nu_c = (sec_c.name or "").upper()
+            if fam_c == "BOX" or nu_c.startswith(("BOX", "CFT", "HSS")):
+                cfam = "BOX"
+            elif fam_c in ("CRS", "CRS_ASYM") or nu_c.startswith("CRS"):
+                cfam = "CRS"
+            else:
+                cfam = "H"
+            # تراز دقیق بال بالا و پایین تیر حاکم در گره
+            j_z = jnt.coord[2] * 1000.0
+            max_d_b, best_tf_b, best_tos_b = 0.0, 14.0, j_z
+            for bnm_j in list(jnt.x_beams) + list(jnt.y_beams):
+                rb_j = resolved_bms_map.get(bnm_j)
+                if rb_j is not None and rb_j.d_mm > max_d_b:
+                    max_d_b, best_tf_b = rb_j.d_mm, rb_j.tf_mm
+                    best_tos_b = 0.5 * (rb_j.tos_z_i_mm + rb_j.tos_z_j_mm)
+            if max_d_b < 100.0:
+                max_d_b = 400.0
+            z_top_c = best_tos_b - 0.5 * best_tf_b
+            z_bot_c = best_tos_b - max_d_b + 0.5 * best_tf_b
+            rx_c = column_ref_x(col.local_angle_deg)
+            ly_c = (-rx_c[1], rx_c[0], 0.0)
+            mat_c = col.material.name if col.material else (sec_c.material_name or "ST37")
+            panel_zones_out.append({
+                "joint_name": jnt.name,
+                "col_id": col.name,
+                "story": col.story or "STORY1",
+                "col_family": cfam,
+                "material": mat_c,
+                "cx_mm": round(jnt.coord[0] * 1000.0, 2),
+                "cy_mm": round(jnt.coord[1] * 1000.0, 2),
+                "z_top_mm": round(z_top_c, 2),
+                "z_bot_mm": round(z_bot_c, 2),
+                "d_c_mm": round(max(120.0, sec_c.d * 1000.0), 1),
+                "bf_c_mm": round(max(120.0, (sec_c.bf if sec_c.bf > 0 else sec_c.d) * 1000.0), 1),
+                "tw_c_mm": round(max(8.0, sec_c.tw * 1000.0), 1),
+                "tf_c_mm": round(max(10.0, sec_c.tf * 1000.0), 1),
+                "rx": [round(rx_c[0], 6), round(rx_c[1], 6), 0.0],
+                "ly": [round(ly_c[0], 6), round(ly_c[1], 6), 0.0],
+                "t_cp_mm": round(t_cp, 1),
+                "t_db_mm": round(t_db, 1),
+                "n_doublers": 2,
+            })
+
     return {
         "schema_version": "1.0",
         "phase": "PHASE2_NATIVE_FRAME_AND_SIMPLE_CONNS",
@@ -397,6 +622,10 @@ def build_tekla_frame_payload(
         "beams": beams_out,
         "braces": braces_out,
         "simple_connections": simple_conns_out,
+        "rigid_connections": rigid_conns_out,
+        "panel_zones": panel_zones_out,
+        "beam_copes": beam_copes_out,
+        "neighbor_flange_cuts": neighbor_flange_cuts_out,
         "cantilever_end_plates": cantilever_end_plates_out,
     }
 

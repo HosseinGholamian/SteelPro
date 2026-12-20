@@ -70,6 +70,7 @@ class TeklaLiveBridgeController:
         simple_summary: Optional[Any] = None,
         simple_bolted_summary: Optional[Any] = None,
         stiffener_results: Optional[Sequence[Any]] = None,
+        pz_results: Optional[Sequence[Any]] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
         worker_cmd: str = "send_frame",
@@ -86,6 +87,7 @@ class TeklaLiveBridgeController:
             simple_summary=simple_summary,
             simple_bolted_summary=simple_bolted_summary,
             stiffener_results=stiffener_results,
+            pz_results=pz_results,
             options=opts,
             preferred_simple_mode=preferred_simple_mode,
         )
@@ -131,9 +133,11 @@ class TeklaLiveBridgeController:
                             if sc else ""
                         )
                         re_txt = f" | بازاستفاده اسکلت:{st.get('reused_members',0)}" if st.get("reused_members", 0) > 0 else ""
+                        rc = st.get("rigid_and_pz") or {}
+                        rc_txt = f" | صلب:{rc.get('rigid_built',0)}، چشمه:{rc.get('pz_joints_built',0)} (ورق:{rc.get('rigid_plates',0)+rc.get('pz_plates',0)}، RBS:{rc.get('rbs_cuts',0)})" if rc else ""
                         job_state["msg"] = (
                             f"✔ Tekla {st.get('tekla_version','')} تکمیل شد "
-                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt})"
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt})"
                         )
                         self.log.info(job_state["msg"])
                     else:
@@ -161,6 +165,8 @@ class TeklaLiveBridgeController:
                 "braces": len(payload["braces"]),
                 "roof_caps": len(payload["roof_caps"]),
                 "simple_connections": len(payload.get("simple_connections") or []),
+                "rigid_connections": len(payload.get("rigid_connections") or []),
+                "panel_zones": len(payload.get("panel_zones") or []),
             },
         }
 

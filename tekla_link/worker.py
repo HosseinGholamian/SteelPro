@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from tekla_link.runtime_loader import TeklaRuntimeHandle, load_tekla_runtime
 from tekla_link.conn_simple_native import apply_all_simple_connections_native, index_existing_tekla_parts
+from tekla_link.conn_rigid_native import apply_all_rigid_and_panel_zones_native
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -447,6 +448,8 @@ def execute_send_frame(
             rt, simple_items, part_by_scp_id=part_obj_by_id,
             replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=52, pct_end=95,
+            extra_copes=payload.get("beam_copes") or [],
+            neighbor_flange_cuts=payload.get("neighbor_flange_cuts") or [],
         )
         sc_stats_dict = sc_st.to_dict()
 
@@ -455,6 +458,19 @@ def execute_send_frame(
     for cep in (payload.get("cantilever_end_plates") or []):
         if _insert_cantilever_end_plate(rt, cep, part_obj_by_id.get(cep["beam_id"])):
             n_cant_caps += 1
+
+    rigid_items = payload.get("rigid_connections") or []
+    pz_items = payload.get("panel_zones") or []
+    rc_stats_dict: Dict[str, Any] = {}
+    if rigid_items or pz_items:
+        _prog(78, f"ساخت بومی {len(rigid_items)} اتصال صلب (WFP/BFP/RBS/Tree) و {len(pz_items)} چشمه اتصال ستون...")
+        rt.model.CommitChanges()
+        rc_st = apply_all_rigid_and_panel_zones_native(
+            rt, rigid_items, pz_items, part_by_scp_id=part_obj_by_id,
+            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=78, pct_end=95,
+        )
+        rc_stats_dict = rc_st.to_dict()
 
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
@@ -474,6 +490,7 @@ def execute_send_frame(
         "braces": n_braces_ok,
         "reused_members": reused_count,
         "simple_connections": sc_stats_dict,
+        "rigid_and_pz": rc_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }

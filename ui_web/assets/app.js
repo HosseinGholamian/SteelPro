@@ -1379,6 +1379,8 @@ window.App = (() => {
       story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
       include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
+      include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
+      include_panel_zones: $('ifcPanelZone') ? $('ifcPanelZone').checked : true,
     };
     const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت و اتصالات بومی جهت ارسال به Tekla...');
     if (!startRes || !startRes.started) return;
@@ -1411,8 +1413,9 @@ window.App = (() => {
           else if (j.stats) {
             const s = j.stats;
             const sc = s.simple_connections || {};
+            const rc = s.rigid_and_pz || {};
             if (bar) bar.style.width = '100%'; if (pctEl) pctEl.textContent = '100%';
-            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | اتصالات مفصلی:${sc.built_ends || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
+            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | مفصلی:${sc.built_ends || 0}، صلب:${rc.rigid_built || 0}، چشمه:${rc.pz_joints_built || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
           }
         }
       } catch (e) {

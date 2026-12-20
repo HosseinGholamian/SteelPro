@@ -2376,6 +2376,8 @@ class SteelConnBridgeAPI:
                 include_braces=True,
                 include_roof_caps=True,
                 include_simple_connections=bool(od.get("include_simple_connections", True)),
+                include_rigid_connections=bool(od.get("include_rigid_connections", True)),
+                include_panel_zones=bool(od.get("include_panel_zones", True)),
                 align_tos=True,
             )
             res = self._tekla_bridge.start_send_frame(
