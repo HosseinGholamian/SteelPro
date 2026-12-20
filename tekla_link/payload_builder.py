@@ -253,6 +253,7 @@ def build_tekla_frame_payload(
                         "support_tf_mm": float(eg.support_tf_mm or 0.0),
                         "support_tw_mm": float(eg.support_tw_mm or 0.0),
                         "support_tos_z_mm": float(eg.support_tos_z_mm or 0.0),
+                        "support_col_angle_deg": float(getattr(eg, "support_col_angle_deg", 0.0) or 0.0),
                         "is_coped_top": bool(eg.is_coped_top),
                         "cope_length_mm": float(eg.cope_length_mm or 0.0),
                         "cope_depth_mm": float(eg.cope_depth_mm or 0.0),

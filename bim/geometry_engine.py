@@ -121,6 +121,60 @@ def _column_face_dist_mm(col: ColumnData, ux: float, uy: float) -> Tuple[float, 
     return min(tx, ty), d_c, bf_c, tf_c, tw_c
 
 
+def _column_flange_clear_s_mm(col: ColumnData, ux: float, uy: float, bf_bm: float) -> Tuple[float, float, float, float, float, float]:
+    """
+    محاسبه دقیق فاصله از مرکز ستون تا وجه ستون در محور تیر (face_center_mm)
+    و حداکثر فاصله بیرون‌زدگی گوشه ستون در عرض بال تیر [-bf/2..+bf/2] (face_flange_clear_mm):
+      - در برخورد عمود: face_flange_clear_mm == face_center_mm (صفر اضافه!)
+      - در برخورد مورب به گوشه ستون باکس (مثل B167 روی C79/C179):
+        فقط به اندازه واقعی بیرون‌زدگی گوشه ستون (مثلاً 27mm نه 130mm!) عقب می‌رود تا نه بال در ستون برود و نه تیر روی هوا بماند!
+    خروجی: (face_center_mm, face_flange_clear_mm, d_c, bf_c, tf_c, tw_c)
+    """
+    face_c, d_c, bf_c, tf_c, tw_c = _column_face_dist_mm(col, ux, uy)
+    sec = col.section
+    if sec is None or not sec.is_valid_geometry or (sec.shape_family or "").upper() == "PIPE":
+        return face_c, face_c, d_c, bf_c, tf_c, tw_c
+
+    rx, ry, _ = column_ref_x(col.local_angle_deg)
+    lyx, lyy = -ry, rx
+    hx, hy = 0.5 * bf_c, 0.5 * d_c
+    # محور عرضی تیر در صفحه XY: vx = (-uy, ux)
+    vx_x, vx_y = -uy, ux
+    half_bf = 0.5 * max(40.0, float(bf_bm or 150.0))
+
+    s_max = face_c
+    # ۱) بررسی ۴ گوشه ستون: اگر گوشه‌ای داخل نوار عرض بال تیر (|x| <= bf/2) بیفتد، تصویرش روی u_in کنترل می‌شود
+    for sx in (-hx, hx):
+        for sy in (-hy, hy):
+            wx = sx * rx + sy * lyx
+            wy = sx * ry + sy * lyy
+            x_proj = wx * vx_x + wy * vx_y
+            s_proj = wx * ux + wy * uy
+            if abs(x_proj) <= half_bf + 1.0 and s_proj > s_max:
+                s_max = s_proj
+
+    # ۲) بررسی تقاطع دو لبه بال تیر (±bf/2) با مستطیل ستون
+    u_x_loc = ux * rx + uy * ry
+    u_y_loc = ux * lyx + uy * lyy
+    for xw in (-half_bf, half_bf):
+        ox_w, oy_w = xw * vx_x, xw * vx_y
+        ox = ox_w * rx + oy_w * ry
+        oy = ox_w * lyx + oy_w * lyy
+        t_lo, t_hi = -1e9, 1e9
+        for oc, uc, hc in ((ox, u_x_loc, hx), (oy, u_y_loc, hy)):
+            if abs(uc) < 1e-9:
+                if abs(oc) > hc + 1e-6:
+                    t_lo, t_hi = 1e9, -1e9
+            else:
+                t1, t2 = (-hc - oc) / uc, (+hc - oc) / uc
+                t_lo = max(t_lo, min(t1, t2))
+                t_hi = min(t_hi, max(t1, t2))
+        if t_hi >= t_lo and t_hi > s_max:
+            s_max = t_hi
+
+    return face_c, min(s_max, face_c + 0.55 * half_bf + 35.0), d_c, bf_c, tf_c, tw_c
+
+
 def _point_to_seg_xy(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> Tuple[float, float]:
     """فاصله افقی نقطه (px,py) تا پاره‌خط (a->b) و پارامتر نرمال‌شده t ∈ [0..1]."""
     vx, vy = bx - ax, by - ay
@@ -173,6 +227,7 @@ class BeamEndGeometry:
     support_tf_mm: float = 0.0
     support_tw_mm: float = 0.0
     support_tos_z_mm: float = 0.0
+    support_col_angle_deg: float = 0.0
     support_dir_xy: Tuple[float, float] = (0.0, 0.0)
     dist_to_support_end_mm: float = 9999.0
     avail_pos_vx_mm: float = 9999.0
@@ -535,27 +590,18 @@ class StructuralGeometryResolver:
         # ۱) بررسی وجود ستون در این انتها
         col = self._find_column_at(px_mm, py_mm, tos_z_mm, bm.story or "STORY1")
         if col is not None:
-            face_d, d_c, bf_c, tf_c, tw_c = _column_face_dist_mm(col, u_in_x, u_in_y)
-            # محاسبه پس‌کشیدگی لازم برای گوشه بال تیرهای مورب متصل به ستون باکس/مستطیلی تا بال داخل ستون نرود
-            rx_c, ry_c, _ = column_ref_x(col.local_angle_deg)
-            lyx_c, lyy_c = -ry_c, rx_c
-            ux_loc = abs(u_in_x * rx_c + u_in_y * ry_c)
-            uy_loc = abs(u_in_x * lyx_c + u_in_y * lyy_c)
-            skew_col_extra = 0.0
-            if ux_loc > 0.06 and uy_loc > 0.06:
-                # زاویه تیر نسبت به وجه برخورد ستون
-                tan_c = min(ux_loc / uy_loc, uy_loc / ux_loc)
-                skew_col_extra = min(0.5 * bf_bm, 0.5 * bf_bm * tan_c)
-            face_d_clear = face_d + skew_col_extra
-            face_mm = max(face_d_clear, etabs_offset_mm) if etabs_offset_mm > 20.0 else face_d_clear
+            face_c, face_clr, d_c, bf_c, tf_c, tw_c = _column_flange_clear_s_mm(col, u_in_x, u_in_y, bf_bm)
+            face_mm = max(face_c, etabs_offset_mm) if etabs_offset_mm > 20.0 else face_c
+            cut_base = max(face_clr, face_mm)
             eg.support_kind = "COLUMN"
             eg.support_name = col.name
             eg.support_section_name = col.section_name
             eg.support_face_mm = round(face_mm, 1)
             eg.gap_mm = gap_def
-            eg.cutback_mm = round(face_mm + gap_def, 1)
+            eg.cutback_mm = round(cut_base + gap_def, 1)
             eg.support_d_mm, eg.support_bf_mm, eg.support_tf_mm, eg.support_tw_mm = d_c, bf_c, tf_c, tw_c
             eg.support_tos_z_mm = tos_z_mm
+            eg.support_col_angle_deg = round(float(col.local_angle_deg or 0.0), 2)
             return eg
 
         # ۲) بررسی وجود تیر اصلی (تکیه‌گاه) در این انتها (حل کامل تداخل ۳۱۵+ تیر فرعی!)

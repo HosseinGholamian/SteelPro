@@ -17,10 +17,10 @@
       "total_requested": 626,
       "built_ends": 622,
       "cope_cuts": 565,
-      "plates": 2228,
+      "plates": 2255,
       "angles": 965,
       "bolt_groups": 0,
-      "welds": 3408,
+      "welds": 3435,
       "skipped_missing_part": 4,
       "skipped_free_end": 0,
       "replaced_old": 0,
@@ -33,6 +33,6 @@
       }
     },
     "failed": 0,
-    "elapsed_sec": 26.62
+    "elapsed_sec": 34.35
   }
 }
