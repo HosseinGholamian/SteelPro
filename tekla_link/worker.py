@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from tekla_link.runtime_loader import TeklaRuntimeHandle, load_tekla_runtime
+from tekla_link.conn_simple_native import apply_all_simple_connections_native, index_existing_tekla_parts
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -83,6 +84,88 @@ def _apply_beam_common(
     beam_obj.Position.Rotation = TSM.Position.RotationEnum.TOP
 
 
+_COL_ROT_SIGN: List[Optional[float]] = [None]
+
+
+def _align_column_to_etabs_angle(rt: TeklaRuntimeHandle, col_obj: Any, item: Dict[str, Any]) -> None:
+    """
+    هم‌ترازی ۱۰۰٪ دقیق زاویه ستون با جهت عمق اصلی (d_mm) در geometry_engine.py:
+      - ابتدا با کالیبراسیون زنده GetCoordinateSystem() ستون را روی زاویه هدف می‌چرخاند.
+      - سپس برای ستون‌های مستطیلی (d_mm != bf_mm)، با خواندن مستقیم ابعاد 3D واقعی خود Tekla
+        از طریق col_obj.GetSolid() کنترل می‌کند که بعد بزرگ‌تر دقیقاً در راستای (cos(th), sin(th)) باشد؛
+        در صورت چرخش ۹۰ درجه، بلافاصله +90° اصلاح و Modify می‌شود (صفر خطای چرخش روی همه نسخه‌ها و پروفیل‌ها!).
+    """
+    if item.get("is_inclined", False):
+        return
+    try:
+        ang_etabs = float(item.get("local_angle_deg", 0.0) or 0.0)
+        th = math.radians(ang_etabs)
+        tx, ty = math.cos(th), math.sin(th)  # راستای هدف برای بعد اول (d_mm)
+
+        col_obj.Position.Rotation = rt.TSM.Position.RotationEnum.FRONT
+        col_obj.Position.RotationOffset = 0.0
+        col_obj.Modify()
+
+        cs0 = col_obj.GetCoordinateSystem()
+        ax0 = (float(cs0.AxisX.X), float(cs0.AxisX.Y), float(cs0.AxisX.Z))
+        ay0 = (float(cs0.AxisY.X), float(cs0.AxisY.Y), float(cs0.AxisY.Z))
+        nx = math.sqrt(ax0[0] ** 2 + ax0[1] ** 2 + ax0[2] ** 2) or 1.0
+        ny = math.sqrt(ay0[0] ** 2 + ay0[1] ** 2 + ay0[2] ** 2) or 1.0
+        ax0 = (ax0[0] / nx, ax0[1] / nx, ax0[2] / nx)
+        ay0 = (ay0[0] / ny, ay0[1] / ny, ay0[2] / ny)
+        az0 = (
+            ax0[1] * ay0[2] - ax0[2] * ay0[1],
+            ax0[2] * ay0[0] - ax0[0] * ay0[2],
+            ax0[0] * ay0[1] - ax0[1] * ay0[0],
+        )
+
+        if _COL_ROT_SIGN[0] is None:
+            col_obj.Position.RotationOffset = 90.0
+            col_obj.Modify()
+            cs90 = col_obj.GetCoordinateSystem()
+            ay90 = (float(cs90.AxisY.X), float(cs90.AxisY.Y), float(cs90.AxisY.Z))
+            n90 = math.sqrt(ay90[0] ** 2 + ay90[1] ** 2 + ay90[2] ** 2) or 1.0
+            ay90 = (ay90[0] / n90, ay90[1] / n90, ay90[2] / n90)
+            dot90 = ay90[0] * az0[0] + ay90[1] * az0[1] + ay90[2] * az0[2]
+            _COL_ROT_SIGN[0] = 1.0 if dot90 >= 0.0 else -1.0
+
+        dot_y = tx * ay0[0] + ty * ay0[1]
+        dot_z = tx * az0[0] + ty * az0[1]
+        ang_deg = math.degrees(math.atan2(dot_z, dot_y)) * float(_COL_ROT_SIGN[0])
+        while ang_deg > 180.0:
+            ang_deg -= 360.0
+        while ang_deg <= -180.0:
+            ang_deg += 360.0
+        col_obj.Position.RotationOffset = round(ang_deg, 2)
+        col_obj.Modify()
+
+        # کنترل نهایی هندسی با GetSolid() برای ستون‌های مستطیلی (تضمین ۱۰۰٪ عدم چرخش ۹۰ درجه برای RHS/B_BUILT/HI)
+        d_m = float(item.get("d_mm", 0.0) or 0.0)
+        bf_m = float(item.get("bf_mm", 0.0) or 0.0)
+        if abs(d_m - bf_m) >= 15.0:
+            try:
+                sld = col_obj.GetSolid()
+                dx_s = abs(float(sld.MaximumPoint.X) - float(sld.MinimumPoint.X))
+                dy_s = abs(float(sld.MaximumPoint.Y) - float(sld.MinimumPoint.Y))
+                if dx_s > 20.0 and dy_s > 20.0:
+                    # در زوایای نزدیک 0°/180° باید بعد X معادل d_mm باشد؛ در 90°/270° باید بعد Y معادل d_mm باشد
+                    want_x_eq_d = abs(tx) >= abs(ty)
+                    expect_dx = d_m if want_x_eq_d else bf_m
+                    expect_dy = bf_m if want_x_eq_d else d_m
+                    err_now = abs(dx_s - expect_dx) + abs(dy_s - expect_dy)
+                    err_swp = abs(dx_s - expect_dy) + abs(dy_s - expect_dx)
+                    if err_swp + 10.0 < err_now:
+                        new_off = round(float(col_obj.Position.RotationOffset) + 90.0, 2)
+                        while new_off > 180.0:
+                            new_off -= 360.0
+                        col_obj.Position.RotationOffset = new_off
+                        col_obj.Modify()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def _insert_column(rt: TeklaRuntimeHandle, item: Dict[str, Any]) -> Optional[Any]:
     TSM, TSG = rt.TSM, rt.TSG
     p1 = TSG.Point(float(item["start"][0]), float(item["start"][1]), float(item["start"][2]))
@@ -108,6 +191,7 @@ def _insert_column(rt: TeklaRuntimeHandle, item: Dict[str, Any]) -> Optional[Any
         else:
             return None
 
+    _align_column_to_etabs_angle(rt, col, item)
     _safe_set_uda(col, "SCP_ID", item["id"])
     _safe_set_uda(col, "SCP_STORY", item["story"])
     _safe_set_uda(col, "SCP_SECTION", item["section_etabs"])
@@ -120,7 +204,7 @@ def _insert_column(rt: TeklaRuntimeHandle, item: Dict[str, Any]) -> Optional[Any
             part_class=item["part_class"], asm_prefix="C", part_prefix="c",
         )
         col2.Position.Rotation = TSM.Position.RotationEnum.FRONT
-        col2.Position.RotationOffset = float(item.get("local_angle_deg", 0.0) or 0.0) + 90.0
+        col2.Position.RotationOffset = float(col.Position.RotationOffset) + 90.0
         if col2.Insert():
             _safe_set_uda(col2, "SCP_ID", item["id"] + "_CRS2")
             _safe_set_uda(col2, "SCP_STORY", item["story"])
@@ -176,6 +260,70 @@ def _insert_roof_cap(rt: TeklaRuntimeHandle, cap: Dict[str, Any], host_col: Opti
     return True
 
 
+def _sync_beam_endpoints_if_changed(rt: TeklaRuntimeHandle, b_obj: Any, item: Dict[str, Any]) -> None:
+    """به‌روزرسانی زنده StartPoint/EndPoint تیرهای موجود در مدل باز Tekla در صورت تغییر cutback (مثلاً اصلاح نوک کنسول)."""
+    try:
+        sx, sy, sz = float(item["start"][0]), float(item["start"][1]), float(item["start"][2])
+        ex, ey, ez = float(item["end"][0]), float(item["end"][1]), float(item["end"][2])
+        p1, p2 = b_obj.StartPoint, b_obj.EndPoint
+        d1 = math.sqrt((float(p1.X) - sx) ** 2 + (float(p1.Y) - sy) ** 2 + (float(p1.Z) - sz) ** 2)
+        d2 = math.sqrt((float(p2.X) - ex) ** 2 + (float(p2.Y) - ey) ** 2 + (float(p2.Z) - ez) ** 2)
+        if d1 > 1.0 or d2 > 1.0:
+            b_obj.StartPoint = rt.TSG.Point(sx, sy, sz)
+            b_obj.EndPoint = rt.TSG.Point(ex, ey, ez)
+            b_obj.Modify()
+    except Exception:
+        pass
+
+
+def _insert_cantilever_end_plate(rt: TeklaRuntimeHandle, item: Dict[str, Any], host_beam: Optional[Any]) -> bool:
+    """
+    ساخت ورق درپوش انتهایی کارگاهی (Cantilever End Closure Plate — PL12) روی نوک آزاد تیرهای کنسول اصلی:
+      - کل فضای بین بال بالا و بال پایین تیر کنسول را می‌بندد (width=bf, height=d-2*tf) و به جان و بال‌ها جوش کارگاهی می‌شود.
+      - با UDA: SCP_ROLE='SIMPLE_CONN' تا در اجراهای مجدد بدون تکرار به‌روزرسانی شود.
+    """
+    TSM, TSG = rt.TSM, rt.TSG
+    cx, cy, cz = float(item["center"][0]), float(item["center"][1]), float(item["center"][2])
+    vx = item["vx"]
+    vy = item["vy"]
+    hw = 0.5 * float(item["bf_mm"])
+    hh = 0.5 * float(item["h_clear_mm"])
+    t_pl = max(10.0, float(item.get("t_mm", 12.0) or 12.0))
+
+    corners = [(-hw, -hh), (+hw, -hh), (+hw, +hh), (-hw, +hh)]
+    pl = TSM.ContourPlate()
+    pl.Name = f"CANT_END_{item['label']}"
+    pl.Profile.ProfileString = f"PL{int(round(t_pl))}"
+    pl.Material.MaterialString = item["material"]
+    pl.Class = str(item.get("part_class", "9"))
+    pl.AssemblyNumber.Prefix = "P"
+    pl.PartNumber.Prefix = "p"
+    pl.Position.Depth = TSM.Position.DepthEnum.MIDDLE
+    for u_v, v_v in corners:
+        px = cx + vx[0] * u_v + vy[0] * v_v
+        py = cy + vx[1] * u_v + vy[1] * v_v
+        pz = cz + vx[2] * u_v + vy[2] * v_v
+        pl.AddContourPoint(TSM.ContourPoint(TSG.Point(px, py, pz), None))
+
+    if not pl.Insert():
+        return False
+    _safe_set_uda(pl, "SCP_ROLE", "SIMPLE_CONN")
+    _safe_set_uda(pl, "SCP_STORY", item["story"])
+    _safe_set_uda(pl, "SCP_PART", "CANTILEVER_END_PLATE")
+    if host_beam is not None:
+        try:
+            w = TSM.Weld()
+            w.MainObject = host_beam
+            w.SecondaryObject = pl
+            w.SizeAbove = 6.0
+            w.ShopWeld = True
+            w.AroundWeld = True
+            w.Insert()
+        except Exception:
+            pass
+    return True
+
+
 def _insert_beam_or_brace(rt: TeklaRuntimeHandle, item: Dict[str, Any], is_brace: bool = False) -> Optional[Any]:
     TSM, TSG = rt.TSM, rt.TSG
     p1 = TSG.Point(float(item["start"][0]), float(item["start"][1]), float(item["start"][2]))
@@ -215,8 +363,13 @@ def execute_send_frame(
 
     _prog(3, f"متصل به Tekla {rt.tekla_version} ({rt.model_name})...")
 
+    # اسکن اعضای موجود در مدل باز Tekla: اگر قبلاً اسکلت فرستاده شده، دوباره تکرار نمی‌شود و مستقیم استفاده می‌شود!
+    _prog(4, "بررسی اعضای موجود در مدل باز Tekla (ضد تکرار اسکلت)...")
+    part_obj_by_id: Dict[str, Any] = index_existing_tekla_parts(rt)
+    reused_count = 0
+
     grid_created = False
-    if payload.get("grid"):
+    if payload.get("grid") and not part_obj_by_id:
         _prog(6, "در حال ساخت شبکه آکس‌بندی بومی Tekla (Grid)...")
         grid_created = _create_tekla_grid(rt, payload["grid"])
 
@@ -227,7 +380,6 @@ def execute_send_frame(
     total_work = max(1, len(cols) + len(caps) + len(beams) + len(braces))
     done_cnt = 0
 
-    col_obj_by_id: Dict[str, Any] = {}
     n_cols_ok = 0
     n_caps_ok = 0
     n_beams_ok = 0
@@ -235,42 +387,76 @@ def execute_send_frame(
     n_failed = 0
 
     for idx, c in enumerate(cols):
-        obj = _insert_column(rt, c)
-        if obj is not None:
-            col_obj_by_id[c["id"]] = obj
-            n_cols_ok += 1
+        if c["id"] in part_obj_by_id:
+            _align_column_to_etabs_angle(rt, part_obj_by_id[c["id"]], c)
+            reused_count += 1
         else:
-            n_failed += 1
+            obj = _insert_column(rt, c)
+            if obj is not None:
+                part_obj_by_id[c["id"]] = obj
+                n_cols_ok += 1
+            else:
+                n_failed += 1
         done_cnt += 1
         if idx % 25 == 0:
-            _prog(8 + int(82 * done_cnt / total_work), f"ساخت ستون‌های بومی تکلا ({idx+1}/{len(cols)})...")
+            _prog(8 + int(42 * done_cnt / total_work), f"همگام‌سازی ستون‌های بومی تکلا ({idx+1}/{len(cols)})...")
 
-    for cp in caps:
-        if _insert_roof_cap(rt, cp, col_obj_by_id.get(cp["col_id"])):
-            n_caps_ok += 1
-        else:
-            n_failed += 1
-        done_cnt += 1
+    if n_cols_ok > 0:
+        for cp in caps:
+            if _insert_roof_cap(rt, cp, part_obj_by_id.get(cp["col_id"])):
+                n_caps_ok += 1
+            else:
+                n_failed += 1
+            done_cnt += 1
 
     for idx, b in enumerate(beams):
-        if _insert_beam_or_brace(rt, b, is_brace=False) is not None:
-            n_beams_ok += 1
+        if b["id"] in part_obj_by_id:
+            _sync_beam_endpoints_if_changed(rt, part_obj_by_id[b["id"]], b)
+            reused_count += 1
         else:
-            n_failed += 1
+            b_obj = _insert_beam_or_brace(rt, b, is_brace=False)
+            if b_obj is not None:
+                part_obj_by_id[b["id"]] = b_obj
+                n_beams_ok += 1
+            else:
+                n_failed += 1
         done_cnt += 1
         if idx % 35 == 0:
-            _prog(8 + int(82 * done_cnt / total_work), f"ساخت تیرهای بومی تکلا ({idx+1}/{len(beams)})...")
+            _prog(8 + int(42 * done_cnt / total_work), f"همگام‌سازی تیرهای بومی تکلا ({idx+1}/{len(beams)})...")
 
     for idx, br in enumerate(braces):
-        if _insert_beam_or_brace(rt, br, is_brace=True) is not None:
-            n_braces_ok += 1
+        if br["id"] in part_obj_by_id:
+            reused_count += 1
         else:
-            n_failed += 1
+            br_obj = _insert_beam_or_brace(rt, br, is_brace=True)
+            if br_obj is not None:
+                part_obj_by_id[br["id"]] = br_obj
+                n_braces_ok += 1
+            else:
+                n_failed += 1
         done_cnt += 1
         if idx % 20 == 0:
-            _prog(8 + int(82 * done_cnt / total_work), f"ساخت مهاربندهای بومی تکلا ({idx+1}/{len(braces)})...")
+            _prog(8 + int(42 * done_cnt / total_work), f"همگام‌سازی مهاربندهای بومی تکلا ({idx+1}/{len(braces)})...")
 
-    _prog(94, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
+    simple_items = payload.get("simple_connections") or []
+    sc_stats_dict: Dict[str, Any] = {}
+    if simple_items:
+        _prog(52, f"ثبت اسکلت و ساخت بومی {len(simple_items)} اتصال مفصلی (تمام ۱۶ خانواده + برش Cope)...")
+        rt.model.CommitChanges()
+        sc_st = apply_all_simple_connections_native(
+            rt, simple_items, part_by_scp_id=part_obj_by_id,
+            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=52, pct_end=95,
+        )
+        sc_stats_dict = sc_st.to_dict()
+
+    # ورق‌های درپوش انتهایی کارگاهی نوک کنسول‌ها (PL12 جوش‌شده به جان و بال کنسول)
+    n_cant_caps = 0
+    for cep in (payload.get("cantilever_end_plates") or []):
+        if _insert_cantilever_end_plate(rt, cep, part_obj_by_id.get(cep["beam_id"])):
+            n_cant_caps += 1
+
+    _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
     elapsed = round(time.perf_counter() - t0, 2)
 
@@ -283,8 +469,11 @@ def execute_send_frame(
         "grid_created": grid_created,
         "columns": n_cols_ok,
         "roof_caps": n_caps_ok,
+        "cantilever_end_plates": n_cant_caps,
         "beams": n_beams_ok,
         "braces": n_braces_ok,
+        "reused_members": reused_count,
+        "simple_connections": sc_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }
@@ -314,6 +503,42 @@ def main(argv: List[str]) -> int:
             return 0
         except Exception as exc:
             _write_json_atomic(res_path, {"ok": False, "connected": False, "error": str(exc)})
+            return 1
+
+    if cmd == "apply_simple":
+        if len(argv) < 5:
+            return 2
+        payload_path = Path(argv[2])
+        prog_path = Path(argv[3])
+        res_path = Path(argv[4])
+        custom_bin = argv[5] if len(argv) > 5 and argv[5] else None
+        try:
+            t0 = time.perf_counter()
+            _write_json_atomic(prog_path, {"running": True, "done": False, "pct": 2, "msg": "اتصال به Tekla و اسکن اعضای موجود..."})
+            payload = json.loads(payload_path.read_text(encoding="utf-8"))
+            rt = load_tekla_runtime(custom_bin)
+            def _p_cb(pct: int, msg: str) -> None:
+                _write_json_atomic(prog_path, {"running": True, "done": False, "pct": int(pct), "msg": msg})
+            sc_st = apply_all_simple_connections_native(
+                rt, payload.get("simple_connections") or [], part_by_scp_id=None,
+                replace_existing=True, progress_cb=_p_cb, pct_start=8, pct_end=94,
+            )
+            _p_cb(96, "ثبت اتصالات مفصلی در Tekla (CommitChanges)...")
+            rt.model.CommitChanges()
+            stats = {
+                "tekla_version": rt.tekla_version,
+                "model_name": rt.model_name,
+                "mode": "APPLY_SIMPLE_ONLY",
+                "simple_connections": sc_st.to_dict(),
+                "elapsed_sec": round(time.perf_counter() - t0, 2),
+            }
+            _write_json_atomic(res_path, {"ok": True, "stats": stats})
+            _write_json_atomic(prog_path, {"running": False, "done": True, "pct": 100, "msg": f"✔ اعمال اتصالات مفصلی تکمیل شد (نصب:{sc_st.inserted} | سبز:{sc_st.green} زرد:{sc_st.yellow} قرمز:{sc_st.red})", "stats": stats})
+            return 0
+        except Exception as exc:
+            err_s = str(exc)
+            _write_json_atomic(res_path, {"ok": False, "error": err_s, "traceback": traceback.format_exc()})
+            _write_json_atomic(prog_path, {"running": False, "done": True, "pct": 0, "msg": f"خطا: {err_s}", "error": err_s})
             return 1
 
     if cmd == "send_frame":

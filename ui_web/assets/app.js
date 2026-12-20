@@ -1378,15 +1378,20 @@ window.App = (() => {
     const opts = {
       story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
+      include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
     };
-    const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت بومی جهت ارسال به Tekla...');
+    const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت و اتصالات بومی جهت ارسال به Tekla...');
     if (!startRes || !startRes.started) return;
+
     const wrap = $('ifcProgressWrap'), bar = $('ifcProgressBar'), txt = $('ifcProgressText'), pctEl = $('ifcProgressPct');
     if (wrap) wrap.style.display = 'block';
     if (bar) bar.style.width = '3%';
     if (pctEl) pctEl.textContent = '3%';
-    if (txt) txt.textContent = `شروع ارسال به Tekla (${startRes.counts.columns} ستون، ${startRes.counts.beams} تیر)...`;
-    setBusy(true, 'ارسال بومی به Tekla Structures...');
+    if (txt) {
+      const cnts = startRes.counts || {};
+      txt.textContent = `شروع ارسال به Tekla (ستون:${cnts.columns || 0}، تیر:${cnts.beams || 0}، اتصال مفصلی:${cnts.simple_connections || 0})...`;
+    }
+    setBusy(true, 'در حال ارسال بومی به Tekla Structures...');
 
     _teklaPollTimer = setInterval(async () => {
       try {
@@ -1398,15 +1403,16 @@ window.App = (() => {
         if (bar) bar.style.width = p + '%';
         if (pctEl) pctEl.textContent = p + '%';
         if (txt && j.msg) txt.textContent = j.msg;
-        setBusy(true, `ارسال به Tekla: ${p}% — ${j.msg || ''}`);
+        setBusy(true, `Tekla Open API: ${p}% — ${j.msg || ''}`);
         if (j.done || !j.running) {
           clearInterval(_teklaPollTimer); _teklaPollTimer = null;
           setBusy(false, 'آماده به کار'); await pollLogs();
           if (j.error) { toast('خطای Tekla: ' + j.error, 'err'); }
           else if (j.stats) {
             const s = j.stats;
+            const sc = s.simple_connections || {};
             if (bar) bar.style.width = '100%'; if (pctEl) pctEl.textContent = '100%';
-            toast(`✔ اسکلت بومی در Tekla ${s.tekla_version} ساخته شد (${s.elapsed_sec}s | ستون:${s.columns}، تیر:${s.beams}، مهاربند:${s.braces})`);
+            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | اتصالات مفصلی:${sc.built_ends || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
           }
         }
       } catch (e) {

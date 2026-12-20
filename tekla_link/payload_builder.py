@@ -25,6 +25,7 @@ class TeklaTransferOptions:
     include_beams: bool = True
     include_braces: bool = True
     include_roof_caps: bool = True
+    include_simple_connections: bool = True
     align_tos: bool = True
 
 
@@ -47,6 +48,7 @@ def build_tekla_frame_payload(
     simple_bolted_summary: Optional[Any] = None,
     stiffener_results: Optional[Sequence[Any]] = None,
     options: Optional[TeklaTransferOptions] = None,
+    preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
     opts = options or TeklaTransferOptions()
 
@@ -67,8 +69,17 @@ def build_tekla_frame_payload(
                 rigid_type_by_beam[bnm] = (ct, tid, top_pl_t)
 
     simple_type_by_end: Dict[Tuple[str, str], str] = {}
+    simple_grp_by_end: Dict[Tuple[str, str], Any] = {}
     simple_demands_by_end: Dict[Tuple[str, str], Any] = {}
-    for summ in (simple_summary, simple_bolted_summary):
+    # احترام دقیق به انتخاب کاربر: اگر در منوی ۳ جوشی طراحی کرده، جوشی اولویت دارد و پیچی رویش بازنویسی نمی‌شود!
+    pm = (preferred_simple_mode or "AUTO").upper()
+    if pm == "WELDED" and simple_summary is not None:
+        simple_sources = (simple_summary,)
+    elif pm == "BOLTED" and simple_bolted_summary is not None:
+        simple_sources = (simple_bolted_summary,)
+    else:
+        simple_sources = (simple_summary, simple_bolted_summary)
+    for summ in simple_sources:
         if summ is None or not getattr(summ, "types", None):
             continue
         tmap_s = {g.type_id: g for g in summ.types}
@@ -76,6 +87,7 @@ def build_tekla_frame_payload(
             if "@" in ekey and tid in tmap_s:
                 bnm, et = ekey.rsplit("@", 1)
                 simple_type_by_end[(bnm, et)] = f"{tmap_s[tid].conn_type}:{tid}"
+                simple_grp_by_end[(bnm, et)] = tmap_s[tid]
         for ekey, dem in (getattr(summ, "end_demands", None) or {}).items():
             if "@" in ekey:
                 bnm, et = ekey.rsplit("@", 1)
@@ -185,12 +197,71 @@ def build_tekla_frame_payload(
                 })
 
     beams_out: List[Dict[str, Any]] = []
-    if opts.include_beams:
+    simple_conns_out: List[Dict[str, Any]] = []
+    cantilever_end_plates_out: List[Dict[str, Any]] = []
+    if opts.include_beams or opts.include_simple_connections:
         for bm in snap.beams.values():
             if (bm.story or "STORY1") not in valid_stories:
                 continue
             rb = resolver.resolve_beam(bm)
             if rb is None:
+                continue
+            if opts.include_simple_connections:
+                for etag, eg in (("I", rb.end_i), ("J", rb.end_j)):
+                    if eg.support_kind == "FREE" or not eg.support_name:
+                        continue
+                    grp = simple_grp_by_end.get((bm.name, etag))
+                    if grp is None or getattr(grp, "design_result", None) is None:
+                        continue
+                    dr = grp.design_result
+                    p_nd = rb.cl_p_i_mm if etag == "I" else rb.cl_p_j_mm
+                    u_in = rb.u_axis if etag == "I" else (-rb.u_axis[0], -rb.u_axis[1], -rb.u_axis[2])
+                    vx_in = rb.vx_width if etag == "I" else (-rb.vx_width[0], -rb.vx_width[1], -rb.vx_width[2])
+                    simple_conns_out.append({
+                        "beam_id": bm.name,
+                        "beam_label": bm.label,
+                        "story": rb.story,
+                        "end_tag": etag,
+                        "support_id": eg.support_name,
+                        "support_kind": eg.support_kind,
+                        "conn_type": (getattr(grp, "conn_type", "") or "").upper(),
+                        "type_id": getattr(grp, "type_id", "") or "",
+                        "primary_spec": str(getattr(dr, "primary_spec", "") or ""),
+                        "bolt_grade": str(getattr(dr, "bolt_grade", "10.9") or "10.9"),
+                        "steel_grade": str(getattr(dr, "steel_grade", "ST37") or "ST37"),
+                        "p_node": [round(p_nd[0], 2), round(p_nd[1], 2), round(p_nd[2], 2)],
+                        "u_in": [round(u_in[0], 6), round(u_in[1], 6), round(u_in[2], 6)],
+                        "vx_in": [round(vx_in[0], 6), round(vx_in[1], 6), round(vx_in[2], 6)],
+                        "vy_up": [round(rb.vy_up[0], 6), round(rb.vy_up[1], 6), round(rb.vy_up[2], 6)],
+                        "d_mm": round(rb.d_mm, 1),
+                        "bf_mm": round(rb.bf_mm, 1),
+                        "tf_mm": round(rb.tf_mm, 1),
+                        "tw_mm": round(rb.tw_mm, 1),
+                        "beam_tos_z_mm": round(rb.tos_z_i_mm if etag == "I" else rb.tos_z_j_mm, 1),
+                        "face_mm": float(eg.support_face_mm or 0.0),
+                        "gap_mm": float(eg.gap_mm or 15.0),
+                        "cutback_mm": float(eg.cutback_mm or 0.0),
+                        "skew_deg": float(eg.skew_angle_deg or 0.0),
+                        "dist_to_support_end_mm": float(eg.dist_to_support_end_mm or 9999.0),
+                        "avail_pos_vx_mm": float(getattr(eg, "avail_pos_vx_mm", 9999.0) if getattr(eg, "avail_pos_vx_mm", None) is not None else 9999.0),
+                        "avail_neg_vx_mm": float(getattr(eg, "avail_neg_vx_mm", 9999.0) if getattr(eg, "avail_neg_vx_mm", None) is not None else 9999.0),
+                        "is_cantilever_tip": bool(eg.support_kind == "BEAM" and min(float(getattr(eg, "avail_pos_vx_mm", 9999.0)), float(getattr(eg, "avail_neg_vx_mm", 9999.0))) < 60.0),
+                        "support_dir_xy": [round(eg.support_dir_xy[0], 6), round(eg.support_dir_xy[1], 6)],
+                        "support_d_mm": float(eg.support_d_mm or 0.0),
+                        "support_bf_mm": float(eg.support_bf_mm or 0.0),
+                        "support_tf_mm": float(eg.support_tf_mm or 0.0),
+                        "support_tw_mm": float(eg.support_tw_mm or 0.0),
+                        "support_tos_z_mm": float(eg.support_tos_z_mm or 0.0),
+                        "is_coped_top": bool(eg.is_coped_top),
+                        "cope_length_mm": float(eg.cope_length_mm or 0.0),
+                        "cope_depth_mm": float(eg.cope_depth_mm or 0.0),
+                        "is_coped_bot": bool(eg.is_coped_bot),
+                        "cope_bot_length_mm": float(eg.cope_bot_length_mm or 0.0),
+                        "cope_bot_depth_mm": float(eg.cope_bot_depth_mm or 0.0),
+                        "max_dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                        "geometry": dict(getattr(dr, "geometry", None) or {}),
+                    })
+            if not opts.include_beams:
                 continue
             is_pinned = (bm.pin_status or "Fixed") != "Fixed"
             role = "BEAM_SIMPLE" if is_pinned else "BEAM_RIGID"
@@ -201,6 +272,31 @@ def build_tekla_frame_payload(
             r_info = rigid_type_by_beam.get(bm.name)
             conn_i = f"{r_info[0]}:{r_info[1]}" if (r_info and rb.end_i.support_kind == "COLUMN") else simple_type_by_end.get((bm.name, "I"), "")
             conn_j = f"{r_info[0]}:{r_info[1]}" if (r_info and rb.end_j.support_kind == "COLUMN") else simple_type_by_end.get((bm.name, "J"), "")
+
+            # ورق درپوش انتهایی کارگاهی (PL12) روی نوک آزاد تیرهای کنسول اصلی (Fixed با یک سر FREE)
+            if not is_pinned and not pspec.material_string.startswith("C"):
+                for et_c, eg_c, pt_c, dir_sgn in (("I", rb.end_i, rb.start_mm, 1.0), ("J", rb.end_j, rb.end_mm, -1.0)):
+                    if eg_c.support_kind == "FREE" and rb.d_mm >= 250.0:
+                        t_ep = 12.0
+                        h_clr = max(80.0, rb.d_mm - 2.0 * rb.tf_mm - 2.0)
+                        c_pos = [
+                            round(pt_c[0] + dir_sgn * rb.u_axis[0] * (0.5 * t_ep), 2),
+                            round(pt_c[1] + dir_sgn * rb.u_axis[1] * (0.5 * t_ep), 2),
+                            round(pt_c[2] + dir_sgn * rb.u_axis[2] * (0.5 * t_ep), 2),
+                        ]
+                        cantilever_end_plates_out.append({
+                            "beam_id": bm.name,
+                            "label": f"{bm.label}_{et_c}",
+                            "story": rb.story,
+                            "center": c_pos,
+                            "vx": [round(rb.vx_width[0], 6), round(rb.vx_width[1], 6), round(rb.vx_width[2], 6)],
+                            "vy": [round(rb.vy_up[0], 6), round(rb.vy_up[1], 6), round(rb.vy_up[2], 6)],
+                            "bf_mm": round(rb.bf_mm, 1),
+                            "h_clear_mm": round(h_clr, 1),
+                            "t_mm": t_ep,
+                            "material": pspec.material_string,
+                            "part_class": "9",
+                        })
 
             beams_out.append({
                 "id": bm.name,
@@ -277,7 +373,7 @@ def build_tekla_frame_payload(
 
     return {
         "schema_version": "1.0",
-        "phase": "PHASE1_NATIVE_FRAME",
+        "phase": "PHASE2_NATIVE_FRAME_AND_SIMPLE_CONNS",
         "project_name": project_name,
         "story_filter": opts.story_filter,
         "stories": [s for s, _ in story_elevs],
@@ -286,6 +382,8 @@ def build_tekla_frame_payload(
         "roof_caps": roof_caps_out,
         "beams": beams_out,
         "braces": braces_out,
+        "simple_connections": simple_conns_out,
+        "cantilever_end_plates": cantilever_end_plates_out,
     }
 
 

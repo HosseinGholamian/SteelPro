@@ -169,7 +169,7 @@ class SimpleBoltedTypifier:
                 ekey = f"{d.beam_name}@{d.end_tag}"
                 summary.end_demands[ekey] = d
                 if d.support_kind == "BEAM_WEB":
-                    sup_grp = "BEAM_WEB"
+                    sup_grp = "CANT_TIP" if getattr(d, "is_cantilever_tip", False) else "BEAM_WEB"
                 elif d.support_kind == "COL_BOX":
                     sup_grp = "COL_BOX"
                 else:

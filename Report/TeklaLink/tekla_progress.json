@@ -1,0 +1,41 @@
+{
+  "running": false,
+  "done": true,
+  "pct": 100,
+  "msg": "ارسال به Tekla با موفقیت تکمیل شد.",
+  "stats": {
+    "tekla_version": "2023 Service Pack 8",
+    "model_name": "Test_IFC.db1",
+    "model_path": "D:\\uni\\fooladProject\\autocadtest\\teklamodeltest\\Test_IFC",
+    "bin_dir": "D:\\Program Files\\Tekla Structure\\2023.0\\bin",
+    "story_filter": "ST1+8.1",
+    "grid_created": false,
+    "columns": 97,
+    "roof_caps": 34,
+    "cantilever_end_plates": 20,
+    "beams": 470,
+    "braces": 24,
+    "reused_members": 0,
+    "simple_connections": {
+      "total_requested": 629,
+      "built_ends": 625,
+      "cope_cuts": 568,
+      "plates": 307,
+      "angles": 967,
+      "bolt_groups": 0,
+      "welds": 2461,
+      "skipped_missing_part": 4,
+      "skipped_free_end": 0,
+      "replaced_old": 0,
+      "by_family": {
+        "SIMPLE_2L": 452,
+        "SIMPLE_STIFF_SEAT": 43,
+        "SIMPLE_SKEW_TEE": 41,
+        "SIMPLE_1L": 21,
+        "SIMPLE_TEE": 68
+      }
+    },
+    "failed": 0,
+    "elapsed_sec": 26.7
+  }
+}

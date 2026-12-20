@@ -175,6 +175,8 @@ class BeamEndGeometry:
     support_tos_z_mm: float = 0.0
     support_dir_xy: Tuple[float, float] = (0.0, 0.0)
     dist_to_support_end_mm: float = 9999.0
+    avail_pos_vx_mm: float = 9999.0
+    avail_neg_vx_mm: float = 9999.0
     support_doubler_mm: float = 0.0
 
 
@@ -361,16 +363,35 @@ class StructuralGeometryResolver:
         pz_mm: float,
         ux: float,
         uy: float,
-    ) -> Optional[Tuple[BeamData, float, Tuple[float, float], float]]:
+    ) -> Optional[Tuple[BeamData, float, Tuple[float, float], float, float, float]]:
         """
-        یافتن تیر تکیه‌گاهی (اصلی) که در نقطه (px, py, pz) به تیر bm تکیه می‌دهد.
-        خروجی: (supporting_beam, intersection_angle_deg, (oux, ouy), dist_to_end_mm)
+        یافتن تیر تکیه‌گاهی (اصلی) در نقطه (px, py, pz) همراه با طول آزاد موجود در هر دو سمت
+        محور تیر تکیه‌گاهی (d_to_a در سمت -oux و d_to_b در سمت +oux، با لحاظ ادامه تیرهای هم‌امتداد).
+        خروجی: (supporting_beam, intersection_angle_deg, (oux, ouy), dist_to_end_mm, d_to_a_mm, d_to_b_mm)
         """
         st = bm.story or "STORY1"
-        cands: List[Tuple[float, float, BeamData, float, Tuple[float, float], float]] = []
-        for other in self._beams_by_story.get(st, ()):
+        cands: List[Tuple[float, float, BeamData, float, Tuple[float, float], float, float, float]] = []
+        story_bms = self._beams_by_story.get(st, ())
+
+        def _has_colinear_cont(end_x: float, end_y: float, oux_v: float, ouy_v: float, other_name: str) -> bool:
+            for cont in story_bms:
+                if cont.name in (bm.name, other_name) or cont.section is None:
+                    continue
+                cax, cay = cont.coord_i[0] * 1000.0, cont.coord_i[1] * 1000.0
+                cbx, cby = cont.coord_j[0] * 1000.0, cont.coord_j[1] * 1000.0
+                if min(math.hypot(cax - end_x, cay - end_y), math.hypot(cbx - end_x, cby - end_y)) <= 120.0:
+                    cl = math.hypot(cbx - cax, cby - cay)
+                    if cl > 100.0 and abs(oux_v * ((cbx - cax) / cl) + ouy_v * ((cby - cay) / cl)) > 0.96:
+                        return True
+            return False
+
+        for other in story_bms:
             if other.name == bm.name or other.section is None:
                 continue
+            # تیر اصلی/کنسول گیردار (Fixed) هرگز توسط تیر فرعی مفصلی (Pinned) کم‌عمق‌تر در نوک کنسول کوتاه نمی‌شود!
+            if (bm.pin_status or "Fixed") == "Fixed" and (other.pin_status or "Fixed") != "Fixed":
+                if bm.section is not None and bm.section.d >= other.section.d - 0.01:
+                    continue
             oz = 0.5 * (other.coord_i[2] + other.coord_j[2]) * 1000.0
             if abs(oz - pz_mm) > max(200.0, other.section.d * 1000.0):
                 continue
@@ -388,28 +409,23 @@ class StructuralGeometryResolver:
             ang_deg = math.degrees(math.acos(cos_a))
             if ang_deg < 10.0:
                 continue
-            dist_end_mm = min(t_cl, 1.0 - t_cl) * ol
-            # اگر تیر تکیه‌گاهی در ETABS در این گره تکه‌تکه شده ولی هم‌امتداد ادامه دارد، انتهای آزاد نیست
-            if dist_end_mm < 140.0:
-                end_x, end_y = (ax, ay) if t_cl <= 0.5 else (bx, by)
-                for cont in self._beams_by_story.get(st, ()):
-                    if cont.name in (bm.name, other.name) or cont.section is None:
-                        continue
-                    cax, cay = cont.coord_i[0] * 1000.0, cont.coord_i[1] * 1000.0
-                    cbx, cby = cont.coord_j[0] * 1000.0, cont.coord_j[1] * 1000.0
-                    if min(math.hypot(cax - end_x, cay - end_y), math.hypot(cbx - end_x, cby - end_y)) <= 120.0:
-                        cl = math.hypot(cbx - cax, cby - cay)
-                        if cl > 100.0 and abs(oux * ((cbx - cax) / cl) + ouy * ((cby - cay) / cl)) > 0.96:
-                            dist_end_mm = 9999.0
-                            break
+
+            d_to_a = t_cl * ol
+            d_to_b = (1.0 - t_cl) * ol
+            if d_to_a < 180.0 and _has_colinear_cont(ax, ay, oux, ouy, other.name):
+                d_to_a = 9999.0
+            if d_to_b < 180.0 and _has_colinear_cont(bx, by, oux, ouy, other.name):
+                d_to_b = 9999.0
+            dist_end_mm = min(d_to_a, d_to_b)
+
             is_fixed_rank = 0.0 if (other.pin_status or "Fixed") == "Fixed" else 1.0
-            cands.append((is_fixed_rank, -other.section.d, other, ang_deg, (oux, ouy), dist_end_mm))
+            cands.append((is_fixed_rank, -other.section.d, other, ang_deg, (oux, ouy), dist_end_mm, d_to_a, d_to_b))
 
         if not cands:
             return None
         cands.sort(key=lambda x: (x[0], x[1]))
-        _, _, sup_bm, ang_deg, sup_dir_xy, dist_end_mm = cands[0]
-        return sup_bm, ang_deg, sup_dir_xy, dist_end_mm
+        _, _, sup_bm, ang_deg, sup_dir_xy, dist_end_mm, d_to_a, d_to_b = cands[0]
+        return sup_bm, ang_deg, sup_dir_xy, dist_end_mm, d_to_a, d_to_b
 
     def _has_column_continuing_above(self, p_top_mm: Vec3, col_name: str) -> bool:
         """بررسی دقیق ادامه داشتن ستون (قائم یا کج) در طبقه بالای این گره."""
@@ -519,7 +535,14 @@ class StructuralGeometryResolver:
         # ۲) بررسی وجود تیر اصلی (تکیه‌گاه) در این انتها (حل کامل تداخل ۳۱۵+ تیر فرعی!)
         sup_hit = self._find_supporting_beam_at(bm, px_mm, py_mm, tos_z_mm, u_in_x, u_in_y)
         if sup_hit is not None:
-            sup_bm, ang_deg, sup_dir_xy, dist_end_mm = sup_hit
+            sup_bm, ang_deg, sup_dir_xy, dist_end_mm, d_to_a_mm, d_to_b_mm = sup_hit
+            vx_in_x, vx_in_y = -u_in_y, u_in_x
+            if (sup_dir_xy[0] * vx_in_x + sup_dir_xy[1] * vx_in_y) >= 0.0:
+                eg.avail_pos_vx_mm = round(d_to_b_mm, 1)
+                eg.avail_neg_vx_mm = round(d_to_a_mm, 1)
+            else:
+                eg.avail_pos_vx_mm = round(d_to_a_mm, 1)
+                eg.avail_neg_vx_mm = round(d_to_b_mm, 1)
             ssec = sup_bm.section
             sd = ssec.d * 1000.0
             sbf = (ssec.bf if ssec.bf > 0 else ssec.d) * 1000.0

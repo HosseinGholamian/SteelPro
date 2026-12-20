@@ -130,6 +130,9 @@ class SteelConnBridgeAPI:
         self.stair_package: Optional[StaircaseDesignPackage] = None
         self.staircases: Dict[str, Dict[str, Any]] = {}
         self.active_stair_id: str = "STAIR-1"
+        self._active_simple_mode: str = "AUTO"
+        from tekla_link import TeklaLiveBridgeController
+        self._tekla_bridge = TeklaLiveBridgeController()
 
         # داده‌های موقت صفحه اتصال (پیش از استخراج کامل)
         self._etabs_info: Dict[str, Any] = {}
@@ -682,6 +685,7 @@ class SteelConnBridgeAPI:
         self.typ_summary = None
         self.simple_summary = None
         self.simple_bolted_summary = None
+        self._active_simple_mode = "AUTO"
         self.pz_results = []
         self.scwb_results = []
         self.stiffener_results = []
@@ -1080,6 +1084,7 @@ class SteelConnBridgeAPI:
             typ = SimpleWeldedTypifier(cfg)
             summary = typ.run(self.snapshot, limit_beams=limit, excluded_beams=self.config.excluded_beams)
             self.simple_summary = summary
+            self._active_simple_mode = "WELDED"
             return _ok(summary.to_dict())
         except Exception as exc:
             self.log.error(f"خطا در طراحی اتصالات مفصلی جوشی: {exc}")
@@ -1170,6 +1175,7 @@ class SteelConnBridgeAPI:
             typ = SimpleBoltedTypifier(cfg)
             summary = typ.run(self.snapshot, limit_beams=int(limit_beams or 0), excluded_beams=self.config.excluded_beams)
             self.simple_bolted_summary = summary
+            self._active_simple_mode = "BOLTED"
             return _ok(summary.to_dict())
         except Exception as exc:
             self.log.error(f"خطا در طراحی اتصالات مفصلی پیچی: {exc}")
@@ -2356,7 +2362,7 @@ class SteelConnBridgeAPI:
             return _err(exc)
 
     def start_send_to_tekla_live(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """ارسال بومی و غیرمسدودکننده اسکلت (فاز ۱) مستقیم به پنجره باز Tekla Structures."""
+        """ارسال بومی و غیرمسدودکننده اسکلت و اتصالات مفصلی مستقیم به پنجره باز Tekla Structures."""
         try:
             if self.snapshot is None:
                 return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
@@ -2369,6 +2375,7 @@ class SteelConnBridgeAPI:
                 include_beams=True,
                 include_braces=True,
                 include_roof_caps=True,
+                include_simple_connections=bool(od.get("include_simple_connections", True)),
                 align_tos=True,
             )
             res = self._tekla_bridge.start_send_frame(
@@ -2379,11 +2386,44 @@ class SteelConnBridgeAPI:
                 simple_bolted_summary=self.simple_bolted_summary,
                 stiffener_results=self.stiffener_results or None,
                 options=opts,
+                preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )
             return _ok(res) if res.get("ok") else _err(res.get("error") or "خطا در شروع ارسال به Tekla")
         except Exception as exc:
             return _err(exc)
 
+    def start_apply_tekla_simple_only(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """اعمال مستقیم کامپوننت‌های بومی اتصالات مفصلی (#141/#146/#144/#72) روی اسکلت موجود در پنجره باز Tekla."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot بارگذاری کنید.")
+            if self.simple_summary is None and self.simple_bolted_summary is None:
+                return _err("ابتدا در منوی ۳ اتصالات مفصلی (جوشی یا پیچی) را طراحی کنید.")
+            from tekla_link import TeklaTransferOptions
+            od = opts_dict or {}
+            opts = TeklaTransferOptions(
+                story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
+                include_grid=False,
+                include_columns=False,
+                include_beams=False,
+                include_braces=False,
+                include_roof_caps=False,
+                include_simple_connections=True,
+                align_tos=True,
+            )
+            res = self._tekla_bridge.start_send_frame(
+                snap=self.snapshot,
+                project_name=self.config.project_name,
+                typ_summary=self.typ_summary,
+                simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
+                stiffener_results=self.stiffener_results or None,
+                options=opts,
+                worker_cmd="apply_simple",
+            )
+            return _ok(res) if res.get("ok") else _err(res.get("error") or "خطا در شروع اعمال اتصالات مفصلی")
+        except Exception as exc:
+            return _err(exc)
     def poll_tekla_live_job(self) -> Dict[str, Any]:
         """گزارش درصد پیشرفت زنده ارسال مدل به Tekla Structures."""
         return _ok(self._tekla_bridge.poll())

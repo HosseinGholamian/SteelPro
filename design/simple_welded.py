@@ -282,6 +282,7 @@ class SimpleConnectionDemand:
     skew_angle_deg: float = 0.0               # 0 = عمود، >3 = مورب
     is_two_sided_web: bool = False            # اتصال هم‌زمان از دو طرف جان تکیه‌گاه
     in_braced_bay: bool = False               # گره دارای مهاربند SCBF/EBF (بند ۱۰-۳-۴-۲-۶-۲)
+    is_cantilever_tip: bool = False           # انتهای آزاد تیر کنسول (الزام اتصال یک‌طرفه بدون بیرون‌زدگی)
 
     # نیروی طراحی
     ru_kN: float = 80.0                       # نیروی برشی طرح LRFD (kN)
@@ -1397,6 +1398,11 @@ def design_stiffened_seat(
 
 def choose_simple_conn_type(dem: SimpleConnectionDemand, cfg: SimpleWeldedConfig) -> str:
     """تعیین تیپ اولیه اتصال مفصلی بر اساس توپولوژی (تیر-ستون / تیر-تیر / مورب) و شدت برش."""
+    # قانون مهندسی نوک کنسول: هرگز دوبل نبشی (2L) یا سپری متقارن (TEE) روی لبه آزاد تجویز نمی‌شود!
+    if getattr(dem, "is_cantilever_tip", False) and dem.support_kind == "BEAM_WEB":
+        if abs(dem.skew_angle_deg) > 3.0:
+            return "SIMPLE_SKEW_TEE"  # در نوک کنسول به تک‌ورق برشی مورب بدون بال روت می‌شود
+        return "SIMPLE_1L"            # تک‌نبشی واقعی یک‌طرفه فقط در سمت داخل کنسول
     if abs(dem.skew_angle_deg) > 3.0:
         return cfg.strategy_skewed if cfg.strategy_skewed in ("SIMPLE_SKEW_TEE", "SIMPLE_2L") else "SIMPLE_SKEW_TEE"
 
@@ -1459,14 +1465,30 @@ def design_simple_welded_connection(
             return design_stiffened_seat(dem, c_use)
         return design_double_angle_web(dem, c_use)
 
-    res = _run_one(chosen, cfg)
+    def _tag_cant(r_obj: SimpleWeldedResult) -> SimpleWeldedResult:
+        if getattr(dem, "is_cantilever_tip", False) and dem.support_kind == "BEAM_WEB":
+            r_obj.geometry["is_cantilever_tip"] = True
+            if r_obj.conn_type == "SIMPLE_SKEW_TEE":
+                r_obj.geometry["single_plate_mode"] = True
+                if hasattr(r_obj, "warnings"): r_obj.warnings.append("اتصال نوک کنسول: اجرای تک‌ورق برشی یک‌طرفه در سمت داخل جان کنسول (بدون بال بیرونی).")
+        return r_obj
+
+    res = _tag_cant(_run_one(chosen, cfg))
     if res.all_checks_ok or not is_auto:
         return res
 
     candidates: List[Tuple[str, SimpleWeldedConfig, str]] = []
     cfg52 = _make_st52_cfg(cfg) if cfg.fy_conn_mpa < 350.0 else cfg
 
-    if is_skew:
+    if getattr(dem, "is_cantilever_tip", False) and dem.support_kind == "BEAM_WEB":
+        # در نوک آزاد کنسول ارتقا صرفاً در محدوده اتصالات یک‌طرفه مجاز است (هرگز 2L یا سپری متقارن نشود!)
+        if chosen == "SIMPLE_1L" and cfg52 is not cfg:
+            candidates.append(("SIMPLE_1L", cfg52, "ارتقای خودکار تک‌نبشی نوک کنسول به فولاد ST52"))
+        if chosen != "SIMPLE_SKEW_TEE":
+            candidates.append(("SIMPLE_SKEW_TEE", cfg, "ارتقای خودکار نوک کنسول سنگین به تک‌ورق برشی جوشی"))
+        if cfg52 is not cfg:
+            candidates.append(("SIMPLE_SKEW_TEE", cfg52, "ارتقای خودکار تک‌ورق برشی نوک کنسول به فولاد ST52"))
+    elif is_skew:
         if cfg52 is not cfg:
             candidates.append(("SIMPLE_SKEW_TEE", cfg52, "ارتقای خودکار سپری مورب به فولاد ST52"))
     elif dem.support_kind == "BEAM_WEB":
@@ -1492,11 +1514,11 @@ def design_simple_welded_connection(
         cand = _run_one(ct_next, cfg_next)
         if cand.all_checks_ok:
             cand.warnings.insert(0, f"سوییچ هوشمند (AUTO): {reason} جهت تأمین D/C ≤ 1.0 انجام شد.")
-            return cand
+            return _tag_cant(cand)
         if cand.max_dcr < best_fail.max_dcr:
             best_fail = cand
 
-    return best_fail
+    return _tag_cant(best_fail)
 
 
 # ==============================================================================

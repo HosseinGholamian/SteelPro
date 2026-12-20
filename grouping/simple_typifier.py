@@ -314,6 +314,7 @@ def detect_all_pinned_beam_ends(
             sup_fu = 370.0
             is_coped = False
             skew_deg = 0.0
+            is_cant_tip = False
 
             if col_hit is not None:
                 csec = col_hit.section
@@ -349,7 +350,7 @@ def detect_all_pinned_beam_ends(
             else:
                 # ب) اتصال تیر فرعی به تیر اصلی در همان طبقه (فقط تیرهای واقعی با عمق >= 0.72 عمق تیر واردشونده؛ حذف تیرهای مجازی/دیوار مثل b0!)
                 cell_key = (int(math.floor(px / 2.0)), int(math.floor(py / 2.0)))
-                best_sup: Optional[Tuple[float, BeamData, float]] = None
+                best_sup: Optional[Tuple[float, BeamData, float, float, float]] = None
                 for sb in story_beam_cells.get(bm.story, {}).get(cell_key, ()):
                     if sb.name == bm.name:
                         continue
@@ -370,12 +371,33 @@ def detect_all_pinned_beam_ends(
                         sk = math.degrees(math.asin(min(1.0, dot)))
                         rank = dist - 0.25 * d_sb - (0.06 if sb.pin_status == "Fixed" else 0.0)
                         if best_sup is None or rank < best_sup[0]:
-                            best_sup = (rank, sb, sk)
+                            best_sup = (rank, sb, sk, t_par, sl)
 
                 if best_sup is not None:
                     support_kind = "BEAM_WEB"
                     is_coped = True
-                    _, sb, sk = best_sup
+                    _, sb, sk, t_par_s, sl_s = best_sup
+                    # تشخیص دقیق نوک آزاد تیر کنسول (فاصله تا انتهای sb < 18cm و نبود تیر هم‌امتداد)
+                    d_end_s = min(t_par_s, 1.0 - t_par_s) * sl_s
+                    if d_end_s < 0.18:
+                        end_pt = sb.coord_i if t_par_s <= 0.5 else sb.coord_j
+                        sb_ux = (sb.coord_j[0] - sb.coord_i[0]) / max(1e-6, sl_s)
+                        sb_uy = (sb.coord_j[1] - sb.coord_i[1]) / max(1e-6, sl_s)
+                        has_cont = False
+                        for ob in story_beam_cells.get(bm.story, {}).get(cell_key, ()):
+                            if ob.name in (bm.name, sb.name) or not ob.section:
+                                continue
+                            d_min_e = min(
+                                math.hypot(ob.coord_i[0] - end_pt[0], ob.coord_i[1] - end_pt[1]),
+                                math.hypot(ob.coord_j[0] - end_pt[0], ob.coord_j[1] - end_pt[1]),
+                            )
+                            if d_min_e <= 0.15:
+                                ol_c = max(1e-6, math.hypot(ob.coord_j[0] - ob.coord_i[0], ob.coord_j[1] - ob.coord_i[1]))
+                                if abs(sb_ux * ((ob.coord_j[0] - ob.coord_i[0]) / ol_c) + sb_uy * ((ob.coord_j[1] - ob.coord_i[1]) / ol_c)) > 0.96:
+                                    has_cont = True
+                                    break
+                        if not has_cont:
+                            is_cant_tip = True
                     ssec = sb.section
                     smat = sb.material
                     sup_name = sb.name
@@ -430,6 +452,7 @@ def detect_all_pinned_beam_ends(
                 support_fy_mpa=sup_fy, support_fu_mpa=sup_fu,
                 is_coped_top=is_coped, skew_angle_deg=round(skew_deg, 1),
                 is_two_sided_web=two_sided, in_braced_bay=in_braced,
+                is_cantilever_tip=is_cant_tip,
                 ru_kN=round(ru_final, 2), demand_source=d_src,
             ))
 
@@ -468,7 +491,7 @@ class SimpleWeldedTypifier:
             for d in demands:
                 ekey = f"{d.beam_name}@{d.end_tag}"
                 summary.end_demands[ekey] = d
-                sup_grp = "BEAM_WEB" if d.support_kind == "BEAM_WEB" else "COLUMN"
+                sup_grp = ("CANT_TIP" if getattr(d, "is_cantilever_tip", False) else "BEAM_WEB") if d.support_kind == "BEAM_WEB" else "COLUMN"
                 ang = abs(d.skew_angle_deg)
                 sk_bkt = 0 if ang <= 3.0 else (15 if ang <= 18.0 else (30 if ang <= 35.0 else 45))
                 bkey = (sup_grp, d.beam_section, d.is_coped_top, sk_bkt)

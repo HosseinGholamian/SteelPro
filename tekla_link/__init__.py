@@ -72,6 +72,8 @@ class TeklaLiveBridgeController:
         stiffener_results: Optional[Sequence[Any]] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
+        worker_cmd: str = "send_frame",
+        preferred_simple_mode: str = "AUTO",
     ) -> Dict[str, Any]:
         if self.is_running():
             return {"ok": False, "error": "عملیات ارسال به Tekla هم‌اکنون در حال اجرا است."}
@@ -85,6 +87,7 @@ class TeklaLiveBridgeController:
             simple_bolted_summary=simple_bolted_summary,
             stiffener_results=stiffener_results,
             options=opts,
+            preferred_simple_mode=preferred_simple_mode,
         )
 
         work_dir = Path("Report") / "TeklaLink"
@@ -109,7 +112,7 @@ class TeklaLiveBridgeController:
         self._job = job_state
 
         def _runner() -> None:
-            cmd = _worker_base_cmd() + ["send_frame", str(payload_p), str(prog_p), str(res_p)]
+            cmd = _worker_base_cmd() + [worker_cmd, str(payload_p), str(prog_p), str(res_p)]
             if custom_bin_dir:
                 cmd.append(custom_bin_dir)
             creationflags = 0x08000000 if os.name == "nt" else 0
@@ -121,9 +124,16 @@ class TeklaLiveBridgeController:
                         job_state["stats"] = out.get("stats")
                         job_state["pct"] = 100
                         st = out.get("stats") or {}
+                        sc = st.get("simple_connections") or {}
+                        sc_txt = (
+                            f" | اتصال مفصلی:{sc.get('built_ends',0)} (Cope:{sc.get('cope_cuts',0)}، "
+                            f"نبشی:{sc.get('angles',0)}، ورق:{sc.get('plates',0)}، پیچ:{sc.get('bolt_groups',0)}، جوش:{sc.get('welds',0)})"
+                            if sc else ""
+                        )
+                        re_txt = f" | بازاستفاده اسکلت:{st.get('reused_members',0)}" if st.get("reused_members", 0) > 0 else ""
                         job_state["msg"] = (
-                            f"✔ ارسال بومی به Tekla {st.get('tekla_version','')} تکمیل شد "
-                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}، درپوش:{st.get('roof_caps',0)})"
+                            f"✔ Tekla {st.get('tekla_version','')} تکمیل شد "
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt})"
                         )
                         self.log.info(job_state["msg"])
                     else:
@@ -150,6 +160,7 @@ class TeklaLiveBridgeController:
                 "beams": len(payload["beams"]),
                 "braces": len(payload["braces"]),
                 "roof_caps": len(payload["roof_caps"]),
+                "simple_connections": len(payload.get("simple_connections") or []),
             },
         }
 

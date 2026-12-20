@@ -25,11 +25,11 @@ from typing import Any, Dict, List, Optional
 
 REQUIRED_DLLS = (
     "Tekla.Structures.dll",
-    "Tekla.Structures.Datatype.dll",
-    "Tekla.Structures.Geometry3d.dll",
     "Tekla.Structures.Model.dll",
 )
 OPTIONAL_DLLS = (
+    "Trimble.Remoting.dll",
+    "Tekla.Structures.Datatype.dll",
     "Tekla.Structures.Catalogs.dll",
     "Tekla.Structures.Plugins.dll",
 )

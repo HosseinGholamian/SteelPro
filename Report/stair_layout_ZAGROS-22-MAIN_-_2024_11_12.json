@@ -1,6 +1,6 @@
 {
   "version": "2.2",
-  "active_stair_id": "STAIR-4",
+  "active_stair_id": "STAIR-1",
   "staircases": [
     {
       "stair_id": "STAIR-1",
@@ -10,30 +10,28 @@
       "extraction": {
         "source": "ETABS_PLAN",
         "story_ref": "ST1+8.1",
-        "x_min_m": 29.315,
-        "x_max_m": 32.165,
-        "y_min_m": 32.75,
-        "y_max_m": 38.98,
+        "x_min_m": 20.365,
+        "x_max_m": 23.465,
+        "y_min_m": 87.22,
+        "y_max_m": 93.45,
         "box_length_cc_m": 6.23,
-        "box_width_cc_m": 2.85,
-        "deduct_length_m": 0.125,
-        "deduct_width_m": 0.25,
-        "box_length_clear_m": 6.105,
-        "box_width_clear_m": 2.6,
+        "box_width_cc_m": 3.1,
+        "deduct_length_m": 0.2,
+        "deduct_width_m": 0.217,
+        "box_length_clear_m": 6.03,
+        "box_width_clear_m": 2.883,
         "perimeter_beam_depth_m": 0.8,
         "perimeter_beam_names": [
-          "B430",
-          "B346",
-          "B3",
-          "B52",
-          "B730",
-          "B165",
-          "B703",
-          "B704"
+          "B285",
+          "B412",
+          "B158",
+          "B162",
+          "B716",
+          "B169"
         ],
         "corner_column_names": [
-          "C66",
-          "C75"
+          "C40",
+          "C64"
         ],
         "support_types": {
           "start_edge": "STEEL_BEAM",
@@ -723,8 +721,8 @@
           }
         ],
         "notes": [
-          "باکس انتخابی در طبقه 'ST1+8.1': مرکزبه‌مرکز 6.23×2.85 m (راستای رمپ: محور Y).",
-          "کسر عرض تیرهای پیرامونی: طول 12cm و عرض 25cm | عمق تیر بالا برای سرگیری: 80cm.",
+          "باکس انتخابی در طبقه 'ST1+8.1': مرکزبه‌مرکز 6.23×3.10 m (راستای رمپ: محور Y).",
+          "کسر عرض تیرهای پیرامونی: طول 20cm و عرض 22cm | عمق تیر بالا برای سرگیری: 80cm.",
           "توجه: در گوشه‌های باکس 2 ستون شناسایی شد؛ برای پاگرد بدون ستون، ضوابط طره (<=1.5m) یا ستونک پیوست ۶ بررسی شود."
         ]
       },
@@ -733,8 +731,8 @@
         "fit_mode": "OPTIMAL",
         "deck_system": "METAL_DECK",
         "occupancy": "RESIDENTIAL",
-        "box_length_clear_m": 6.105,
-        "box_width_clear_m": 2.6,
+        "box_length_clear_m": 4.8,
+        "box_width_clear_m": 2.5,
         "story_height_m": 3.2,
         "top_beam_depth_m": 0.4,
         "finish_thick_m": 0.1,
@@ -752,92 +750,7 @@
         "floor_landing_built_with_slab": false,
         "include_eye_in_load": true,
         "use_ramp_load_for_landing": false,
-        "custom_layers": [
-          {
-            "id": "tread_stone",
-            "name_fa": "سنگ گرانیت کف پله",
-            "kind": "TREAD_STONE",
-            "thickness_cm": 3,
-            "density_kg_m3": 2800,
-            "area_load_kg_m2": 0,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": true,
-            "enabled": true
-          },
-          {
-            "id": "riser_stone",
-            "name_fa": "سنگ گرانیت پیشانی پله",
-            "kind": "RISER_STONE",
-            "thickness_cm": 1.5,
-            "density_kg_m3": 2800,
-            "area_load_kg_m2": 0,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": false,
-            "enabled": true
-          },
-          {
-            "id": "step_infill",
-            "name_fa": "آجرکاری با آجر فشاری و ملات ماسه سیمان (پله)",
-            "kind": "STEP_INFILL",
-            "thickness_cm": 0,
-            "density_kg_m3": 1850,
-            "area_load_kg_m2": 0,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": false,
-            "enabled": true
-          },
-          {
-            "id": "slab_conc",
-            "name_fa": "بتن دال روی عرشه فولادی",
-            "kind": "SLOPED_LAYER",
-            "thickness_cm": 10,
-            "density_kg_m3": 2500,
-            "area_load_kg_m2": 0,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": true,
-            "enabled": true
-          },
-          {
-            "id": "deck_rib",
-            "name_fa": "چاله بتنی ورق عرشه فولادی (ارتفاع موج 7.5cm)",
-            "kind": "DECK_RIB",
-            "thickness_cm": 7.5,
-            "density_kg_m3": 2500,
-            "area_load_kg_m2": 0,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": true,
-            "enabled": true
-          },
-          {
-            "id": "galv_sheet",
-            "name_fa": "ورق گالوانیزه عرشه فولادی (t=1mm)",
-            "kind": "FLAT_AREA",
-            "thickness_cm": 0,
-            "density_kg_m3": 0,
-            "area_load_kg_m2": 11,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": true,
-            "enabled": true
-          },
-          {
-            "id": "false_ceil",
-            "name_fa": "سقف کاذب زیر پله با اندود گچی",
-            "kind": "FLAT_AREA",
-            "thickness_cm": 0,
-            "density_kg_m3": 0,
-            "area_load_kg_m2": 50,
-            "nosing_cm": 3,
-            "apply_on_ramp": true,
-            "apply_on_landing": true,
-            "enabled": true
-          }
-        ],
+        "custom_layers": [],
         "stringers_per_flight": 2,
         "stringer_profile_override": "AUTO",
         "landing_beam_profile_override": "AUTO",

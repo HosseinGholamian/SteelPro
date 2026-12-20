@@ -1914,6 +1914,9 @@ def design_bolted_stiffened_seat(
 # ۱۲. انتخابگر هوشمند نوع اتصال پیچی + تابع واحد طراحی و ارتقای خودکار به ST52
 # ==============================================================================
 def choose_simple_bolted_type(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> str:
+    # قانون مهندسی نوک کنسول: در لبه آزاد کنسول فقط ورق تکی یک‌طرفه (Shear Tab) مجاز است (هرگز دوورقه/دوبل‌نبشی/سپری نشود!)
+    if getattr(dem, "is_cantilever_tip", False) and dem.support_kind == "BEAM_WEB":
+        return "BOLT_SKEW_TAB" if abs(float(dem.skew_angle_deg or 0.0)) > 3.0 else "BOLT_SHEAR_TAB"
     if abs(float(dem.skew_angle_deg or 0.0)) > 3.0:
         return "BOLT_SKEW_TAB"
 
@@ -1996,7 +1999,9 @@ def design_simple_bolted_connection(
             if dem.support_kind == "BEAM_WEB"
             else ["BOLT_STIFF_SEAT", "BOLT_2L_WB", "BOLT_SHEAR_TAB"]
         )
-        if abs(float(dem.skew_angle_deg or 0.0)) > 3.0:
+        if getattr(dem, "is_cantilever_tip", False) and dem.support_kind == "BEAM_WEB":
+            fallbacks = ["BOLT_SKEW_TAB", "BOLT_STIFF_SEAT"] if abs(float(dem.skew_angle_deg or 0.0)) > 3.0 else ["BOLT_SHEAR_TAB", "BOLT_1L", "BOLT_STIFF_SEAT"]
+        elif abs(float(dem.skew_angle_deg or 0.0)) > 3.0:
             fallbacks = ["BOLT_SKEW_TAB"]
         for fb in fallbacks:
             if fb == ct_req:
