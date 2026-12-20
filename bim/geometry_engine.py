@@ -385,13 +385,23 @@ class StructuralGeometryResolver:
                         return True
             return False
 
+        # بررسی اینکه آیا این انتهای bm (px_mm, py_mm) در ETABS واقعاً مفصلی است یا نه (کنسول/گیردار)
+        d_bm_i = math.hypot(px_mm - bm.coord_i[0] * 1000.0, py_mm - bm.coord_i[1] * 1000.0)
+        d_bm_j = math.hypot(px_mm - bm.coord_j[0] * 1000.0, py_mm - bm.coord_j[1] * 1000.0)
+        bm_is_end_i = d_bm_i <= d_bm_j
+        bm_pstat = (bm.pin_status or "Fixed")
+        bm_end_is_pinned = (
+            (bm_pstat == "Pinned-Pinned")
+            or (bm_pstat == "Pinned-Start" and bm_is_end_i)
+            or (bm_pstat == "Pinned-End" and not bm_is_end_i)
+        )
+
         for other in story_bms:
             if other.name == bm.name or other.section is None:
                 continue
-            # تیر اصلی/کنسول گیردار (Fixed) هرگز توسط تیر فرعی مفصلی (Pinned) کم‌عمق‌تر در نوک کنسول کوتاه نمی‌شود!
-            if (bm.pin_status or "Fixed") == "Fixed" and (other.pin_status or "Fixed") != "Fixed":
-                if bm.section is not None and bm.section.d >= other.section.d - 0.01:
-                    continue
+            # قانون ۱: انتهای گیردار یا نوک کنسول (end_is_pinned=False) یک تیر عمیق‌تر/هم‌عمق هرگز توسط تیر فرعی کوتاه نمی‌شود!
+            if (not bm_end_is_pinned) and bm.section is not None and bm.section.d >= other.section.d - 0.01:
+                continue
             oz = 0.5 * (other.coord_i[2] + other.coord_j[2]) * 1000.0
             if abs(oz - pz_mm) > max(200.0, other.section.d * 1000.0):
                 continue
@@ -408,6 +418,12 @@ class StructuralGeometryResolver:
             cos_a = max(-1.0, min(1.0, abs(ux * oux + uy * ouy)))
             ang_deg = math.degrees(math.acos(cos_a))
             if ang_deg < 10.0:
+                continue
+
+            # قانون ۲: اگر bm عمیق‌تر از other است (d_bm > d_other + 10mm) و other دقیقاً در همین گره تمام می‌شود،
+            # یعنی other تیرچه فرعی متصل به bm است — پس bm هرگز نباید از other کوتاه شود (حذف ۱۰۰٪ گپ‌های متقابل)!
+            other_ends_here = min(math.hypot(ax - px_mm, ay - py_mm), math.hypot(bx - px_mm, by - py_mm)) <= 160.0
+            if other_ends_here and bm.section is not None and bm.section.d > other.section.d + 0.01:
                 continue
 
             d_to_a = t_cl * ol
@@ -520,8 +536,18 @@ class StructuralGeometryResolver:
         col = self._find_column_at(px_mm, py_mm, tos_z_mm, bm.story or "STORY1")
         if col is not None:
             face_d, d_c, bf_c, tf_c, tw_c = _column_face_dist_mm(col, u_in_x, u_in_y)
-            # اگر ETABS آفست دقیق‌تری داشت، از بیشینه منطقی (نه صفر!) استفاده کن
-            face_mm = max(face_d, etabs_offset_mm) if etabs_offset_mm > 20.0 else face_d
+            # محاسبه پس‌کشیدگی لازم برای گوشه بال تیرهای مورب متصل به ستون باکس/مستطیلی تا بال داخل ستون نرود
+            rx_c, ry_c, _ = column_ref_x(col.local_angle_deg)
+            lyx_c, lyy_c = -ry_c, rx_c
+            ux_loc = abs(u_in_x * rx_c + u_in_y * ry_c)
+            uy_loc = abs(u_in_x * lyx_c + u_in_y * lyy_c)
+            skew_col_extra = 0.0
+            if ux_loc > 0.06 and uy_loc > 0.06:
+                # زاویه تیر نسبت به وجه برخورد ستون
+                tan_c = min(ux_loc / uy_loc, uy_loc / ux_loc)
+                skew_col_extra = min(0.5 * bf_bm, 0.5 * bf_bm * tan_c)
+            face_d_clear = face_d + skew_col_extra
+            face_mm = max(face_d_clear, etabs_offset_mm) if etabs_offset_mm > 20.0 else face_d_clear
             eg.support_kind = "COLUMN"
             eg.support_name = col.name
             eg.support_section_name = col.section_name
@@ -629,10 +655,10 @@ class StructuralGeometryResolver:
             d_mm, bf_mm, tf_mm, pin_j, max(0.0, bm.offset_j * 1000.0),
         )
 
-        # محافظ طول مفید: هیچ تیری نباید بیش از حد کوتاه شود
+        # محافظ طول مفید بدون اجازه فرو رفتن تیرهای کوتاه/دستک (مثل B542/B560) به داخل ستون!
         max_cb = 0.38 * L
-        cb_i = min(end_i.cutback_mm, max_cb)
-        cb_j = min(end_j.cutback_mm, max_cb)
+        cb_i = end_i.cutback_mm if (end_i.support_kind == "COLUMN" and L - end_i.cutback_mm - min(end_j.cutback_mm, max_cb) >= 60.0) else min(end_i.cutback_mm, max_cb)
+        cb_j = end_j.cutback_mm if (end_j.support_kind == "COLUMN" and L - cb_i - end_j.cutback_mm >= 60.0) else min(end_j.cutback_mm, max_cb)
         L_net = max(80.0, L - cb_i - cb_j)
         start_mm = v_add(cl_i, v_scale(u, cb_i))
         end_mm = v_add(cl_i, v_scale(u, cb_i + L_net))

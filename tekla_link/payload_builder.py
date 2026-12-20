@@ -224,6 +224,7 @@ def build_tekla_frame_payload(
                         "end_tag": etag,
                         "support_id": eg.support_name,
                         "support_kind": eg.support_kind,
+                        "support_section_name": str(eg.support_section_name or ""),
                         "conn_type": (getattr(grp, "conn_type", "") or "").upper(),
                         "type_id": getattr(grp, "type_id", "") or "",
                         "primary_spec": str(getattr(dr, "primary_spec", "") or ""),
@@ -277,6 +278,18 @@ def build_tekla_frame_payload(
             if not is_pinned and not pspec.material_string.startswith("C"):
                 for et_c, eg_c, pt_c, dir_sgn in (("I", rb.end_i, rb.start_mm, 1.0), ("J", rb.end_j, rb.end_mm, -1.0)):
                     if eg_c.support_kind == "FREE" and rb.d_mm >= 250.0:
+                        # بررسی اینکه تیر فرعی دقیقاً روی این نوک آزاد ننشسته باشد (جلوگیری از تداخل درپوش با تیر فرعی)
+                        has_framing_at_tip = False
+                        for ob_c in snap.beams.values():
+                            if ob_c.name == bm.name or (ob_c.story or "STORY1") != rb.story:
+                                continue
+                            d_tip_i = ((ob_c.coord_i[0]*1000.0 - pt_c[0])**2 + (ob_c.coord_i[1]*1000.0 - pt_c[1])**2) ** 0.5
+                            d_tip_j = ((ob_c.coord_j[0]*1000.0 - pt_c[0])**2 + (ob_c.coord_j[1]*1000.0 - pt_c[1])**2) ** 0.5
+                            if min(d_tip_i, d_tip_j) <= 160.0:
+                                has_framing_at_tip = True
+                                break
+                        if has_framing_at_tip:
+                            continue
                         t_ep = 12.0
                         h_clr = max(80.0, rb.d_mm - 2.0 * rb.tf_mm - 2.0)
                         c_pos = [

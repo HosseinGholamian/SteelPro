@@ -329,45 +329,12 @@ class _NativeDetailBuilder:
         self.stats.plates += 1
         return pl
 
-    def _calibrate_angle_quadrant(self, ang: Any, leg1_mm: float, leg2_mm: float, ax0: Vec3, ay0: Vec3, az0: Vec3) -> Tuple[float, float]:
-        """
-        کالیبراسیون زنده و یکباره ربع هندسی پروفیل L در نسخه فعلی Tekla با تست مستقیم Solid.Intersect:
-          خروجی: (leg_dir_y, leg_dir_z) که جهت باز شدن دو ساق نبشی از گوشه (Heel) در مختصات محلی (AxisY, AxisZ) است.
-          در تکلای استاندارد: ساق ۱ در راستای +AxisY و ساق ۲ در راستای -AxisZ باز می‌شود -> (1.0, -1.0).
-        """
-        cached = getattr(self, "_angle_leg_signs", None)
-        if cached is not None:
-            return cached
-        sy, sz = 1.0, -1.0
-        try:
-            sld = ang.GetSolid()
-            p_mid = (
-                0.5 * (float(ang.StartPoint.X) + float(ang.EndPoint.X)),
-                0.5 * (float(ang.StartPoint.Y) + float(ang.EndPoint.Y)),
-                0.5 * (float(ang.StartPoint.Z) + float(ang.EndPoint.Z)),
-            )
-            half1 = max(10.0, 0.44 * leg1_mm)
-            half2 = max(10.0, 0.44 * leg2_mm)
-
-            def _has_steel_at(dy: float, dz: float) -> bool:
-                q = _v_add(_v_add(p_mid, _v_scale(ay0, dy)), _v_scale(az0, dz))
-                pa = self._pt3(_v_add(q, _v_scale(ax0, -12.0)))
-                pb = self._pt3(_v_add(q, _v_scale(ax0, +12.0)))
-                seg = self.TSG.LineSegment(pa, pb)
-                hits = sld.Intersect(seg)
-                return hits is not None and getattr(hits, "Count", 0) > 0
-
-            hit_pos_y = _has_steel_at(+half1, 0.0)
-            hit_neg_y = _has_steel_at(-half1, 0.0)
-            hit_pos_z = _has_steel_at(0.0, +half2)
-            hit_neg_z = _has_steel_at(0.0, -half2)
-            if hit_pos_y != hit_neg_y and hit_pos_z != hit_neg_z:
-                sy = 1.0 if hit_neg_y else -1.0
-                sz = -1.0 if hit_pos_z else 1.0
-        except Exception:
-            pass
-        self._angle_leg_signs = (sy, sz)
-        return (sy, sz)
+    def angle_support_leg(self, ang_obj: Any) -> Any:
+        """برگرداندن ساق تکیه‌گاهی نبشی (leg2_pl) برای جوش یا پیچ‌کردن مستقیم به تیر/ستون اصلی."""
+        m = getattr(self, "_angle_leg2", None)
+        if m is not None and ang_obj is not None:
+            return m.get(id(ang_obj), ang_obj)
+        return ang_obj
 
     def add_angle_beam(
         self,
@@ -385,77 +352,54 @@ class _NativeDetailBuilder:
         part_class: str = "11",
     ) -> Optional[Any]:
         """
-        ساخت نبشی نوردشده واقعی Tekla (مثلاً L80*80*8) با تراز ۱۰۰٪ دقیق ریاضی گوشه L (Heel) روی p_corner:
-          - با کالیبراسیون زنده جهت ساق‌های L در Tekla (استاندارد: +AxisY و -AxisZ، همراه با چک Solid.Intersect)،
-            گوشه نبشی با خطای 0.0mm روی p_corner، ساق ۱ دقیقاً روی dir_leg1 و ساق ۲ دقیقاً روی dir_leg2 می‌نشیند!
+        ساخت نبشی L با دقت ۱۰۰٪ هندسی در مختصات جهانی واقعی (۲ ورق فلاش ContourPlate بدون هیچ RotationOffset):
+          - ساق ۱ (leg1_pl): روی جان تیر فرعی از 0 تا leg1_mm در امتداد dir_leg1 و ضخامت t_a در جهت +dir_leg2
+          - ساق ۲ (leg2_pl): روی جان تیر/ستون تکیه‌گاهی از t_a تا leg2_mm در امتداد +dir_leg2 (کاملاً داخل کنسول!)
+          - غیرممکن برای برعکس شدن یا بیرون زدن از نوک کنسول در هر نسخه Tekla!
         """
-        d_l1 = _v_norm(dir_leg1)
-        d_l2 = _v_norm(dir_leg2)
-        ex = _v_norm((p_corner_end[0] - p_corner_start[0], p_corner_end[1] - p_corner_start[1], p_corner_end[2] - p_corner_start[2]))
+        d1 = _v_norm(dir_leg1)
+        d2 = _v_norm(dir_leg2)
 
-        sy_cal, sz_cal = getattr(self, "_angle_leg_signs", (1.0, -1.0))
-        req_cross = sy_cal * sz_cal
-        if _v_dot(_v_cross(ex, d_l1), d_l2) * req_cross < 0.0:
-            p_corner_start, p_corner_end = p_corner_end, p_corner_start
-            ex = _v_scale(ex, -1.0)
+        # استخراج ضخامت دقیق نبشی از رشته پروفیل (مثلاً L60*60*6 -> 6.0)
+        t_a = 8.0
+        m_t = re.search(r"[*X]\s*(\d+(?:\.\d+)?)\s*$", str(profile_str or "").upper().strip())
+        if m_t:
+            t_a = max(5.0, min(20.0, float(m_t.group(1))))
 
-        shift = _v_add(_v_scale(d_l1, 0.5 * leg1_mm), _v_scale(d_l2, 0.5 * leg2_mm))
-        ps = _v_add(p_corner_start, shift)
-        pe = _v_add(p_corner_end, shift)
+        l1 = max(t_a + 20.0, float(leg1_mm))
+        l2 = max(t_a + 20.0, float(leg2_mm))
 
-        ang = self.TSM.Beam(self._pt3(ps), self._pt3(pe))
-        ang.Name = name
-        ang.Profile.ProfileString = profile_str
-        ang.Material.MaterialString = material
-        ang.Class = str(part_class)
-        ang.AssemblyNumber.Prefix = "L"
-        ang.PartNumber.Prefix = "l"
-        ang.Position.Plane = self.TSM.Position.PlaneEnum.MIDDLE
-        ang.Position.Depth = self.TSM.Position.DepthEnum.MIDDLE
-        ang.Position.Rotation = self.TSM.Position.RotationEnum.TOP
-        ang.Position.RotationOffset = 0.0
-        if not ang.Insert():
+        # ۱) ساق ۱ (مماس بر جان تیر فرعی: صفحه میانی در +0.5*t_a*d2، بازه [0..l1] در امتداد +d1)
+        off1 = _v_scale(d2, 0.5 * t_a)
+        p1_s0 = _v_add(p_corner_start, off1)
+        p1_e0 = _v_add(p_corner_end, off1)
+        pts_leg1 = [
+            p1_s0,
+            _v_add(p1_s0, _v_scale(d1, l1)),
+            _v_add(p1_e0, _v_scale(d1, l1)),
+            p1_e0,
+        ]
+        leg1_pl = self.add_contour_plate(f"{name}_L1", t_a, pts_leg1, material, story, type_id, part_class=part_class)
+        if leg1_pl is None:
             return None
 
-        try:
-            cs0 = ang.GetCoordinateSystem()
-            ax0 = _v_norm((float(cs0.AxisX.X), float(cs0.AxisX.Y), float(cs0.AxisX.Z)))
-            ay0 = _v_norm((float(cs0.AxisY.X), float(cs0.AxisY.Y), float(cs0.AxisY.Z)))
-            az0 = _v_cross(ax0, ay0)
+        # ۲) ساق ۲ (مماس بر جان تکیه‌گاه: صفحه میانی در +0.5*t_a*d1، بازه [t_a..l2] در امتداد +d2 -> ۱۰۰٪ داخل کنسول!)
+        off2 = _v_scale(d1, 0.5 * t_a)
+        p2_s_in = _v_add(_v_add(p_corner_start, off2), _v_scale(d2, t_a))
+        p2_s_out = _v_add(_v_add(p_corner_start, off2), _v_scale(d2, l2))
+        p2_e_out = _v_add(_v_add(p_corner_end, off2), _v_scale(d2, l2))
+        p2_e_in = _v_add(_v_add(p_corner_end, off2), _v_scale(d2, t_a))
+        pts_leg2 = [p2_s_in, p2_s_out, p2_e_out, p2_e_in]
+        leg2_pl = self.add_contour_plate(f"{name}_L2", t_a, pts_leg2, material, story, type_id, part_class=part_class)
 
-            if getattr(self, "_angle_leg_signs", None) is None:
-                sy_cal, sz_cal = self._calibrate_angle_quadrant(ang, leg1_mm, leg2_mm, ax0, ay0, az0)
-                if sy_cal * sz_cal != req_cross:
-                    ang.StartPoint, ang.EndPoint = ang.EndPoint, ang.StartPoint
-                    ang.Modify()
-                    cs0 = ang.GetCoordinateSystem()
-                    ax0 = _v_norm((float(cs0.AxisX.X), float(cs0.AxisX.Y), float(cs0.AxisX.Z)))
-                    ay0 = _v_norm((float(cs0.AxisY.X), float(cs0.AxisY.Y), float(cs0.AxisY.Z)))
-                    az0 = _v_cross(ax0, ay0)
+        if leg2_pl is not None:
+            if not hasattr(self, "_angle_leg2"):
+                self._angle_leg2 = {}
+            self._angle_leg2[id(leg1_pl)] = leg2_pl
+            self.add_weld(leg1_pl, leg2_pl, max(4.0, t_a), shop_weld=True)
 
-            if self._rot_sign is None:
-                ang.Position.RotationOffset = 90.0
-                ang.Modify()
-                cs90 = ang.GetCoordinateSystem()
-                ay90 = _v_norm((float(cs90.AxisY.X), float(cs90.AxisY.Y), float(cs90.AxisY.Z)))
-                self._rot_sign = 1.0 if _v_dot(ay90, az0) >= 0.0 else -1.0
-
-            target_y = _v_scale(d_l1, sy_cal)
-            ang_deg = math.degrees(math.atan2(_v_dot(target_y, az0), _v_dot(target_y, ay0))) * self._rot_sign
-            while ang_deg > 180.0:
-                ang_deg -= 360.0
-            while ang_deg <= -180.0:
-                ang_deg += 360.0
-            ang.Position.RotationOffset = round(ang_deg, 2)
-            ang.Modify()
-        except Exception:
-            pass
-
-        _safe_set_uda(ang, "SCP_ROLE", "SIMPLE_CONN")
-        _safe_set_uda(ang, "SCP_STORY", story)
-        _safe_set_uda(ang, "SCP_TYPE_ID", type_id)
         self.stats.angles += 1
-        return ang
+        return leg1_pl
 
     def add_bolt_array(
         self,
@@ -574,11 +518,47 @@ class _NativeDetailBuilder:
             pass
         return False
 
+    def apply_skew_end_fitting(self, beam_obj: Any, item: Dict[str, Any]) -> bool:
+        """
+        برش فارسی بومی انتهای تیرهای مورب (skew > 2°) با TSM.Fitting دقیقاً موازی با وجه جان تیر اصلی یا دیواره باکس!
+        - باعث می‌شود گوشه بال بالا و بال پایین تیر مورب هرگز داخل جان تیر آبی یا تیر باکس فرو نرود (گپ یکنواخت ۱۵mm در کل عرض بال).
+        """
+        if beam_obj is None:
+            return False
+        skew = abs(float(item.get("skew_deg", 0.0) or 0.0))
+        if item.get("support_kind") != "BEAM" or skew <= 2.0:
+            return False
+        sdir = item.get("support_dir_xy") or [0.0, 0.0]
+        sx, sy = float(sdir[0]), float(sdir[1])
+        if abs(sx) + abs(sy) < 0.1:
+            return False
+        u_in = tuple(item["u_in"])
+        vy_up = tuple(item["vy_up"])
+        # بردار نرمال وجه تکیه‌گاه به سمت داخل تیر فرعی
+        nx, ny = -sy, sx
+        if (nx * u_in[0] + ny * u_in[1]) < 0.0:
+            nx, ny = -nx, -ny
+            sx, sy = -sx, -sy
+        n_sup = (nx, ny, 0.0)
+        t_sup = (sx, sy, 0.0)
+
+        # تشخیص فاصله واقعی وجه تکیه‌گاه (برای تیر BOX = 0.5*bf و برای تیر I = 0.5*tw)
+        sup_sec = str(item.get("support_section_name") or "").upper()
+        is_box_sup = sup_sec.startswith(("BOX", "JB", "CFT", "HSS", "RHS")) or (
+            float(item.get("face_mm", 0.0) or 0.0) > 60.0 and float(item.get("support_bf_mm", 0.0) or 0.0) > 120.0
+        )
+        sup_half_t = (0.5 * float(item.get("support_bf_mm", 200.0) or 200.0)) if is_box_sup else (0.5 * float(item.get("support_tw_mm", 8.0) or 8.0))
+        gap_n = max(12.0, float(item.get("gap_mm", 15.0) or 15.0))
+        p_node = tuple(item["p_node"])
+        p_plane = _v_add(p_node, _v_scale(n_sup, sup_half_t + gap_n))
+        return self.apply_end_fitting(beam_obj, p_plane, t_sup, vy_up, item["story"])
+
     def apply_cope_cut(self, beam_obj: Any, item: Dict[str, Any]) -> int:
         """
         برش واقعی و کارگاهی بال فوقانی/تحتانی تیر فرعی (Cope) با قوس نرم R=20mm در گوشه داخلی
         (TSM.ContourPlate + ChamferTypeEnum.CHAMFER_ROUNDING + BooleanPart.BOOLEAN_CUT)
-        مطابق مبحث ۱۰ و AISC — بدون گوشه تیز ۹۰ درجه!
+        - در تیرهای مورب، بازه s_out به اندازه 0.5*bf*tan(skew)+45mm به سمت بیرون امتداد می‌یابد
+          تا هیچ گوشه مثلثی از بال فوقانی باقی نماند و به جان/ورق برخورد نکند!
         """
         if beam_obj is None:
             return 0
@@ -590,7 +570,9 @@ class _NativeDetailBuilder:
         d_bm = float(item["d_mm"])
         bf_bm = float(item["bf_mm"])
         cutback = float(item["cutback_mm"])
-        cut_thick = max(40.0, round(bf_bm + 44.0, 0))
+        skew_deg = min(65.0, abs(float(item.get("skew_deg", 0.0) or 0.0)))
+        skew_ext = 0.5 * bf_bm * math.tan(math.radians(skew_deg)) if skew_deg > 2.0 else 0.0
+        cut_thick = max(40.0, round(bf_bm + 60.0, 0))
 
         cuts_done = 0
         for is_top, cond, c_len, c_dep in (
@@ -601,8 +583,8 @@ class _NativeDetailBuilder:
                 continue
 
             r_cope = round(max(12.0, min(20.0, 0.42 * c_dep, 0.38 * c_len)), 1)
-            s_out = cutback - 25.0
-            s_in = cutback + c_len
+            s_out = cutback - skew_ext - 45.0
+            s_in = cutback + c_len + (0.35 * skew_ext)
 
             if is_top:
                 y_out = 0.5 * d_bm + 25.0
@@ -659,6 +641,35 @@ def _web_center_and_max_h(item: Dict[str, Any]) -> Tuple[float, float]:
     if y_top <= y_bot + 40.0:
         return 0.0, max(60.0, d - 2.0 * tf - 10.0)
     return 0.5 * (y_top + y_bot), max(60.0, y_top - y_bot)
+
+
+def _skew_plate_s_start(item: Dict[str, Any], x_plate_mm: float, t_plate_mm: float) -> float:
+    """
+    محاسبه دقیق مختصه طولی شروع ورق (s_start) جهت تماس کاملاً فلاش با وجه جان تیر تکیه‌گاهی در اتصالات مورب
+    (حذف ۱۰۰٪ گپ ۳ تا ۱۲ میلی‌متری بین ورق برشی و جان تیر اصلی هنگام تقاطع با زاویه ۱۵ تا ۵۷ درجه!).
+    """
+    face = float(item["face_mm"])
+    if item.get("support_kind") != "BEAM" or float(item.get("skew_deg", 0.0) or 0.0) <= 2.0:
+        return face
+    sdir = item.get("support_dir_xy") or [0.0, 0.0]
+    sx, sy = float(sdir[0]), float(sdir[1])
+    if abs(sx) + abs(sy) < 0.1:
+        return face
+    u = item["u_in"]
+    vx = item["vx_in"]
+    # بردار نرمال وجه جان تیر تکیه‌گاهی (به سمت داخل تیر فرعی u_in)
+    nx, ny = -sy, sx
+    if (nx * float(u[0]) + ny * float(u[1])) < 0.0:
+        nx, ny = -nx, -ny
+    un = max(0.25, float(u[0]) * nx + float(u[1]) * ny)
+    vxn = float(vx[0]) * nx + float(vx[1]) * ny
+    sup_half_tw = 0.5 * float(item.get("support_tw_mm", 8.0) or 8.0)
+    # حل دقیق خط تقاطع محور میانی ورق با صفحه وجه جان تکیه‌گاه: s*un + x_plate*vxn = sup_half_tw
+    s_hit = (sup_half_tw - float(x_plate_mm) * vxn) / un
+    # برش مورب جزئی در لبه اتصال (به اندازه نصف ضخامت ورق * tan(skew)) تا هیچ گوشه‌ای در هوا نماند
+    tan_sk = abs(vxn) / un
+    s_hit -= min(0.5 * float(t_plate_mm) * tan_sk, 0.45 * sup_half_tw / un)
+    return max(-18.0, round(s_hit, 2))
 
 
 def _pt_local(item: Dict[str, Any], s_mm: float, x_w_mm: float, y_up_mm: float) -> Vec3:
@@ -739,7 +750,7 @@ def _build_angle_family(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: 
 
     if ct.startswith("SIMPLE_"):
         for a_obj in active_angs:
-            b.add_weld(pri_obj, a_obj, aw_b, shop_weld=True)
+            b.add_weld(pri_obj, b.angle_support_leg(a_obj), aw_b, shop_weld=True)
             b.add_weld(sec_obj, a_obj, aw_a, shop_weld=False)
         return True
 
@@ -764,14 +775,14 @@ def _build_angle_family(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: 
 
     if variant == "WELD_SUP_BOLT_WEB":
         for a_obj in active_angs:
-            b.add_weld(pri_obj, a_obj, aw_b, shop_weld=True)
+            b.add_weld(pri_obj, b.angle_support_leg(a_obj), aw_b, shop_weld=True)
     else:
         if ang_l is not None:
             xb_l = 0.5 * tw + max(25.0, 0.56 * leg_sup_pos)
-            b.add_bolt_array(pri_obj, ang_l, [], _pt_local(item, face, xb_l, y_c), vy_up, vx_in, db, bgrade, nr, s_v, 1, 0.0, story, tid)
+            b.add_bolt_array(pri_obj, b.angle_support_leg(ang_l), [], _pt_local(item, face, xb_l, y_c), vy_up, vx_in, db, bgrade, nr, s_v, 1, 0.0, story, tid)
         if ang_r is not None:
             xb_r = 0.5 * tw + max(25.0, 0.56 * leg_sup_neg)
-            b.add_bolt_array(pri_obj, ang_r, [], _pt_local(item, face, -xb_r, y_c), vy_up, vx_in, db, bgrade, nr, s_v, 1, 0.0, story, tid)
+            b.add_bolt_array(pri_obj, b.angle_support_leg(ang_r), [], _pt_local(item, face, -xb_r, y_c), vy_up, vx_in, db, bgrade, nr, s_v, 1, 0.0, story, tid)
     return True
 
 
@@ -813,11 +824,12 @@ def _build_tee_family(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: An
         stem_side = 1.0 if avail_pos >= avail_neg else -1.0
         t_use = max(ts_t, tf_t, 8.0)
         x_stem = stem_side * (0.5 * tw + 0.5 * t_use)
+        s_st = _skew_plate_s_start(item, x_stem, t_use)
         st_pts = [
-            _pt_local(item, face, x_stem, y_c - 0.5 * L_t),
+            _pt_local(item, s_st, x_stem, y_c - 0.5 * L_t),
             _pt_local(item, face + stem_l, x_stem, y_c - 0.5 * L_t),
             _pt_local(item, face + stem_l, x_stem, y_c + 0.5 * L_t),
-            _pt_local(item, face, x_stem, y_c + 0.5 * L_t),
+            _pt_local(item, s_st, x_stem, y_c + 0.5 * L_t),
         ]
         st_pl = b.add_contour_plate(f"CANT_SHEAR_PL_{tid}", t_use, st_pts, mat, story, tid, part_class=cls_c)
         if st_pl is None:
@@ -921,11 +933,12 @@ def _build_shear_tab(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: Any
     tp = max(6.0, float(g.get("tp_mm", 10.0) or 10.0))
 
     x_pl = side_sgn * (0.5 * tw + 0.5 * tp)
+    s_st = _skew_plate_s_start(item, x_pl, tp)
     pts = [
-        _pt_local(item, face, x_pl, y_c - 0.5 * L_pl),
+        _pt_local(item, s_st, x_pl, y_c - 0.5 * L_pl),
         _pt_local(item, face + b_pl, x_pl, y_c - 0.5 * L_pl),
         _pt_local(item, face + b_pl, x_pl, y_c + 0.5 * L_pl),
-        _pt_local(item, face, x_pl, y_c + 0.5 * L_pl),
+        _pt_local(item, s_st, x_pl, y_c + 0.5 * L_pl),
     ]
     pl = b.add_contour_plate(f"{ct}_{tid}", tp, pts, mat, story, tid, part_class="11")
     if pl is None:
@@ -1100,9 +1113,9 @@ def _build_top_clip_angle(
             _pt_local(item, face + 45.0, 0.0, 0.5 * d_bm),
             vx_in, u_in, 16.0, item.get("bolt_grade", "8.8"), 2, g_top, 1, 0.0, item["story"], item["type_id"],
         )
-        b.add_weld(pri_obj, ang_top, 5.0, shop_weld=False)
+        b.add_weld(pri_obj, b.angle_support_leg(ang_top), 5.0, shop_weld=False)
     else:
-        b.add_weld(pri_obj, ang_top, 5.0, shop_weld=False)
+        b.add_weld(pri_obj, b.angle_support_leg(ang_top), 5.0, shop_weld=False)
         b.add_weld(sec_obj, ang_top, 5.0, shop_weld=False)
 
 
@@ -1134,7 +1147,7 @@ def _build_unstiffened_seat(b: _NativeDetailBuilder, item: Dict[str, Any], pri_o
     _build_top_clip_angle(b, item, pri_obj, sec_obj, mat, bolted=is_bolted, cls_c=cls_c)
 
     if not is_bolted:
-        b.add_weld(pri_obj, seat_ang, float(g.get("aw_col_mm", 6.0) or 6.0), shop_weld=True)
+        b.add_weld(pri_obj, b.angle_support_leg(seat_ang), float(g.get("aw_col_mm", 6.0) or 6.0), shop_weld=True)
         b.add_weld(sec_obj, seat_ang, float(g.get("aw_fix_mm", 5.0) or 5.0), shop_weld=False)
         return True
 
@@ -1151,12 +1164,12 @@ def _build_unstiffened_seat(b: _NativeDetailBuilder, item: Dict[str, Any], pri_o
         g_col = min(L_seat - 50.0, max(60.0, 0.56 * L_seat))
         s_v = max(2.2 * db_c, 0.42 * (leg - t_a))
         b.add_bolt_array(
-            pri_obj, seat_ang, [],
+            pri_obj, b.angle_support_leg(seat_ang), [],
             _pt_local(item, face, 0.0, -0.5 * d_bm - t_a - 0.5 * (leg - t_a)),
             vy_up, vx_in, db_c, item.get("bolt_grade", "10.9"), nr_v, s_v, 2, g_col, story, tid,
         )
     else:
-        b.add_weld(pri_obj, seat_ang, float(g.get("aw_col_mm", 6.0) or 6.0), shop_weld=True)
+        b.add_weld(pri_obj, b.angle_support_leg(seat_ang), float(g.get("aw_col_mm", 6.0) or 6.0), shop_weld=True)
     return True
 
 
@@ -1322,6 +1335,7 @@ def apply_all_simple_connections_native(
 
         # ۱) برش واقعی بال فوقانی/تحتانی (Cope قوس‌دار R=20mm) — در BOLT_DBL_PLATE تیر با Fitting عقب می‌رود
         if (item.get("conn_type") or "").upper() != "BOLT_DBL_PLATE":
+            builder.apply_skew_end_fitting(sec_obj, item)
             builder.apply_cope_cut(sec_obj, item)
 
         # ۲) ساخت دقیق خانواده اتصال طراحی‌شده

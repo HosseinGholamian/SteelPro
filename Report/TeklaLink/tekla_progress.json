@@ -12,30 +12,30 @@
     "grid_created": false,
     "columns": 97,
     "roof_caps": 34,
-    "cantilever_end_plates": 20,
+    "cantilever_end_plates": 0,
     "beams": 470,
     "braces": 24,
     "reused_members": 0,
     "simple_connections": {
-      "total_requested": 629,
-      "built_ends": 625,
-      "cope_cuts": 568,
-      "plates": 307,
-      "angles": 967,
+      "total_requested": 626,
+      "built_ends": 622,
+      "cope_cuts": 565,
+      "plates": 2228,
+      "angles": 965,
       "bolt_groups": 0,
-      "welds": 2461,
+      "welds": 3408,
       "skipped_missing_part": 4,
       "skipped_free_end": 0,
       "replaced_old": 0,
       "by_family": {
         "SIMPLE_2L": 452,
-        "SIMPLE_STIFF_SEAT": 43,
-        "SIMPLE_SKEW_TEE": 41,
+        "SIMPLE_STIFF_SEAT": 41,
+        "SIMPLE_SKEW_TEE": 40,
         "SIMPLE_1L": 21,
         "SIMPLE_TEE": 68
       }
     },
     "failed": 0,
-    "elapsed_sec": 26.7
+    "elapsed_sec": 26.62
   }
 }
