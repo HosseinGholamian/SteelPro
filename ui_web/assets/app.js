@@ -1269,6 +1269,8 @@ window.App = (() => {
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
       include_cope_rbs_cuts: $('ifcCopeRbs') ? $('ifcCopeRbs').checked : true,
       include_web_stiffeners: $('ifcWebStiff') ? $('ifcWebStiff').checked : true,
+      include_slabs: $('ifcSlabs') ? $('ifcSlabs').checked : false,
+      slab_system: $('ifcSlabType') ? $('ifcSlabType').value : 'COMPOSITE_DECK',
       include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
       include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
       include_panel_zone: $('ifcPz') ? $('ifcPz').checked : true,

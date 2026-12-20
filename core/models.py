@@ -414,6 +414,20 @@ class BeamCrossingData:
     alt_mode: str = "ALT1"              # ALT1 (عمق متفاوت) | ALT2 (هم‌عمق)
 
 
+
+@dataclass
+class SlabData:
+    """هندسه یک پنل دال یا بازشو (AreaObj) استخراج‌شده از ETABS."""
+    name: str
+    story: str
+    section_name: str = ""
+    is_opening: bool = False
+    thickness_mm: float = 150.0
+    slab_type: str = "SLAB"
+    z_m: float = 0.0
+    points_xy_m: List[Tuple[float, float]] = field(default_factory=list)
+
+
 @dataclass
 class StructuralModelSnapshot:
     """
@@ -437,6 +451,7 @@ class StructuralModelSnapshot:
     braces: Dict[str, BraceData] = field(default_factory=dict)
     joints: Dict[str, JointData] = field(default_factory=dict)
     beam_crossings: List[BeamCrossingData] = field(default_factory=list)
+    slabs: Dict[str, SlabData] = field(default_factory=dict)
     diagnostics: List[Dict[str, Any]] = field(default_factory=list)
 
     def detect_beam_crossings(self, alt2_depth_tol_mm: float = 35.0) -> List[BeamCrossingData]:
@@ -618,5 +633,9 @@ class StructuralModelSnapshot:
             it["intersection_xy_m"] = tuple(it.get("intersection_xy_m", (0.0, 0.0)))
             snap.beam_crossings.append(BeamCrossingData(**it))
 
+        for k, v in data.get("slabs", {}).items():
+            sv = dict(v)
+            sv["points_xy_m"] = [tuple(pt) for pt in sv.get("points_xy_m", [])]
+            snap.slabs[k] = SlabData(**sv)
         snap.link_references()
         return snap

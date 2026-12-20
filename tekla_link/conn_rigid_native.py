@@ -458,6 +458,85 @@ class _RigidNativeBuilder:
 # ==============================================================================
 # سازنده‌های بومی هر ۴ خانواده اتصال صلب (WFP / BFP / RBS / TREE_SPLICE)
 # ==============================================================================
+def _face_s(item: Dict[str, Any], y_loc: float) -> float:
+    """فاصله دقیق s تا دیواره واقعی ستون در تراز عمودی محلی y_loc (حتی برای ستون‌های مایل ۲۳.۸°!)."""
+    m_par = float(item.get("col_incl_slope_par", 0.0) or 0.0)
+    if abs(m_par) < 0.015:
+        return float(item["face_mm"])
+    h_h = float(item.get("col_incl_h_horiz_mm", item["face_mm"]) or item["face_mm"])
+    z_top = float(item.get("col_incl_z_top_mm", float(item["p_node"][2]) + 0.5 * float(item["d_mm"])))
+    dz = (float(item["p_node"][2]) + float(y_loc)) - z_top
+    return h_h + m_par * dz
+
+
+def _apply_inclined_col_end_fitting(b: _RigidNativeBuilder, bm_obj: Any, item: Dict[str, Any], gap_mm: float = 15.0) -> bool:
+    """
+    برش مایل قطعی (TSM.CutPlane) انتهای تیر موازی با دیواره ستون مایل برای جلوگیری ۱۰۰٪ از نفوذ تیر داخل حفره ستون باکس!
+      - نرمال صفحه برش = AxisX × AxisY = t_wall × vx_in که دقیقاً عمود بر دیواره مایل و به سمت داخل ستون (-u_in) اشاره می‌کند،
+        بنابراین کل بخش اضافی تیر داخل حفره ستون باکس را بدون خطا و با گپ یکنواخت ۱۵mm حذف می‌کند!
+    """
+    m_par = float(item.get("col_incl_slope_par", 0.0) or 0.0)
+    if bm_obj is None or m_par >= -0.015:
+        return False
+    try:
+        u_in = tuple(item["u_in"])
+        vx_in = tuple(item["vx_in"])
+        vy_up = tuple(item["vy_up"])
+        # بردار مماس بر دیواره ستون مایل در صفحه تیر (رو به بالا): t_wall = normalize(m_par * u_in + vy_up)
+        twx = m_par * u_in[0] + vy_up[0]
+        twy = m_par * u_in[1] + vy_up[1]
+        twz = m_par * u_in[2] + vy_up[2]
+        twl = math.sqrt(twx * twx + twy * twy + twz * twz) or 1.0
+        t_wall = (twx / twl, twy / twl, twz / twl)
+
+        # اطمینان از جهت درست نرمال (AxisX × AxisY باید هم‌جهت -u_in یعنی به سمت داخل ستون باشد تا قسمت داخل ستون حذف شود!)
+        nx = t_wall[1] * vx_in[2] - t_wall[2] * vx_in[1]
+        ny = t_wall[2] * vx_in[0] - t_wall[0] * vx_in[2]
+        nz = t_wall[0] * vx_in[1] - t_wall[1] * vx_in[0]
+        dot_in = nx * u_in[0] + ny * u_in[1] + nz * u_in[2]
+        if dot_in > 0.0:
+            ax_v, ay_v = vx_in, t_wall
+        else:
+            ax_v, ay_v = t_wall, vx_in
+
+        s_cl = _face_s(item, 0.0) + gap_mm * math.sqrt(1.0 + m_par * m_par)
+        p_fit = _pt_local(item, s_cl, 0.0, 0.0)
+
+        # پاکسازی برش قبلی روی این تیر (ضد تکرار)
+        try:
+            en = bm_obj.GetBooleans()
+            olds = []
+            while en.MoveNext():
+                bo = en.Current
+                if bo is not None and _safe_get_uda_str(bo, "SCP_ROLE") == "RIGID_CONN":
+                    olds.append(bo)
+            for bo in olds:
+                try:
+                    bo.Delete()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        cut_cls = getattr(b.TSM, "CutPlane", None) or getattr(b.TSM, "Fitting", None)
+        if cut_cls is None:
+            return False
+
+        cp = cut_cls()
+        cp.Father = bm_obj
+        cp.Plane = b.TSM.Plane()
+        cp.Plane.Origin = b._pt3(p_fit)
+        cp.Plane.AxisX = b.TSG.Vector(float(ax_v[0]), float(ax_v[1]), float(ax_v[2]))
+        cp.Plane.AxisY = b.TSG.Vector(float(ay_v[0]), float(ay_v[1]), float(ay_v[2]))
+        if cp.Insert():
+            _safe_set_uda(cp, "SCP_ROLE", "RIGID_CONN")
+            _safe_set_uda(cp, "SCP_TYPE", str(item.get("type_id", "")))
+            _safe_set_uda(cp, "SCP_STORY", str(item.get("story", "")))
+            return True
+    except Exception:
+        pass
+    return False
+
 def _build_wfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any, bm_obj: Any) -> bool:
     """WFP: ورق بال فوقانی ذوزنقه‌ای + ورق بال تحتانی عریض + دو نبشی جان."""
     fc = item.get("flange_connection") or {}
@@ -538,7 +617,7 @@ def _build_wfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
 
 
 def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any, bm_obj: Any) -> bool:
-    """BFP: ورق‌های بال بالا و پایین پیچی + BoltArray دو بال + ورق برشی پیچی جان."""
+    """BFP: ورق‌های بال بالا و پایین پیچی + BoltArray دو بال + ورق برشی پیچی جان (با پشتیبانی کامل ستون‌های مایل!)."""
     fc = item.get("flange_connection") or {}
     wc = item.get("web_connection") or {}
     story, tid = item["story"], item["type_id"]
@@ -546,6 +625,12 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     bgrade_f = str(fc.get("bolt_grade", "10.9") or "10.9")
     face, d_bm, bf_bm, tf_bm, tw_bm = float(item["face_mm"]), float(item["d_mm"]), float(item["bf_mm"]), float(item["tf_mm"]), float(item["tw_mm"])
     u_in, vx_in, vy_up = tuple(item["u_in"]), tuple(item["vx_in"]), tuple(item["vy_up"])
+    m_par = float(item.get("col_incl_slope_par", 0.0) or 0.0)
+    is_incl_col = abs(m_par) >= 0.015
+
+    # برش مایل انتهای تیر موازی با دیواره ستون مایل (حذف ۱۰۰٪ نفوذ تیر و پیچ‌ها به داخل حفره ستون!)
+    if m_par < -0.015:
+        _apply_inclined_col_end_fitting(b, bm_obj, item, gap_mm=15.0)
 
     lp = max(160.0, float(fc.get("plate_length_mm", 360.0) or 360.0))
     tp = max(10.0, float(fc.get("plate_thickness_mm", 20.0) or 20.0))
@@ -553,23 +638,31 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     bfa2 = max(bfa, float(fc.get("top_plate_width_col_mm", bfa) or bfa))
     bfb = max(80.0, float(fc.get("bottom_plate_width_mm", bf_bm) or bf_bm))
 
-    # ۱) ورق بال بالا و پایین
+    # ۱) ورق بال بالا و پایین — روی ستون مایل هر ورق دقیقاً از دیواره واقعی همان تراز شروع می‌شود!
     y_tp = 0.5 * d_bm + 0.5 * tp
     y_bp = -0.5 * d_bm - 0.5 * tp
+    s_face_top = _face_s(item, 0.5 * d_bm)
+    s_face_bot = _face_s(item, -0.5 * d_bm)
+    # در تراز بال بالا روی ستون مایل که افقی در Z_top بریده شده، ورق بالا 55mm روی جداره ۷۰ میلی‌متری بالای باکس همپوشانی و جوش می‌شود
+    s_tp_start = (s_face_top - 55.0) if is_incl_col else s_face_top
+    s_tp_end = s_face_top + lp
+    s_bp_start = s_face_bot
+    s_bp_end = s_face_bot + lp
+
     tp_pl = b.add_plate(
         f"BFP_TOP_{tid}", tp,
-        [_pt_local(item, face, -0.5 * bfa2, y_tp),
-         _pt_local(item, face + lp, -0.5 * bfa, y_tp),
-         _pt_local(item, face + lp, +0.5 * bfa, y_tp),
-         _pt_local(item, face, +0.5 * bfa2, y_tp)],
+        [_pt_local(item, s_tp_start, -0.5 * bfa2, y_tp),
+         _pt_local(item, s_tp_end, -0.5 * bfa, y_tp),
+         _pt_local(item, s_tp_end, +0.5 * bfa, y_tp),
+         _pt_local(item, s_tp_start, +0.5 * bfa2, y_tp)],
         mat, story, tid, part_class="5",
     )
     bp_pl = b.add_plate(
         f"BFP_BOT_{tid}", tp,
-        [_pt_local(item, face, -0.5 * bfb, y_bp),
-         _pt_local(item, face + lp, -0.5 * bfb, y_bp),
-         _pt_local(item, face + lp, +0.5 * bfb, y_bp),
-         _pt_local(item, face, +0.5 * bfb, y_bp)],
+        [_pt_local(item, s_bp_start, -0.5 * bfb, y_bp),
+         _pt_local(item, s_bp_end, -0.5 * bfb, y_bp),
+         _pt_local(item, s_bp_end, +0.5 * bfb, y_bp),
+         _pt_local(item, s_bp_start, +0.5 * bfb, y_bp)],
         mat, story, tid, part_class="5",
     )
     if tp_pl is not None:
@@ -577,7 +670,7 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     if bp_pl is not None:
         b.add_weld(col_obj, bp_pl, tp, shop_weld=True, is_cjp=True)
 
-    # ۲) پیچ‌های شش‌گوش روی هر دو بال
+    # ۲) پیچ‌های شش‌گوش روی هر دو بال (هر بال با s_mid_b مستقل خودش — ۱۰۰٪ بیرون از ستون!)
     db = max(16.0, float(fc.get("bolt_diameter_mm", 24.0) or 24.0))
     n_rows = int(fc.get("bolt_rows", 0) or 0)
     if n_rows <= 0:
@@ -585,25 +678,32 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     s_r = max(2.6 * db, float(fc.get("spacing_rows_mm", 3.0 * db) or (3.0 * db)))
     le_l = max(1.5 * db, float(fc.get("edge_long_mm", 45.0) or 45.0))
     g_c = min(bf_bm - 50.0, max(65.0, float(fc.get("gage_cols_mm", max(70.0, bf_bm * 0.54)) or (bf_bm * 0.54))))
-    s_first = max(face + 35.0, face + lp - le_l - (n_rows - 1) * s_r)
-    s_mid_b = s_first + 0.5 * (n_rows - 1) * s_r
+
+    s_first_t = max(s_face_top + 40.0, s_tp_end - le_l - (n_rows - 1) * s_r)
+    s_mid_t = s_first_t + 0.5 * (n_rows - 1) * s_r
+    s_first_b = max(s_face_bot + 40.0, s_bp_end - le_l - (n_rows - 1) * s_r)
+    s_mid_b = s_first_b + 0.5 * (n_rows - 1) * s_r
 
     if tp_pl is not None:
-        b.add_bolt_array(bm_obj, tp_pl, [], _pt_local(item, s_mid_b, 0.0, 0.5 * d_bm), u_in, vx_in, db, bgrade_f, n_rows, s_r, 2, g_c, story, tid)
+        b.add_bolt_array(bm_obj, tp_pl, [], _pt_local(item, s_mid_t, 0.0, 0.5 * d_bm), u_in, vx_in, db, bgrade_f, n_rows, s_r, 2, g_c, story, tid)
     if bp_pl is not None:
         b.add_bolt_array(bm_obj, bp_pl, [], _pt_local(item, s_mid_b, 0.0, -0.5 * d_bm), u_in, vx_in, db, bgrade_f, n_rows, s_r, 2, g_c, story, tid)
 
-    # ۳) ورق تکی برشی جان + پیچ‌های جان
+    # ۳) ورق تکی برشی جان (ذوزنقه‌ای منطبق بر دیواره مایل ستون!) + پیچ‌های جان
     hw_p = min(d_bm - 2.0 * tf_bm - 24.0, max(100.0, float(wc.get("plate_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
     bw_p = max(75.0, float(wc.get("plate_width_mm", 110.0) or 110.0))
     tw_p = max(8.0, float(wc.get("plate_thickness_mm", 10.0) or 10.0))
     x_wp = 0.5 * tw_bm + 0.5 * tw_p
+    s_wb_bot = _face_s(item, -0.5 * hw_p)
+    s_wb_top = _face_s(item, +0.5 * hw_p)
+    s_wb_front = max(s_wb_bot, s_wb_top) + bw_p
+
     wp_pl = b.add_plate(
         f"BFP_WEB_{tid}", tw_p,
-        [_pt_local(item, face, x_wp, -0.5 * hw_p),
-         _pt_local(item, face + bw_p, x_wp, -0.5 * hw_p),
-         _pt_local(item, face + bw_p, +0.5 * hw_p, 0.0) if False else _pt_local(item, face + bw_p, x_wp, +0.5 * hw_p),
-         _pt_local(item, face, x_wp, +0.5 * hw_p)],
+        [_pt_local(item, s_wb_bot, x_wp, -0.5 * hw_p),
+         _pt_local(item, s_wb_front, x_wp, -0.5 * hw_p),
+         _pt_local(item, s_wb_front, x_wp, +0.5 * hw_p),
+         _pt_local(item, s_wb_top, x_wp, +0.5 * hw_p)],
         mat, story, tid, part_class="11",
     )
     if wp_pl is not None:
@@ -614,7 +714,8 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
         le_w = max(28.0, float(wc.get("bolt_edge_mm", 35.0) or 35.0))
         if (nb_w - 1) * sw > hw_p - 2.0 * le_w and nb_w > 1:
             sw = max(2.2 * db_w, (hw_p - 2.0 * le_w) / (nb_w - 1))
-        b.add_bolt_array(bm_obj, wp_pl, [], _pt_local(item, face + max(le_w, bw_p - le_w), 0.5 * tw_bm, 0.0), vy_up, u_in, db_w, str(wc.get("bolt_grade", "10.9") or "10.9"), nb_w, sw, 1, 0.0, story, tid)
+        s_wb_bolt = s_wb_front - le_w
+        b.add_bolt_array(bm_obj, wp_pl, [], _pt_local(item, s_wb_bolt, 0.5 * tw_bm, 0.0), vy_up, u_in, db_w, str(wc.get("bolt_grade", "10.9") or "10.9"), nb_w, sw, 1, 0.0, story, tid)
 
     return (tp_pl is not None) or (bp_pl is not None)
 
@@ -697,12 +798,16 @@ def _build_tree_splice_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_
     h_ctab = min(d_bm - 2.0 * tf_bm - 24.0, max(100.0, float(wc.get("col_shear_tab_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
     t_ctab = max(8.0, float(wc.get("col_shear_tab_thickness_mm", 10.0) or 10.0))
     x_ct = 0.5 * tw_bm + 0.5 * t_ctab
+    _apply_inclined_col_end_fitting(b, bm_obj, item, gap_mm=0.0)
+    _s_ct_b = _face_s(item, -0.5 * h_ctab)
+    _s_ct_t = _face_s(item, +0.5 * h_ctab)
+    _s_ct_f = max(_s_ct_b, _s_ct_t) + 90.0
     ctab_pl = b.add_plate(
         f"TREE_COLTAB_{tid}", t_ctab,
-        [_pt_local(item, face, x_ct, -0.5 * h_ctab),
-         _pt_local(item, face + 90.0, x_ct, -0.5 * h_ctab),
-         _pt_local(item, face + 90.0, x_ct, +0.5 * h_ctab),
-         _pt_local(item, face, x_ct, +0.5 * h_ctab)],
+        [_pt_local(item, _s_ct_b, x_ct, -0.5 * h_ctab),
+         _pt_local(item, _s_ct_f, x_ct, -0.5 * h_ctab),
+         _pt_local(item, _s_ct_f, x_ct, +0.5 * h_ctab),
+         _pt_local(item, _s_ct_t, x_ct, +0.5 * h_ctab)],
         mat_wb, story, tid, part_class="5",
     )
     if ctab_pl is not None:

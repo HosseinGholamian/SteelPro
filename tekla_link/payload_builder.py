@@ -32,6 +32,9 @@ class TeklaTransferOptions:
     include_gussets: bool = True
     include_fly_braces: bool = True
     include_web_stiffeners: bool = True
+    include_slabs: bool = False
+    slab_system: str = "COMPOSITE_DECK"
+    slab_thickness_mm: float = 0.0
     align_tos: bool = True
 
 
@@ -57,6 +60,7 @@ def build_tekla_frame_payload(
     continuous_summary: Optional[Any] = None,
     gusset_results: Optional[Sequence[Any]] = None,
     beam_bracing_results: Optional[Sequence[Any]] = None,
+    stair_package: Optional[Any] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -942,8 +946,23 @@ def build_tekla_frame_payload(
                         "points_world": _pts3d_g,
                     })
 
-        # ── ۲) مهار جانبی بال تیرها (Fly-Brace — منوی ۸) ─────────────────────
+        # ── ۲) مهار جانبی بال تیرها (Fly-Brace — منوی ۸، هندسه کارگاهی ۱۰۰٪ بدون تداخل و با گاست بالا) ──
         if opts.include_fly_braces and beam_bracing_results:
+            import re as _re_fb
+
+            def _parse_fb_angle_dims(pstr: str) -> Tuple[float, float]:
+                """استخراج دقیق (leg_mm, t_mm) از رشته‌هایی مانند 'L70x7' یا '2×L70x7 (دوطرفه)'."""
+                s_u = str(pstr or "L60x6").upper().replace("×", "X").replace("*", "X").replace(" ", "")
+                m_l = _re_fb.search(r"L(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)(?:X(\d+(?:\.\d+)?))?", s_u)
+                if m_l:
+                    b1 = float(m_l.group(1))
+                    t1 = float(m_l.group(3) if m_l.group(3) else m_l.group(2))
+                    return max(40.0, b1), max(4.0, t1)
+                nums = [float(x) for x in _re_fb.findall(r"\d+(?:\.\d+)?", s_u)]
+                if len(nums) >= 2:
+                    return max(40.0, nums[-2]), max(4.0, nums[-1])
+                return 60.0, 6.0
+
             for _fb in beam_bracing_results:
                 if not getattr(_fb, "bracing_needed", False):
                     continue
@@ -955,8 +974,13 @@ def build_tekla_frame_payload(
                 if _rb_fb is None:
                     continue
 
+                _prof_fb = str(getattr(_fb, "selected_profile", "L60x6") or "L60x6")
+                _leg_fb, _t_ang_fb = _parse_fb_angle_dims(_prof_fb)
                 _paired = int(getattr(_fb, "paired_sides", 1) or 1)
+                if "2×" in _prof_fb or "2X" in _prof_fb.upper() or "دوطرفه" in _prof_fb:
+                    _paired = max(2, _paired)
                 _sides_fb = (("L", 1.0), ("R", -1.0)) if _paired >= 2 else (("L", 1.0),)
+
                 _dx_fb = max(250.0, float(getattr(_fb, "brace_dx_mm", 0.0) or 0.0))
                 _dy_fb = max(200.0, float(getattr(_fb, "brace_dy_mm", 0.0) or 0.0))
                 if _dx_fb < 260.0 or _dy_fb < 210.0:
@@ -966,13 +990,25 @@ def build_tekla_frame_payload(
 
                 _stf_need = bool(getattr(_fb, "stiffener_needed", False))
                 _t_st = max(8.0, float(getattr(_fb, "stiffener_thickness_mm", 10.0) or 10.0))
-                _b_st = max(35.0, min(0.5 * (_rb_fb.bf_mm - _rb_fb.tw_mm) - 4.0, float(getattr(_fb, "stiffener_width_each_mm", 65.0) or 65.0)))
+                _max_fl_ov = max(35.0, 0.5 * (_rb_fb.bf_mm - _rb_fb.tw_mm) - 3.0)
+                _b_st = min(_max_fl_ov, max(float(getattr(_fb, "stiffener_width_each_mm", 65.0) or 65.0), min(_max_fl_ov, 1.55 * _leg_fb)))
                 _h_st = max(60.0, _rb_fb.d_mm - 2.0 * _rb_fb.tf_mm - 4.0)
-                _emb_l = max(100.0, float(getattr(_fb, "embed_plate_l_mm", 150.0) or 150.0))
-                _emb_w = max(100.0, float(getattr(_fb, "embed_plate_w_mm", 150.0) or 150.0))
-                _emb_t = max(8.0, float(getattr(_fb, "embed_plate_t_mm", 10.0) or 10.0))
-                _prof_fb = str(getattr(_fb, "selected_profile", "L60x6") or "L60x6")
+                _t_gus = _t_st if _stf_need else 10.0
+
+                _emb_l = max(160.0, float(getattr(_fb, "embed_plate_l_mm", 180.0) or 180.0))
+                _emb_w = max(160.0, float(getattr(_fb, "embed_plate_w_mm", 180.0) or 180.0))
+                _emb_t = max(10.0, float(getattr(_fb, "embed_plate_t_mm", 12.0) or 12.0))
                 _aw_fb = max(5.0, float(getattr(_fb, "weld_aw_mm", 6.0) or 6.0))
+
+                # ترازهای دقیق بال پایین و زیر صفحه کاشت (مبنای محاسبه کلیرانس بدون بیرون‌زدگی)
+                _y_bf_top = -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm
+                _y_emb_bot = 0.5 * _rb_fb.d_mm - _emb_t
+                _y_emb_mid = 0.5 * _rb_fb.d_mm - 0.5 * _emb_t
+                _x_web_face = 0.5 * _rb_fb.tw_mm
+
+                # ابعاد ورق گاست عمودی زیر صفحه کاشت (FB_TOP_GUS — هم‌صفحه با سخت‌کننده جان FB_WS!)
+                _g_top_w = min(_emb_w - 20.0, max(140.0, 2.2 * _leg_fb))
+                _g_top_h = max(135.0, 1.95 * _leg_fb)
 
                 for _idx_st, _s_m in enumerate(_pos_m, start=1):
                     _s_mm = float(_s_m) * 1000.0
@@ -982,8 +1018,8 @@ def build_tekla_frame_payload(
                     _ws_list = []
                     if _stf_need:
                         for _sl, _sx in (("L", 1.0), ("R", -1.0)):
-                            _x_in = _sx * (0.5 * _rb_fb.tw_mm)
-                            _x_out = _sx * (0.5 * _rb_fb.tw_mm + _b_st)
+                            _x_in = _sx * _x_web_face
+                            _x_out = _sx * (_x_web_face + _b_st)
                             _ws_pts = [
                                 [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_in, -0.5 * _h_st)],
                                 [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_out, -0.5 * _h_st)],
@@ -994,36 +1030,119 @@ def build_tekla_frame_payload(
 
                     _legs_list = []
                     for _sl, _sx in _sides_fb:
-                        _x_bot = _sx * (0.5 * _rb_fb.tw_mm + 0.65 * _b_st)
-                        _y_bot = -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm + 25.0
-                        _x_top = _sx * (0.5 * _rb_fb.bf_mm + _dx_fb)
-                        _y_top = 0.5 * _rb_fb.d_mm - 0.5 * _emb_t
-                        _p_bot = [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_bot, _y_bot)]
-                        _p_top = [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_top, _y_top)]
+                        _x_top_abs = 0.5 * _rb_fb.bf_mm + _dx_fb
+                        # تخمین زاویه مایل برای محاسبه کلیرانس دقیق هر ۴ گوشه نبشی (جلوگیری ۱۰۰٪ از برخورد با بال، جان و صفحه کاشت!)
+                        _x_b_est = _x_web_face + 0.55 * _b_st
+                        _dx_est = max(120.0, _x_top_abs - _x_b_est)
+                        _dy_est = max(120.0, (_y_emb_bot - 45.0) - (_y_bf_top + 45.0))
+                        _L_est = _m_p4.hypot(_dx_est, _dy_est)
+                        _cos_a = _dx_est / _L_est
+                        _sin_a = _dy_est / _L_est
+                        _half_l = 0.5 * _leg_fb
 
-                        _tx0, _tx1 = _sx * (0.5 * _rb_fb.tw_mm), _sx * (0.5 * _rb_fb.tw_mm + 90.0)
-                        _ty0, _ty1 = -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm, -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm + 90.0
-                        _tab_pts = [
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx0, _ty0)],
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx1, _ty0)],
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx1, _ty1)],
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx0, _ty1)],
+                        # نقطه شروع پایین: هم گوشه چپ از جان تیر (≥12mm) و هم گوشه پایین از بال پایین (≥12mm) فاصله ایمن دارد
+                        _clr_mm = 12.0
+                        _x_b_abs = _x_web_face + _half_l * _sin_a + _clr_mm
+                        if _x_b_abs > _x_web_face + _b_st - 15.0:
+                            _x_b_abs = max(_x_web_face + _half_l * _sin_a + 6.0, _x_web_face + 0.55 * _b_st)
+                        _y_b = _y_bf_top + _half_l * _cos_a + _clr_mm
+
+                        # نقطه پایان بالا: گوشه بالایی نبشی ≥12mm پایین‌تر از زیر صفحه کاشت FB_EMB و کاملاً روی گاست FB_TOP_GUS!
+                        _y_t = _y_emb_bot - _half_l * _cos_a - _clr_mm
+                        _x_t_abs = _x_top_abs - 10.0
+
+                        # محاسبه بردار +Z_right نبشی در مختصات جهانی برای آفست فلاش روی وجه صاف FB_WS و FB_TOP_GUS (صفر تداخل!)
+                        _p_b0 = _rb_fb.point_from_end("I", _s_mm, _sx * _x_b_abs, _y_b)
+                        _p_t0 = _rb_fb.point_from_end("I", _s_mm, _sx * _x_t_abs, _y_t)
+                        _dv = (_p_t0[0] - _p_b0[0], _p_t0[1] - _p_b0[1], _p_t0[2] - _p_b0[2])
+                        _dlen = max(1e-6, _m_p4.sqrt(_dv[0]**2 + _dv[1]**2 + _dv[2]**2))
+                        _xl = (_dv[0] / _dlen, _dv[1] / _dlen, _dv[2] / _dlen)
+                        # Y_up = normalize(global_Z - (global_Z . X_l) * X_l)
+                        _yz = 1.0 - _xl[2] * _xl[2]
+                        _yu_raw = (-_xl[2] * _xl[0], -_xl[2] * _xl[1], _yz)
+                        _yul = max(1e-6, _m_p4.sqrt(_yu_raw[0]**2 + _yu_raw[1]**2 + _yu_raw[2]**2))
+                        _yu = (_yu_raw[0] / _yul, _yu_raw[1] / _yul, _yu_raw[2] / _yul)
+                        # Z_right = X_l x Y_up (افقی عمود بر صفحه سخت‌کننده FB_WS؛ پشت صاف ساق قائم L در -0.5*leg قرار دارد)
+                        _zr_raw = (
+                            _xl[1] * _yu[2] - _xl[2] * _yu[1],
+                            _xl[2] * _yu[0] - _xl[0] * _yu[2],
+                            _xl[0] * _yu[1] - _xl[1] * _yu[0],
+                        )
+                        _zrl = max(1e-6, _m_p4.sqrt(_zr_raw[0]**2 + _zr_raw[1]**2 + _zr_raw[2]**2))
+                        _zr = (_zr_raw[0] / _zrl, _zr_raw[1] / _zrl, _zr_raw[2] / _zrl)
+
+                        _off_face = 0.5 * _t_gus + 0.5 * _leg_fb
+                        _p_bot = [round(_p_b0[k] + _off_face * _zr[k], 2) for k in range(3)]
+                        _p_top = [round(_p_t0[k] + _off_face * _zr[k], 2) for k in range(3)]
+
+                        # گوشواره پایین فقط در حالتی ساخته می‌شود که سخت‌کننده جان وجود نداشته باشد (حذف همپوشانی داخل FB_WS!)
+                        _tab_pts = []
+                        if not _stf_need:
+                            _h_tab = max(130.0, 1.9 * _leg_fb)
+                            _w_tab = min(_max_fl_ov, max(95.0, 1.55 * _leg_fb))
+                            _tx0, _tx1 = _sx * _x_web_face, _sx * (_x_web_face + _w_tab)
+                            _ty0, _ty1 = _y_bf_top, _y_bf_top + _h_tab
+                            _tab_pts = [
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx0, _ty0)],
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx1, _ty0)],
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx1, _ty1)],
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx0, _ty1)],
+                            ]
+
+                        # ورق گاست عمودی بالا زیر صفحه کاشت (FB_TOP_GUS — هم‌صفحه و هم‌ضخامت با FB_WS!)
+                        _x_top_s = _sx * _x_top_abs
+                        _tg_x0 = _x_top_s - 0.5 * _g_top_w
+                        _tg_x1 = _x_top_s + 0.5 * _g_top_w
+                        _top_gus_pts = [
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tg_x0, _y_emb_bot - _g_top_h)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tg_x1, _y_emb_bot - _g_top_h)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tg_x1, _y_emb_bot)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tg_x0, _y_emb_bot)],
                         ]
+
+                        # صفحه کاشت افقی زیر دال (FB_EMB)
                         _emb_pts = [
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm - 0.5 * _emb_l, _x_top - 0.5 * _emb_w, _y_top)],
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + 0.5 * _emb_l, _x_top - 0.5 * _emb_w, _y_top)],
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + 0.5 * _emb_l, _x_top + 0.5 * _emb_w, _y_top)],
-                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm - 0.5 * _emb_l, _x_top + 0.5 * _emb_w, _y_top)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm - 0.5 * _emb_l, _x_top_s - 0.5 * _emb_w, _y_emb_mid)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + 0.5 * _emb_l, _x_top_s - 0.5 * _emb_w, _y_emb_mid)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + 0.5 * _emb_l, _x_top_s + 0.5 * _emb_w, _y_emb_mid)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm - 0.5 * _emb_l, _x_top_s + 0.5 * _emb_w, _y_emb_mid)],
+                        ]
+                        # گل‌میخ‌های برش‌گیر کله‌دار (Headed Studs — ۴ عدد روی وجه بالایی صفحه کاشت FB_EMB به سمت داخل بتن دال!)
+                        _st_n = min(4, max(2, int(getattr(_fb, "stud_count", 4) or 4)))
+                        _st_d = max(12.0, float(getattr(_fb, "stud_diam_mm", 16.0) or 16.0))
+                        _st_h = max(65.0, float(getattr(_fb, "stud_hef_mm", 100.0) or 100.0))
+                        _st_hd = round(max(_st_d + 10.0, 1.65 * _st_d), 0)
+                        _st_hh = 10.0
+                        _y_emb_top = _y_emb_mid + 0.5 * _emb_t
+                        _st_offs = (
+                            [(-0.28 * _emb_l, -0.28 * _emb_w), (0.28 * _emb_l, -0.28 * _emb_w),
+                             (0.28 * _emb_l, 0.28 * _emb_w), (-0.28 * _emb_l, 0.28 * _emb_w)]
+                            if _st_n >= 4 else
+                            [(-0.26 * _emb_l, 0.0), (0.26 * _emb_l, 0.0)]
+                        )
+                        _studs_list = [
+                            {
+                                "p_base": [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + ds_l, _x_top_s + dx_w, _y_emb_top)],
+                                "p_shank_top": [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + ds_l, _x_top_s + dx_w, _y_emb_top + _st_h - _st_hh)],
+                                "p_head_top": [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + ds_l, _x_top_s + dx_w, _y_emb_top + _st_h)],
+                                "d_mm": round(_st_d, 1),
+                                "head_d_mm": round(_st_hd, 1),
+                            }
+                            for ds_l, dx_w in _st_offs
                         ]
                         _legs_list.append({
                             "side": _sl,
                             "profile": _prof_fb,
+                            "leg_mm": round(_leg_fb, 1),
                             "p_bot": _p_bot,
                             "p_top": _p_top,
-                            "tab_t_mm": 10.0,
+                            "tab_t_mm": round(_t_gus, 1),
                             "tab_pts_world": _tab_pts,
+                            "top_gus_t_mm": round(_t_gus, 1),
+                            "top_gus_pts_world": _top_gus_pts,
                             "emb_t_mm": round(_emb_t, 1),
                             "emb_pts_world": _emb_pts,
+                            "studs": _studs_list,
                         })
 
                     _p_st = [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, 0.0, 0.0)]
@@ -1038,6 +1157,7 @@ def build_tekla_frame_payload(
                         "web_stiffeners": _ws_list,
                         "legs": _legs_list,
                     })
+
 
         # ── ۳) سخت‌کننده‌های عرضی جان تیر (منوی ۷ — Transverse Web Stiffeners) ──
         if opts.include_web_stiffeners and stiffener_results:
@@ -1281,6 +1401,103 @@ def build_tekla_frame_payload(
                     ci["main_beam_id"] = _resolve_seg_id(ci["main_beam_id"], pt_xyz=ci["p_cross_tos"])
                 continuous_conns_out.append(ci)
 
+    # ==========================================================================
+    # محاسبه دقیق هندسه دیواره ستون‌های مایل (مانند D4, D9, D11, D5 با شیب 23.8°)
+    # برای تنظیم دقیق Cutback تیرها + BFP/WFP/Tree و نشیمن تقویت‌شده روی دیواره مایل (صفر نفوذ و صفر شناوری!)
+    # ==========================================================================
+    import math as _m_incl
+    _incl_col_info: Dict[str, Dict[str, float]] = {}
+    for _ci in columns_out:
+        if not _ci.get("is_inclined", False):
+            continue
+        _p0c, _p1c = _ci["start"], _ci["end"]
+        if _p1c[2] < _p0c[2]:
+            _p0c, _p1c = _p1c, _p0c
+        _dzc = float(_p1c[2] - _p0c[2])
+        _dxc = float(_p1c[0] - _p0c[0])
+        _dyc = float(_p1c[1] - _p0c[1])
+        if _dzc > 200.0 and _m_incl.hypot(_dxc, _dyc) > 20.0:
+            _incl_col_info[str(_ci["id"])] = {
+                "slope_x": _dxc / _dzc,
+                "slope_y": _dyc / _dzc,
+                "z_top": float(_p1c[2]),
+                "z_bot": float(_p0c[2]),
+                "d_mm": float(_ci.get("d_mm", 750.0) or 750.0),
+                "bf_mm": float(_ci.get("bf_mm", 750.0) or 750.0),
+            }
+
+    if _incl_col_info:
+        def _attach_incl_meta(conn_it: Dict[str, Any]) -> Optional[Dict[str, float]]:
+            cid_s = str(conn_it.get("support_id") or "")
+            ic = _incl_col_info.get(cid_s)
+            if ic is None:
+                return None
+            u_in = conn_it.get("u_in") or [1.0, 0.0, 0.0]
+            m_par = ic["slope_x"] * float(u_in[0]) + ic["slope_y"] * float(u_in[1])
+            if abs(m_par) < 0.015:
+                return None
+            h_base = float(conn_it.get("face_mm", 0.5 * ic["d_mm"]) or (0.5 * ic["d_mm"]))
+            h_horiz = h_base * _m_incl.sqrt(1.0 + m_par * m_par)
+            z_cl = float(conn_it["p_node"][2])
+            d_bm = float(conn_it.get("d_mm", 500.0) or 500.0)
+            s_top = h_horiz + m_par * ((z_cl + 0.5 * d_bm) - ic["z_top"])
+            s_bot = h_horiz + m_par * ((z_cl - 0.5 * d_bm) - ic["z_top"])
+            conn_it["col_incl_slope_par"] = round(m_par, 6)
+            conn_it["col_incl_h_horiz_mm"] = round(h_horiz, 2)
+            conn_it["col_incl_z_top_mm"] = round(ic["z_top"], 2)
+            conn_it["col_incl_face_top_mm"] = round(s_top, 2)
+            conn_it["col_incl_face_bot_mm"] = round(s_bot, 2)
+            return {"m_par": m_par, "s_top": s_top, "s_bot": s_bot, "h_horiz": h_horiz}
+
+        _bm_by_id_incl = {b["id"]: b for b in beams_out}
+
+        for _sc_i in simple_conns_out:
+            if (_sc_i.get("support_kind") or "").upper() != "COLUMN":
+                continue
+            _im = _attach_incl_meta(_sc_i)
+            if _im is None:
+                continue
+            # در سمت +Y (ستون به سمت تیر خم شده در بالا: m_par > 0)، تیر باید از s_top + 15mm شروع شود تا با گوشه بالای ستون تداخل نکند!
+            _gap_s = max(15.0, float(_sc_i.get("gap_mm", 15.0) or 15.0))
+            if _im["m_par"] > 0.015:
+                _new_cb = round(_im["s_top"] + _gap_s, 2)
+                _sc_i["cutback_mm"] = _new_cb
+                _bo = _bm_by_id_incl.get(_sc_i["beam_id"])
+                if _bo is not None:
+                    _u = _sc_i["u_in"]
+                    _pn = _sc_i["p_node"]
+                    _ep = [round(_pn[k] + _u[k] * _new_cb, 2) for k in range(3)]
+                    if _sc_i["end_tag"] == "I":
+                        _bo["start"] = _ep
+                    else:
+                        _bo["end"] = _ep
+
+        for _rc_i in rigid_conns_out:
+            _im = _attach_incl_meta(_rc_i)
+            if _im is None:
+                continue
+            # برای تیرهای سمت -Y (m_par < 0 مثل B178 روی D4): شروع هندل تیر روی s_top قرار می‌گیرد تا Fitting مایل در conn_rigid_native کل سر تیر را موازی دیواره مایل ببرد!
+            _bo = _bm_by_id_incl.get(_rc_i["beam_id"])
+            if _bo is not None and _im["m_par"] < -0.015:
+                _s_hdl = max(120.0, _im["s_top"] - 10.0)
+                _u = _rc_i["u_in"]
+                _pn = _rc_i["p_node"]
+                _ep = [round(_pn[k] + _u[k] * _s_hdl, 2) for k in range(3)]
+                if _rc_i["end_tag"] == "I":
+                    _bo["start"] = _ep
+                else:
+                    _bo["end"] = _ep
+
+    floor_slabs_out: List[Dict[str, Any]] = []
+    if opts.include_slabs:
+        from tekla_link.slab_deck_native import build_floor_slabs_payload
+        floor_slabs_out = build_floor_slabs_payload(
+            snap, [s for s, _ in story_elevs],
+            slab_system=opts.slab_system,
+            slab_thickness_mm=opts.slab_thickness_mm,
+            stair_package=stair_package,
+        )
+
     return {
         "schema_version": "1.0",
         "phase": "PHASE2_NATIVE_FRAME_AND_SIMPLE_CONNS",
@@ -1299,6 +1516,8 @@ def build_tekla_frame_payload(
         "gusset_plates": gusset_plates_out,
         "fly_braces": fly_braces_out,
         "web_stiffeners": web_stiffeners_out,
+        "floor_slabs": floor_slabs_out,
+        "cleanup_slabs_if_empty": True,
         "split_parent_ids": split_parent_ids_out,
         "beam_copes": beam_copes_out,
         "neighbor_flange_cuts": neighbor_flange_cuts_out,

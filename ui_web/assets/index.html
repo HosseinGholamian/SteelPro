@@ -1405,6 +1405,15 @@
             <label class="chk"><input type="checkbox" id="ifcWelds" checked /> جوش‌های سه‌بعدی (Fillet/CJP)</label>
             <label class="chk"><input type="checkbox" id="ifcClashMarkers" /> نشانگر تداخل‌ها در ۳بعدی</label>
             <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
+            <label class="chk"><input type="checkbox" id="ifcSlabs" checked /> بتن سقف و دال طبقات</label>
+            <div class="field"><label>سیستم سقف:</label>
+              <select id="ifcSlabType" style="width:165px;">
+                <option value="COMPOSITE_DECK" selected>عرشه فولادی (Metal Deck)</option>
+                <option value="SOLID_SLAB">دال بتنی توپر (Solid Slab)</option>
+                <option value="CHROMITE_JOIST">تیرچه بلوک / کرومیت</option>
+                <option value="WAFFLE_SLAB">دال مجوف دوطرفه (وافل)</option>
+              </select>
+            </div>
           </div>
           <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
             <button class="btn btn-info" id="btnExportIfc4" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>

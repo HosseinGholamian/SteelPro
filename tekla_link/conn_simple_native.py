@@ -686,6 +686,17 @@ def _web_center_and_max_h(item: Dict[str, Any]) -> Tuple[float, float]:
     return 0.5 * (y_top + y_bot), max(60.0, y_top - y_bot)
 
 
+def _face_s_incl(item: Dict[str, Any], y_loc: float) -> Optional[float]:
+    """فاصله دقیق s تا دیواره واقعی ستون مایل در تراز عمودی محلی y_loc (None اگر ستون قائم باشد)."""
+    m_par = float(item.get("col_incl_slope_par", 0.0) or 0.0)
+    if abs(m_par) < 0.015:
+        return None
+    h_h = float(item.get("col_incl_h_horiz_mm", item["face_mm"]) or item["face_mm"])
+    z_top = float(item.get("col_incl_z_top_mm", float(item["p_node"][2]) + 0.5 * float(item["d_mm"])))
+    dz = (float(item["p_node"][2]) + float(y_loc)) - z_top
+    return round(h_h + m_par * dz, 2)
+
+
 def _col_ray_exit_s(item: Dict[str, Any], x_off_mm: float) -> Optional[float]:
     """
     محاسبه دقیق فاصله s روی خط P(s) = x_off_mm*vx_in + s*u_in تا وجه بیرونی مستطیل ستون
@@ -1296,6 +1307,26 @@ def _build_top_clip_angle(
     face, d_bm, bf_bm = float(item["face_mm"]), float(item["d_mm"]), float(item["bf_mm"])
     cutback = float(item.get("cutback_mm", face + 15.0) or (face + 15.0))
     w_clip = max(60.0, min(bf_bm * 0.85, 120.0))
+    # اگر تکیه‌گاه ستون مایل است (برش افقی در Z_top): به‌جای ساق عمودی معلق بالای ستون، ورق مهار افقی TOP_TIE روی بال بالا و جداره ستون جوش می‌شود!
+    _s_tc_incl = _face_s_incl(item, 0.5 * d_bm)
+    if _s_tc_incl is not None:
+        _t_tie = 10.0
+        _y_tie = 0.5 * d_bm + 0.5 * _t_tie
+        _s0_t = _s_tc_incl - 65.0
+        _s1_t = max(cutback + 90.0, _s_tc_incl + 105.0)
+        _tie_pl = b.add_contour_plate(
+            f"TOP_TIE_INCL_{item['type_id']}", _t_tie,
+            [_pt_local(item, _s0_t, -0.5 * w_clip, _y_tie),
+             _pt_local(item, _s1_t, -0.5 * w_clip, _y_tie),
+             _pt_local(item, _s1_t, +0.5 * w_clip, _y_tie),
+             _pt_local(item, _s0_t, +0.5 * w_clip, _y_tie)],
+            mat, item["story"], item["type_id"], part_class=cls_c,
+        )
+        if _tie_pl is not None:
+            b.add_weld(pri_obj, _tie_pl, 6.0, shop_weld=False, both_sides=False)
+            b.add_weld(sec_obj, _tie_pl, 5.0, shop_weld=False, both_sides=False)
+        return
+
     s_tc = _col_ray_exit_s(item, 0.0) if (item.get("support_kind") or "").upper() == "COLUMN" else face
     s_tc = face if s_tc is None else s_tc
 
@@ -1404,9 +1435,16 @@ def _build_stiffened_seat(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj
     # لبه جلویی نشیمن باید حداقل bs_mm از محل واقعی شروع تیر (cutback - gap) جلوتر باشد تا تیر کامل رویش بنشیند!
     s_front = max(face + bs_mm, cutback + bs_mm - 15.0)
 
-    # ۱) ورق نشیمن افقی زیر بال پایین (با لبه پشتی دقیق منطبق بر محیط واقعی ستون حتی در گوشه!)
+    # ۱) ورق نشیمن افقی زیر بال پایین (با لبه پشتی دقیق منطبق بر محیط واقعی ستون — حتی ستون مایل ۲۳.۸°!)
     y_sp = -0.5 * d_bm - 0.5 * tp_mm
-    back_pts = _col_seat_back_contour(item, w_seat, y_sp)
+    s_incl_seat = _face_s_incl(item, y_sp)
+    if s_incl_seat is not None:
+        back_pts = [
+            _pt_local(item, s_incl_seat, -0.5 * w_seat, y_sp),
+            _pt_local(item, s_incl_seat, +0.5 * w_seat, y_sp),
+        ]
+    else:
+        back_pts = _col_seat_back_contour(item, w_seat, y_sp)
     seat_poly = list(back_pts) + [
         _pt_local(item, s_front, +0.5 * w_seat, y_sp),
         _pt_local(item, s_front, -0.5 * w_seat, y_sp),
@@ -1416,22 +1454,27 @@ def _build_stiffened_seat(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj
         return False
     b.add_weld(pri_obj, seat_pl, aw_c, shop_weld=True, both_sides=True)
 
-    # ۲) ۱ تا ۳ لچکی سخت‌کننده ذوزنقه‌ای واقعی (۵ رأسی — هر لچکی دقیقاً تا وجه واقعی ستون در x_off خودش!)
+    # ۲) ۱ تا ۳ لچکی سخت‌کننده ذوزنقه‌ای واقعی (۵ رأسی — لبه پشتی ۱۰۰٪ فلاش روی دیواره قائم یا مایل ستون!)
     hs1 = round(max(40.0, 0.35 * hs_mm), 1)
     y_under = -0.5 * d_bm - tp_mm
     xs_st = [0.0] if n_st == 1 else ([-0.26 * w_seat, 0.26 * w_seat] if n_st == 2 else [-0.30 * w_seat, 0.0, 0.30 * w_seat])
+    s_incl_st_top = _face_s_incl(item, y_under)
+    s_incl_st_bot = _face_s_incl(item, y_under - hs_mm)
     for idx_s, x_off in enumerate(xs_st):
-        s_bk = _col_ray_exit_s(item, x_off)
-        if s_bk is None:
-            s_bk = face
-        st_span = max(80.0, s_front - s_bk)
-        bs1_loc = round(max(40.0, 0.40 * st_span), 1)
+        if s_incl_st_top is not None and s_incl_st_bot is not None:
+            s_bk_top, s_bk_bot = s_incl_st_top, s_incl_st_bot
+        else:
+            s_bk_v = _col_ray_exit_s(item, x_off)
+            s_bk_top = face if s_bk_v is None else s_bk_v
+            s_bk_bot = s_bk_top
+        st_span = max(80.0, s_front - s_bk_top)
+        bs1_loc = round(max(40.0, 0.38 * st_span), 1)
         trap_pts = [
-            _pt_local(item, s_bk, x_off, y_under),
+            _pt_local(item, s_bk_top, x_off, y_under),
             _pt_local(item, s_front, x_off, y_under),
             _pt_local(item, s_front, x_off, y_under - hs1),
-            _pt_local(item, s_bk + bs1_loc, x_off, y_under - hs_mm),
-            _pt_local(item, s_bk, x_off, y_under - hs_mm),
+            _pt_local(item, s_bk_bot + bs1_loc, x_off, y_under - hs_mm),
+            _pt_local(item, s_bk_bot, x_off, y_under - hs_mm),
         ]
         st_pl = b.add_contour_plate(f"{ct}_STIFF{idx_s+1}_{tid}", ts_mm, trap_pts, mat, story, tid, part_class=cls_c)
         if st_pl is not None:

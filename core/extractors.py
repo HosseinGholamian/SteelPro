@@ -749,8 +749,110 @@ class ModelExtractor:
             if t_path:
                 self.extract_tashdid_from_separate_edb(snap, t_path)
 
+        self._extract_slabs_and_openings(snap)
         snap.diagnostics = self.diag.to_list()
         return snap
+
+    def _extract_slabs_and_openings(self, snap: StructuralModelSnapshot) -> None:
+        """استخراج اختیاری و سریع پنل‌های دال کف و بازشوها (AreaObj) از ETABS برای مدل‌سازی بومی سقف در Tekla."""
+        try:
+            sm = getattr(self.client, "sap_model", None)
+            if sm is None or not hasattr(sm, "AreaObj"):
+                return
+            ao = sm.AreaObj
+            pa = getattr(sm, "PropArea", None)
+            res = ao.GetNameList()
+            if not res or len(res) < 2 or not res[1]:
+                return
+            names = list(res[1])
+            from core.models import SlabData
+            thick_cache: Dict[str, Tuple[float, str]] = {}
+
+            for nm in names:
+                try:
+                    # بررسی بازشو بودن
+                    is_op = False
+                    try:
+                        ro = ao.GetOpening(nm)
+                        if isinstance(ro, (list, tuple)) and len(ro) >= 1:
+                            is_op = bool(ro[0])
+                    except Exception:
+                        pass
+
+                    rp = ao.GetPoints(nm)
+                    if not rp or len(rp) < 2 or not rp[1]:
+                        continue
+                    pt_names = list(rp[1])
+                    if len(pt_names) < 3:
+                        continue
+                    coords = []
+                    zs = []
+                    for pnm in pt_names:
+                        rc = sm.PointObj.GetCoordCartesian(pnm)
+                        if rc and len(rc) >= 3:
+                            coords.append((float(rc[0]), float(rc[1])))
+                            zs.append(float(rc[2]))
+                    if len(coords) < 3 or not zs:
+                        continue
+                    # فقط المان‌های افقی (سقف/دال — نه دیوارهای قائم!)
+                    if (max(zs) - min(zs)) > 0.25:
+                        continue
+                    z_avg = sum(zs) / len(zs)
+
+                    story_nm = ""
+                    try:
+                        rs = ao.GetLabelFromName(nm)
+                        if rs and len(rs) >= 2:
+                            story_nm = str(rs[1] or "")
+                    except Exception:
+                        pass
+                    if not story_nm:
+                        continue
+
+                    sec_nm = ""
+                    try:
+                        rpr = ao.GetProperty(nm)
+                        if rpr and len(rpr) >= 1:
+                            sec_nm = str(rpr[0] or "")
+                    except Exception:
+                        pass
+
+                    t_mm, stype = 150.0, "SLAB"
+                    if sec_nm and not is_op:
+                        if sec_nm in thick_cache:
+                            t_mm, stype = thick_cache[sec_nm]
+                        elif pa is not None:
+                            try:
+                                rsl = pa.GetSlab(sec_nm)
+                                if rsl and len(rsl) >= 4 and float(rsl[3] or 0) > 0:
+                                    t_mm = float(rsl[3]) * 1000.0
+                                    stype = "SLAB"
+                            except Exception:
+                                try:
+                                    rdk = pa.GetDeck(sec_nm)
+                                    if rdk and len(rdk) >= 4:
+                                        t_mm = max(100.0, float(rdk[3] or 0.12) * 1000.0)
+                                        stype = "DECK"
+                                except Exception:
+                                    pass
+                            thick_cache[sec_nm] = (t_mm, stype)
+
+                    snap.slabs[str(nm)] = SlabData(
+                        name=str(nm),
+                        story=story_nm,
+                        section_name=sec_nm,
+                        is_opening=is_op,
+                        thickness_mm=round(t_mm, 1),
+                        slab_type="OPENING" if is_op else stype,
+                        z_m=round(z_avg, 4),
+                        points_xy_m=coords,
+                    )
+                except Exception:
+                    continue
+            if snap.slabs:
+                self.log.info(f"تعداد پنل‌های دال و بازشوی استخراج‌شده از ETABS: {len(snap.slabs)}")
+        except Exception:
+            pass
 
     def _build_joints_topology(self, snap: StructuralModelSnapshot) -> None:
         """ساخت کامل گره‌ها (تیرهای گیردار X/Y، ستون بالا/پایین، مهاربندها) کاملاً در حافظه."""

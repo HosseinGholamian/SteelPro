@@ -20,10 +20,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from tekla_link.runtime_loader import TeklaRuntimeHandle, load_tekla_runtime
-from tekla_link.conn_simple_native import apply_all_simple_connections_native, index_existing_tekla_parts
+from tekla_link.conn_simple_native import _safe_get_uda_str, apply_all_simple_connections_native, index_existing_tekla_parts
 from tekla_link.conn_rigid_native import apply_all_rigid_and_panel_zones_native
 from tekla_link.conn_continuous_native import apply_all_continuous_connections_native
 from tekla_link.bracing_flybrace_native import apply_all_bracing_flybrace_stiffeners_native
+from tekla_link.slab_deck_native import apply_all_floor_slabs_native
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -169,6 +170,70 @@ def _align_column_to_etabs_angle(rt: TeklaRuntimeHandle, col_obj: Any, item: Dic
         pass
 
 
+def _sync_inclined_column_horizontal_cuts(rt: TeklaRuntimeHandle, col_obj: Any, item: Dict[str, Any]) -> None:
+    """
+    برش افقی قطعی دو سر ستون مایل (مانند D4, D9, D11, D5) دقیقاً در ترازهای Z_bot و Z_top با TSM.CutPlane:
+      - ابتدا دو انتهای ستون مایل در امتداد محور خودش به اندازه ext = 0.5*max(d,bf)*tan(alpha) + 120mm امتداد داده می‌شود
+        تا هیچ گوشه‌ای کوتاه‌تر از تراز کف/سقف نماند.
+      - سپس با ۲ صفحه TSM.CutPlane (در Z_top با نرمال +Z برای حذف بالای سقف، و در Z_bot با نرمال -Z برای حذف زیر کف)
+        بریده می‌شود تا دهانه بالایی ستون مایل ۱۰۰٪ تخت و هم‌تراز T.O.S. طبقه باشد!
+    """
+    if not item.get("is_inclined", False) or col_obj is None:
+        return
+    try:
+        TSM, TSG = rt.TSM, rt.TSG
+        p0 = [float(item["start"][k]) for k in range(3)]
+        p1 = [float(item["end"][k]) for k in range(3)]
+        if p1[2] < p0[2]:
+            p0, p1 = p1, p0
+        dx, dy, dz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+        dh = math.hypot(dx, dy)
+        if dz < 200.0 or dh < 20.0:
+            return
+        L = math.sqrt(dx * dx + dy * dy + dz * dz)
+        ux, uy, uz = dx / L, dy / L, dz / L
+        hc = 0.5 * max(float(item.get("d_mm", 750.0) or 750.0), float(item.get("bf_mm", 750.0) or 750.0))
+        ext = hc * (dh / dz) + 120.0
+
+        col_obj.StartPoint = TSG.Point(p0[0] - ux * ext, p0[1] - uy * ext, p0[2] - uz * ext)
+        col_obj.EndPoint = TSG.Point(p1[0] + ux * ext, p1[1] + uy * ext, p1[2] + uz * ext)
+        col_obj.Modify()
+
+        # پاکسازی CutPlane/Fittingهای قبلی این ستون (ضد تکرار)
+        try:
+            en = col_obj.GetBooleans()
+            olds = []
+            while en.MoveNext():
+                bo = en.Current
+                if bo is not None and _safe_get_uda_str(bo, "SCP_ROLE") in ("INCL_COL_FIT", "INCL_COL_CUT"):
+                    olds.append(bo)
+            for bo in olds:
+                try:
+                    bo.Delete()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        cut_cls = getattr(TSM, "CutPlane", None) or getattr(TSM, "Fitting", None)
+        if cut_cls is None:
+            return
+
+        # ۱) برش افقی بالا در Z_top: نرمال (AxisX × AxisY = +Z) قسمت بالای تراز سقف را حذف می‌کند!
+        # ۲) برش افقی پایین در Z_bot: نرمال (AxisX × AxisY = -Z) قسمت زیر تراز کف را حذف می‌کند!
+        for pt_c, ay_vec in ((p1, (0.0, 1.0, 0.0)), (p0, (0.0, -1.0, 0.0))):
+            cp = cut_cls()
+            cp.Father = col_obj
+            cp.Plane = TSM.Plane()
+            cp.Plane.Origin = TSG.Point(pt_c[0], pt_c[1], pt_c[2])
+            cp.Plane.AxisX = TSG.Vector(1.0, 0.0, 0.0)
+            cp.Plane.AxisY = TSG.Vector(ay_vec[0], ay_vec[1], ay_vec[2])
+            if cp.Insert():
+                _safe_set_uda(cp, "SCP_ROLE", "INCL_COL_CUT")
+                _safe_set_uda(cp, "SCP_STORY", str(item.get("story", "")))
+    except Exception:
+        pass
+
 def _insert_column(rt: TeklaRuntimeHandle, item: Dict[str, Any]) -> Optional[Any]:
     TSM, TSG = rt.TSM, rt.TSG
     p1 = TSG.Point(float(item["start"][0]), float(item["start"][1]), float(item["start"][2]))
@@ -195,6 +260,7 @@ def _insert_column(rt: TeklaRuntimeHandle, item: Dict[str, Any]) -> Optional[Any
             return None
 
     _align_column_to_etabs_angle(rt, col, item)
+    _sync_inclined_column_horizontal_cuts(rt, col, item)
     _safe_set_uda(col, "SCP_ID", item["id"])
     _safe_set_uda(col, "SCP_STORY", item["story"])
     _safe_set_uda(col, "SCP_SECTION", item["section_etabs"])
@@ -392,6 +458,7 @@ def execute_send_frame(
     for idx, c in enumerate(cols):
         if c["id"] in part_obj_by_id:
             _align_column_to_etabs_angle(rt, part_obj_by_id[c["id"]], c)
+            _sync_inclined_column_horizontal_cuts(rt, part_obj_by_id[c["id"]], c)
             reused_count += 1
         else:
             obj = _insert_column(rt, c)
@@ -509,6 +576,18 @@ def execute_send_frame(
         )
         bf_stats_dict = bf_st.to_dict()
 
+    slab_items = payload.get("floor_slabs") or []
+    slab_stats_dict: Dict[str, Any] = {}
+    if slab_items or payload.get("cleanup_slabs_if_empty", False):
+        if slab_items:
+            _prog(94, f"ساخت بومی سقف و دال طبقات ({len(slab_items)} چشمه — {slab_items[0].get('slab_system', '')})...")
+        rt.model.CommitChanges()
+        sl_st = apply_all_floor_slabs_native(
+            rt, slab_items, replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=94, pct_end=97,
+        )
+        slab_stats_dict = sl_st.to_dict()
+
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
     elapsed = round(time.perf_counter() - t0, 2)
@@ -530,6 +609,7 @@ def execute_send_frame(
         "rigid_and_pz": rc_stats_dict,
         "continuous_connections": cc_stats_dict,
         "bracing_and_flybrace": bf_stats_dict,
+        "floor_slabs": slab_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }

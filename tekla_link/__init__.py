@@ -74,6 +74,7 @@ class TeklaLiveBridgeController:
         continuous_summary: Optional[Any] = None,
         gusset_results: Optional[Sequence[Any]] = None,
         beam_bracing_results: Optional[Sequence[Any]] = None,
+        stair_package: Optional[Any] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
         worker_cmd: str = "send_frame",
@@ -94,6 +95,7 @@ class TeklaLiveBridgeController:
             continuous_summary=continuous_summary,
             gusset_results=gusset_results,
             beam_bracing_results=beam_bracing_results,
+            stair_package=stair_package,
             options=opts,
             preferred_simple_mode=preferred_simple_mode,
         )
@@ -145,9 +147,11 @@ class TeklaLiveBridgeController:
                         cc_txt = f" | پیوسته:{cc.get('built_crossings',0)} (Alt1:{cc.get('alt1_built',0)}، Alt2:{cc.get('alt2_built',0)})" if cc else ""
                         bf = st.get("bracing_and_flybrace") or {}
                         bf_txt = f" | گاست:{bf.get('gussets_built',0)}، Fly-Brace:{bf.get('flybraces_built',0)}، سخت‌کننده:{bf.get('web_stiff_plates',0)}" if bf else ""
+                        sl = st.get("floor_slabs") or {}
+                        sl_txt = f" | سقف({sl.get('slab_system','')}):{sl.get('concrete_plates',0)} پنل" if sl.get("concrete_plates", 0) > 0 else ""
                         job_state["msg"] = (
                             f"✔ Tekla {st.get('tekla_version','')} تکمیل شد "
-                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt}{bf_txt})"
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt}{bf_txt}{sl_txt})"
                         )
                         self.log.info(job_state["msg"])
                     else:
@@ -181,6 +185,7 @@ class TeklaLiveBridgeController:
                 "gusset_plates": len(payload.get("gusset_plates") or []),
                 "fly_braces": len(payload.get("fly_braces") or []),
                 "web_stiffeners": len(payload.get("web_stiffeners") or []),
+                "floor_slabs": len(payload.get("floor_slabs") or []),
             },
         }
 

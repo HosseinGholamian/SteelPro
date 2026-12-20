@@ -59,16 +59,23 @@ def _tekla_mat(grade: str) -> str:
 
 
 def _tekla_angle_profile(prof_str: str) -> str:
-    """تبدیل نام نبشی (مثلاً L60x6 یا L80x80x8) به فرمت استاندارد Tekla (L60*60*6)."""
+    """تبدیل ایمن نام نبشی (حتی '2×L70x7 (دوطرفه)' یا 'L80x80x8') به فرمت استاندارد Tekla ('L70*70*7')."""
     s = str(prof_str or "L60x6").upper().replace("×", "X").replace("*", "X").replace(" ", "")
+    m_l = re.search(r"L(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)(?:X(\d+(?:\.\d+)?))?", s)
+    if m_l:
+        b1 = int(round(float(m_l.group(1))))
+        if m_l.group(3):
+            b2 = int(round(float(m_l.group(2))))
+            t = int(round(float(m_l.group(3))))
+        else:
+            b2 = b1
+            t = int(round(float(m_l.group(2))))
+        return f"L{max(40, b1)}*{max(40, b2)}*{max(4, t)}"
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)]
-    if len(nums) >= 3:
-        b1, b2, t = int(round(nums[0])), int(round(nums[1])), int(round(nums[2]))
-    elif len(nums) == 2:
-        b1, b2, t = int(round(nums[0])), int(round(nums[0])), int(round(nums[1]))
-    else:
-        b1, b2, t = 60, 60, 6
-    return f"L{b1}*{b2}*{t}"
+    if len(nums) >= 2:
+        b1, t = int(round(nums[-2])), int(round(nums[-1]))
+        return f"L{max(40, b1)}*{max(40, b1)}*{max(4, t)}"
+    return "L60*60*6"
 
 
 def cleanup_previous_p4_bf_objects(rt: TeklaRuntimeHandle, story_filter: str = "ALL") -> int:
@@ -295,11 +302,12 @@ def apply_all_bracing_flybrace_stiffeners_native(
         aw = float(fb.get("aw_mm", 6.0) or 6.0)
         built_any = False
 
-        # الف) جفت سخت‌کننده عرضی جان تیر در ایستگاه Fly-Brace
-        stiff_objs: List[Any] = []
+        # الف) جفت سخت‌کننده عرضی جان تیر در ایستگاه Fly-Brace (ذخیره به تفکیک سمت L/R برای جوش دقیق به نبشی)
+        ws_by_side: Dict[str, Any] = {}
         for ws in (fb.get("web_stiffeners") or []):
+            sd_ws = str(ws.get("side", ""))
             pl_ws = b.add_plate(
-                name=f"FB_WS_{bm_lbl}_{st_idx}{ws.get('side','')}",
+                name=f"FB_WS_{bm_lbl}_{st_idx}{sd_ws}",
                 t_mm=float(ws.get("t_mm", 10.0) or 10.0),
                 pts_world=ws.get("points_world") or [],
                 material=mat,
@@ -309,12 +317,12 @@ def apply_all_bracing_flybrace_stiffeners_native(
             )
             if pl_ws is not None:
                 stats.flybrace_plates += 1
-                stiff_objs.append(pl_ws)
+                ws_by_side[sd_ws] = pl_ws
                 built_any = True
                 if bm_obj is not None:
                     b.add_weld(bm_obj, pl_ws, aw, shop_weld=True, both_sides=True)
 
-        # ب) عضو(های) مایل نبشی + گوشواره پایین + صفحه کاشت زیر دال
+        # ب) عضو(های) مایل نبشی + گاست عمودی زیر صفحه کاشت + صفحه کاشت زیر دال (با جوش دقیق روی وجوه فلاش)
         for leg in (fb.get("legs") or []):
             side = str(leg.get("side", "L"))
             ang_obj = b.add_angle_beam(
@@ -330,27 +338,34 @@ def apply_all_bracing_flybrace_stiffeners_native(
                 stats.flybrace_angles += 1
                 built_any = True
 
-            tab_pl = b.add_plate(
-                name=f"FB_TAB_{bm_lbl}_{st_idx}{side}",
-                t_mm=float(leg.get("tab_t_mm", 10.0) or 10.0),
-                pts_world=leg.get("tab_pts_world") or [],
-                material=mat,
-                story=story,
-                sub_role="FLY_BRACE_TAB",
-                part_class="8",
-            )
-            if tab_pl is not None:
-                stats.flybrace_plates += 1
-                if bm_obj is not None:
-                    b.add_weld(bm_obj, tab_pl, aw, shop_weld=True, both_sides=True)
-                if ang_obj is not None:
-                    b.add_weld(tab_pl, ang_obj, aw, shop_weld=False, both_sides=False)
-            elif ang_obj is not None and bm_obj is not None:
-                b.add_weld(bm_obj, ang_obj, aw, shop_weld=False, both_sides=False)
+            # تکیه‌گاه پایینی نبشی: سخت‌کننده جان FB_WS همان سمت (اگر هست)؛ در غیر این صورت گوشواره FB_TAB (بدون همپوشانی!)
+            bot_sup_pl = ws_by_side.get(side)
+            tab_pts = leg.get("tab_pts_world") or []
+            if bot_sup_pl is None and len(tab_pts) >= 3:
+                bot_sup_pl = b.add_plate(
+                    name=f"FB_TAB_{bm_lbl}_{st_idx}{side}",
+                    t_mm=float(leg.get("tab_t_mm", 10.0) or 10.0),
+                    pts_world=tab_pts,
+                    material=mat,
+                    story=story,
+                    sub_role="FLY_BRACE_TAB",
+                    part_class="9",
+                )
+                if bot_sup_pl is not None:
+                    stats.flybrace_plates += 1
+                    if bm_obj is not None:
+                        b.add_weld(bm_obj, bot_sup_pl, aw, shop_weld=True, both_sides=True)
 
+            if ang_obj is not None:
+                if bot_sup_pl is not None:
+                    b.add_weld(bot_sup_pl, ang_obj, aw, shop_weld=False, both_sides=False)
+                elif bm_obj is not None:
+                    b.add_weld(bm_obj, ang_obj, aw, shop_weld=False, both_sides=False)
+
+            # صفحه کاشت افقی زیر دال (FB_EMB) + ورق گاست عمودی زیر آن (FB_TOP_GUS)
             emb_pl = b.add_plate(
                 name=f"FB_EMB_{bm_lbl}_{st_idx}{side}",
-                t_mm=float(leg.get("emb_t_mm", 10.0) or 10.0),
+                t_mm=float(leg.get("emb_t_mm", 12.0) or 12.0),
                 pts_world=leg.get("emb_pts_world") or [],
                 material=mat,
                 story=story,
@@ -359,7 +374,63 @@ def apply_all_bracing_flybrace_stiffeners_native(
             )
             if emb_pl is not None:
                 stats.flybrace_plates += 1
-                if ang_obj is not None:
+
+            # گل‌میخ‌های برش‌گیر کله‌دار (Headed Studs — میلگرد استوانه‌ای + سرکله پهن جوش‌شده روی FB_EMB به سمت داخل بتن دال!)
+            for idx_sd, sd in enumerate(leg.get("studs") or [], start=1):
+                d_s = int(round(max(12.0, float(sd.get("d_mm", 16.0) or 16.0))))
+                d_hd = int(round(max(d_s + 10.0, float(sd.get("head_d_mm", 26.0) or 26.0))))
+                shk = b.TSM.Beam(b._pt3(sd["p_base"]), b._pt3(sd["p_shank_top"]))
+                shk.Name = f"FB_STUD_{bm_lbl}_{st_idx}{side}_{idx_sd}"
+                shk.Profile.ProfileString = f"D{d_s}"
+                shk.Material.MaterialString = "S235JR"
+                shk.Class = "7"
+                shk.AssemblyNumber.Prefix = "ST"
+                shk.PartNumber.Prefix = "st"
+                shk.Position.Plane = b.TSM.Position.PlaneEnum.MIDDLE
+                shk.Position.Depth = b.TSM.Position.DepthEnum.MIDDLE
+                if shk.Insert():
+                    _safe_set_uda(shk, "SCP_ROLE", "TEKLA_P4_BF")
+                    _safe_set_uda(shk, "SCP_SUBROLE", "FLY_BRACE_STUD")
+                    _safe_set_uda(shk, "SCP_STORY", story)
+                    if emb_pl is not None:
+                        b.add_weld(emb_pl, shk, 5.0, shop_weld=True, both_sides=False)
+                hd = b.TSM.Beam(b._pt3(sd["p_shank_top"]), b._pt3(sd["p_head_top"]))
+                hd.Name = f"FB_STUDHD_{bm_lbl}_{st_idx}{side}_{idx_sd}"
+                hd.Profile.ProfileString = f"D{d_hd}"
+                hd.Material.MaterialString = "S235JR"
+                hd.Class = "7"
+                hd.AssemblyNumber.Prefix = "ST"
+                hd.PartNumber.Prefix = "st"
+                hd.Position.Plane = b.TSM.Position.PlaneEnum.MIDDLE
+                hd.Position.Depth = b.TSM.Position.DepthEnum.MIDDLE
+                if hd.Insert():
+                    _safe_set_uda(hd, "SCP_ROLE", "TEKLA_P4_BF")
+                    _safe_set_uda(hd, "SCP_SUBROLE", "FLY_BRACE_STUD")
+                    _safe_set_uda(hd, "SCP_STORY", story)
+                    if shk is not None:
+                        b.add_weld(shk, hd, 4.0, shop_weld=True, both_sides=False)
+
+            top_gus_pl = None
+            tg_pts = leg.get("top_gus_pts_world") or []
+            if len(tg_pts) >= 3:
+                top_gus_pl = b.add_plate(
+                    name=f"FB_TOPGUS_{bm_lbl}_{st_idx}{side}",
+                    t_mm=float(leg.get("top_gus_t_mm", 10.0) or 10.0),
+                    pts_world=tg_pts,
+                    material=mat,
+                    story=story,
+                    sub_role="FLY_BRACE_TOPGUS",
+                    part_class="9",
+                )
+                if top_gus_pl is not None:
+                    stats.flybrace_plates += 1
+                    if emb_pl is not None:
+                        b.add_weld(emb_pl, top_gus_pl, aw, shop_weld=True, both_sides=True)
+
+            if ang_obj is not None:
+                if top_gus_pl is not None:
+                    b.add_weld(top_gus_pl, ang_obj, aw, shop_weld=False, both_sides=False)
+                elif emb_pl is not None:
                     b.add_weld(emb_pl, ang_obj, aw, shop_weld=False, both_sides=False)
 
         if built_any:

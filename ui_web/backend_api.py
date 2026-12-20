@@ -2387,6 +2387,9 @@ class SteelConnBridgeAPI:
                 include_gussets=bool(od.get("include_gussets", True)),
                 include_fly_braces=bool(od.get("include_fly_braces", True)),
                 include_web_stiffeners=bool(od.get("include_web_stiffeners", True)),
+                include_slabs=bool(od.get("include_slabs", False)),
+                slab_system=str(od.get("slab_system", "COMPOSITE_DECK") or "COMPOSITE_DECK"),
+                slab_thickness_mm=float(od.get("slab_thickness_mm", 0.0) or 0.0),
                 align_tos=True,
             )
             # اجرای خودکار چشمه اتصال (منوی ۶) در صورت روشن بودن تیک چشمه اتصال و خالی بودن pz_results
@@ -2437,6 +2440,7 @@ class SteelConnBridgeAPI:
                 continuous_summary=self.continuous_summary,
                 gusset_results=self.gusset_results or None,
                 beam_bracing_results=self.beam_bracing_results or None,
+                stair_package=self.stair_package,
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )

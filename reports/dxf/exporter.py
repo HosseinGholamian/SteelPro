@@ -146,7 +146,7 @@ def export_dxf_package(
             if tot_cn > 0:
                 fp = out_path / "03_Connections_And_PanelZone.dxf"
                 doc_cn.saveas(fp)
-                res.files.append({"name": fp.name, "path": str(fp), "sheets": tot_cn, "desc": "دیتیل اتصالات (صلب S-05 + مفصلی جوشی S-05S + مفصلی پیچی S-05B) + چشمه اتصال + مهار جانبی (mm)"})
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": tot_cn, "desc": "دیتیل اتصالات (صلب S-05 + مفصلی جوشی S-05S + مفصلی پیچی S-05B + پیوسته تیر S-05C) + چشمه اتصال + مهار جانبی (mm)"})
                 res.total_sheets += tot_cn
                 log.info(f"✔ {fp.name} ({tot_cn} شیت)")
 
