@@ -18,6 +18,7 @@ from design.base import (
     CheckItem,
     ConnectionDesignResult,
     calc_fillet_weld_strength_per_m,
+    compute_beam_seismic_demands,
     compute_beam_web_shear_capacity,
     get_beam_sec_and_mat,
     get_plate_fy_fu,
@@ -348,7 +349,25 @@ def analyze_beam_stiffeners_all(
 
         cr = conn_results.get(bname) if conn_results else None
         if cr is not None:
-            vu = float(cr.demands.get("Vf_kN", bm.vu_max_gravity))
+            # همواره برش ظرفیتی واقعی برای خودِ همین تیر محاسبه شود (نه کپی Vf تیر کوتاهِ حاکمِ تیپ از Typifier!)
+            try:
+                ct_u = (getattr(cr, "conn_type", "") or "").upper()
+                sh_m = float(getattr(cr, "sh_m", 0.0) or 0.0)
+                ze_ov = None
+                if ct_u == "RBS":
+                    c_m = float((getattr(cr, "geometry", None) or {}).get("c_mm", 0.0) or 0.0) / 1000.0
+                    ze_ov = max(1e-6, bm.section.z33 - 2.0 * c_m * bm.section.tf * (bm.section.d - bm.section.tf))
+                dem_self = compute_beam_seismic_demands(
+                    bm,
+                    params,
+                    sh_m=sh_m,
+                    ductility=getattr(cr, "ductility", None) or "SMF",
+                    ze_override=ze_ov,
+                    is_wuf_w=(ct_u == "TREE_SPLICE"),
+                )
+                vu = float(dem_self.vf)
+            except Exception:
+                vu = float((cr.demands or {}).get("Vf_kN", bm.vu_max_gravity))
             phi_v = 1.0
         else:
             vu = bm.vu_max_gravity

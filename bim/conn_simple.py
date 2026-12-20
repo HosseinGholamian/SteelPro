@@ -172,10 +172,11 @@ def _build_double_or_single_angle(
 
     y_c, h_max = _web_vertical_center_and_max_h(rb, eg)
     leg = max(50.0, float(g.get("leg_mm", 80.0) or 80.0))
+    leg_sup = max(45.0, min(leg, eg.dist_to_support_end_mm - 6.0)) if (eg.support_kind == "BEAM" and eg.dist_to_support_end_mm < leg + 10.0) else leg
     t_a = max(6.0, float(g.get("t_a_mm", g.get("t_mm", 8.0)) or 8.0))
     L_a = min(h_max, max(80.0, float(g.get("L_mm", min(h_max, 0.68 * rb.d_mm)) or 180.0)))
     face_mm = eg.support_face_mm
-    is_single = ct in ("SIMPLE_1L", "BOLT_1L")
+    is_single = (ct in ("SIMPLE_1L", "BOLT_1L")) or (eg.support_kind == "BEAM" and eg.skew_angle_deg > 5.0)
 
     def _pt_rel(s_mm: float, x_w: float, y_up: float) -> Vec3:
         p = rb.point_from_end(end_tag, s_mm, x_w, y_up)
@@ -188,7 +189,7 @@ def _build_double_or_single_angle(
             tag=f"{rb.beam.label}_{end_tag}_{tid}_AL",
             mat_key=mat_s,
             leg_x_mm=leg,
-            leg_y_mm=leg,
+            leg_y_mm=leg_sup,
             t_mm=t_a,
             length_mm=L_a,
             origin_mm=_pt_rel(face_mm, 0.5 * rb.tw_mm, y_c - 0.5 * L_a),
@@ -208,7 +209,7 @@ def _build_double_or_single_angle(
                 tag=f"{rb.beam.label}_{end_tag}_{tid}_AR",
                 mat_key=mat_s,
                 leg_x_mm=leg,
-                leg_y_mm=leg,
+                leg_y_mm=leg_sup,
                 t_mm=t_a,
                 length_mm=L_a,
                 origin_mm=_pt_rel(face_mm, -0.5 * rb.tw_mm, y_c + 0.5 * L_a),
@@ -311,24 +312,68 @@ def _build_tee_connection(
 
     # profile_t_polygon: بال در x ∈ [-bf/2..bf/2], y ∈ [0..tf], جان در y ∈ [tf..stem_l]
     # با axis_z = +vy_up و ref_x = -vx_in => local_Y = vy_up × (-vx_in) = +u_in!
-    parts.append(
-        w.create_tee_member(
-            name=f"{ct}_Tee_{tid}_{rb.beam.label}_{end_tag}",
-            tag=f"{rb.beam.label}_{end_tag}_{tid}_T",
-            mat_key=mat_s,
-            flange_w_mm=bf_t,
-            depth_mm=stem_l,
-            web_t_mm=ts_t,
-            flange_t_mm=tf_t,
-            length_mm=L_t,
-            origin_mm=_pt_rel(face_mm, 0.5 * rb.tw_mm + 0.5 * ts_t, y_c - 0.5 * L_t),
-            axis_z=vy_up,
-            ref_x=v_scale(vx_in, -1.0),
-            pset_kv=(("ConnType", ct), ("TypeID", tid), ("bf_mm", bf_t), ("stem_mm", stem_l), ("L_mm", L_t)),
-            rel_placement=storey_pl,
+    if eg.support_kind == "BEAM" and eg.skew_angle_deg > 3.0 and (abs(eg.support_dir_xy[0]) + abs(eg.support_dir_xy[1]) > 0.1):
+        sx_d, sy_d = eg.support_dir_xy
+        n_cand = (-sy_d, sx_d, 0.0)
+        if (n_cand[0] * u_in[0] + n_cand[1] * u_in[1]) < 0.0:
+            n_sup = (sy_d, -sx_d, 0.0)
+            t_sup = (-sx_d, -sy_d, 0.0)
+        else:
+            n_sup = n_cand
+            t_sup = (sx_d, sy_d, 0.0)
+        bf_use = min(bf_t, max(50.0, 2.0 * eg.dist_to_support_end_mm - 12.0)) if eg.dist_to_support_end_mm < bf_t else bf_t
+        p_fl_org = _pt_rel(face_mm, 0.0, y_c)
+        parts.append(
+            w.create_plate_box(
+                name=f"{ct}_SkewFlange_{tid}_{rb.beam.label}_{end_tag}",
+                tag=f"{rb.beam.label}_{end_tag}_{tid}_TF",
+                mat_key=mat_s,
+                origin_mm=p_fl_org,
+                axis_z=n_sup,
+                ref_x=t_sup,
+                size_x_mm=bf_use,
+                size_y_mm=L_t,
+                extrude_z_mm=tf_t,
+                pset_kv=(("ConnType", ct), ("TypeID", tid), ("Skew_deg", eg.skew_angle_deg), ("Part", "SkewTeeFlange")),
+                rel_placement=storey_pl,
+            )
         )
-    )
-    stats.tees_count += 1
+        parts.append(
+            w.create_plate_box(
+                name=f"{ct}_SkewStem_{tid}_{rb.beam.label}_{end_tag}",
+                tag=f"{rb.beam.label}_{end_tag}_{tid}_TS",
+                mat_key=mat_s,
+                origin_mm=_pt_rel(face_mm + tf_t, 0.5 * rb.tw_mm + 0.5 * ts_t, y_c),
+                axis_z=u_in,
+                ref_x=vx_in,
+                size_x_mm=ts_t,
+                size_y_mm=L_t,
+                extrude_z_mm=max(45.0, stem_l - tf_t),
+                pset_kv=(("ConnType", ct), ("TypeID", tid), ("Skew_deg", eg.skew_angle_deg), ("Part", "SkewTeeStem")),
+                rel_placement=storey_pl,
+            )
+        )
+        stats.plates_count += 2
+    else:
+        bf_use = min(bf_t, max(50.0, 2.0 * eg.dist_to_support_end_mm - 12.0)) if (eg.support_kind == "BEAM" and eg.dist_to_support_end_mm < bf_t) else bf_t
+        parts.append(
+            w.create_tee_member(
+                name=f"{ct}_Tee_{tid}_{rb.beam.label}_{end_tag}",
+                tag=f"{rb.beam.label}_{end_tag}_{tid}_T",
+                mat_key=mat_s,
+                flange_w_mm=bf_use,
+                depth_mm=stem_l,
+                web_t_mm=ts_t,
+                flange_t_mm=tf_t,
+                length_mm=L_t,
+                origin_mm=_pt_rel(face_mm, 0.5 * rb.tw_mm + 0.5 * ts_t, y_c - 0.5 * L_t),
+                axis_z=vy_up,
+                ref_x=v_scale(vx_in, -1.0),
+                pset_kv=(("ConnType", ct), ("TypeID", tid), ("bf_mm", bf_use), ("stem_mm", stem_l), ("L_mm", L_t)),
+                rel_placement=storey_pl,
+            )
+        )
+        stats.tees_count += 1
 
     if include_bolts and ct == "BOLT_TEE":
         db = max(16.0, float(g.get("d_b_mm", 20.0) or 20.0))
@@ -925,6 +970,9 @@ def build_all_simple_connections(
         st = rb.story
         if st not in storey_ids:
             continue
+        eg_cur = rb.end_i if etag == "I" else rb.end_j
+        if eg_cur.support_kind == "FREE":
+            continue  # انتهای آزاد تیر کنسول بدون ورق/نبشی معلق
         dr = getattr(grp, "design_result", None)
         if dr is None:
             continue

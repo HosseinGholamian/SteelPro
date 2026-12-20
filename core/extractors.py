@@ -593,9 +593,15 @@ class ModelExtractor:
         if total <= 1e-6:
             return "OTHER", "Other", 0.0
 
-        # عضو عمودی (ستون)
-        if horiz < 0.05 * total and abs(dz) > 0.1:
-            return "COLUMN", "Z", 90.0
+        # زاویه عضو نسبت به محور قائم Z (درجه): 0° = کاملاً عمودی، 90° = کاملاً افقی
+        ang_from_vert = math.degrees(math.acos(min(1.0, abs(dz) / total)))
+
+        # عضو عمودی یا ستون کج/مایل معماری (زاویه از قائم <= 25° و بدون عنوان مهاربند/میراگر)
+        is_explicit_brace = ("BRACE" in up_lbl) or ("DAMPER" in up_lbl)
+        if (horiz < 0.05 * total and abs(dz) > 0.1) or (
+            ang_from_vert <= 25.0 and abs(dz) > 0.5 and not is_explicit_brace
+        ):
+            return "COLUMN", "Z", round(90.0 - ang_from_vert, 2)
 
         # عضو افقی (تیر)
         if abs(dz) < 0.05 * total and horiz > 0.1:

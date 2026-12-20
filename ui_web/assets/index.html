@@ -980,6 +980,21 @@
           </div>
 
           <div id="st-plan" class="subtab-pane active">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;background:rgba(14,165,233,0.08);border:1px solid rgba(56,189,248,0.35);border-radius:9px;padding:7px 12px;margin-bottom:8px;">
+              <div class="toolbar" style="gap:6px;flex-wrap:wrap;">
+                <strong style="font-size:12px;color:#38bdf8;">دستگاه‌های راهپله پروژه (چندپله‌ای):</strong>
+                <select id="stActiveSelect" onchange="StairUI.selectStaircase(this.value)" style="min-width:165px;">
+                  <option value="STAIR-1">STAIR-1 (راهپله اصلی ۱)</option>
+                </select>
+                <button class="btn btn-success" style="padding:4px 9px;font-size:11.5px;" onclick="StairUI.addNewStaircase()">＋ افزودن باکس پله جدید</button>
+                <button class="btn btn-danger" style="padding:4px 8px;font-size:11.5px;" onclick="StairUI.deleteActiveStaircase()">🗑 حذف</button>
+              </div>
+              <div class="toolbar" style="gap:6px;">
+                <div class="field"><label>از طبقه:</label><select id="stStoryStart" onchange="StairUI.saveStairMeta()" style="width:115px;"><option value="ALL">همه طبقات</option></select></div>
+                <div class="field"><label>تا طبقه:</label><select id="stStoryEnd" onchange="StairUI.saveStairMeta()" style="width:115px;"><option value="ALL">همه طبقات</option></select></div>
+                <span id="stMultiCountBadge" class="pill info">۱ دستگاه پله</span>
+              </div>
+            </div>
             <div class="toolbar" style="justify-content:space-between;background:var(--bg);border:1px solid var(--border);border-radius:9px;padding:8px 12px;margin-bottom:10px;">
               <div class="toolbar">
                 <button class="btn btn-primary" onclick="StairUI.openPlanModal()">🗺 انتخاب باکس پله روی پلان ETABS (تمام‌صفحه + زوم + اسنپ)</button>
@@ -1286,9 +1301,23 @@
             <label class="chk"><input type="checkbox" id="ifcSimple" checked /> اتصالات مفصلی (جوشی/پیچی)</label>
             <label class="chk"><input type="checkbox" id="ifcPz" checked /> ورق‌های چشمه اتصال</label>
             <label class="chk"><input type="checkbox" id="ifcBolts" checked /> پیچ‌های سه‌بعدی</label>
+            <label class="chk"><input type="checkbox" id="ifcWelds" checked /> جوش‌های سه‌بعدی (Fillet/CJP)</label>
+            <label class="chk"><input type="checkbox" id="ifcClashMarkers" /> نشانگر تداخل‌ها در ۳بعدی</label>
             <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
           </div>
-          <button class="btn btn-info" id="btnExportIfc4" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>
+          <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-info" id="btnExportIfc4" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>
+            <button class="btn btn-warn" onclick="App.runBimClashCheck()">🔍 بررسی تداخل‌های سازه‌ای و ناحیه حفاظت‌شده (Clash Check)</button>
+            <span id="bimClashBadge" class="pill info" style="display:none;">-</span>
+          </div>
+          <div id="bimClashReportBox" style="display:none;width:100%;margin-top:8px;max-height:260px;overflow:auto;border:1px solid rgba(244,63,94,0.35);border-radius:8px;background:rgba(15,23,42,0.75);padding:6px;">
+            <table style="width:100%;font-size:11.5px;border-collapse:collapse;">
+              <thead><tr style="color:#fda4af;border-bottom:1px solid rgba(148,163,184,0.25);">
+                <th>کد</th><th>شدت</th><th>طبقه</th><th>نوع تداخل</th><th>المان‌ها</th><th>توضیح و پیشنهاد اصلاح</th>
+              </tr></thead>
+              <tbody id="bimClashTbody"></tbody>
+            </table>
+          </div>
           <div id="ifcProgressWrap" style="display:none;width:100%;margin-top:4px;">
             <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#7dd3fc;margin-bottom:4px;">
               <span id="ifcProgressText">در حال آماده‌سازی...</span>

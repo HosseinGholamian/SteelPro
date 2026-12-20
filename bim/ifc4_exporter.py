@@ -33,8 +33,8 @@ from bim.conn_rigid import build_all_rigid_connections
 from bim.conn_simple import build_all_simple_connections
 from bim.bracing_flybrace_builder import build_all_beam_fly_braces, build_all_bracing_gussets
 from bim.staircase_builder import build_all_staircases
-
-
+from bim.weld_builder import build_all_3d_welds
+from bim.clash_detector import add_clash_markers_to_ifc, detect_bim_clashes
 @dataclass
 class IFC4ExportOptions:
     include_frame: bool = True
@@ -47,7 +47,9 @@ class IFC4ExportOptions:
     include_gussets: bool = True
     include_fly_brace: bool = True
     include_bolts: bool = True
+    include_welds: bool = True
     include_staircase: bool = True
+    include_clash_markers: bool = False
     align_tos: bool = True
     story_filter: str = "ALL"  # "ALL" یا نام یک طبقه خاص (مثلاً "ST1+8.1")
     author: str = "SteelConnPro Engineer"
@@ -71,7 +73,10 @@ class IFC4ExportStats:
     gussets: int = 0
     fly_braces: int = 0
     bolts: int = 0
+    welds: int = 0
     stair_elements: int = 0
+    clashes_critical: int = 0
+    clashes_warning: int = 0
     assemblies: int = 0
     materials: int = 0
     total_entities: int = 0
@@ -93,7 +98,10 @@ class IFC4ExportStats:
             "gussets": self.gussets,
             "fly_braces": self.fly_braces,
             "bolts": self.bolts,
+            "welds": self.welds,
             "stair_elements": self.stair_elements,
+            "clashes_critical": self.clashes_critical,
+            "clashes_warning": self.clashes_warning,
             "assemblies": self.assemblies,
             "materials": self.materials,
             "total_entities": self.total_entities,
@@ -157,6 +165,7 @@ def export_model_to_ifc4(
     gusset_results: Optional[Sequence[Any]] = None,
     beam_bracing_results: Optional[Sequence[Any]] = None,
     stair_package: Optional[Any] = None,
+    stair_packages: Optional[Sequence[Any]] = None,
     options: Optional[IFC4ExportOptions] = None,
     progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> IFC4ExportStats:
@@ -197,9 +206,11 @@ def export_model_to_ifc4(
             snap,
             simple_demands_by_end=simple_demands_by_end,
             align_tos=bool(opts.align_tos),
+            stiffener_by_beam=stiff_by_beam,
         )
 
         # ۱) طبقات (IfcBuildingStorey) و آکس‌بندی (IfcGrid)
+        sel_story = (opts.story_filter or "ALL").strip()
         all_story_elevs = resolver.get_story_elevations("ALL")
         story_elevs = resolver.get_story_elevations(opts.story_filter)
         storey_ids: Dict[str, int] = {}
@@ -217,11 +228,11 @@ def export_model_to_ifc4(
 
         if opts.include_grid:
             gx, gy = resolver.get_grid_axes_mm()
-            stats.grid_axes = w.add_grid(gx, gy)
+            z_grid = story_elevs[0][1] if (sel_story.upper() != "ALL" and story_elevs) else (min((min(c.coord_i[2], c.coord_j[2]) * 1000.0 for c in snap.columns.values()), default=0.0))
+            stats.grid_axes = w.add_grid(gx, gy, z_elev_mm=z_grid)
         _report(8, f"{stats.stories} طبقه و {stats.grid_axes} محور آکس‌بندی آماده شد.", force_log=True)
 
         # محافظ هوشمند مدل‌های عظیم برای پیچ‌های تکراری تیرهای فرعی در حالت کل ساختمان
-        sel_story = (opts.story_filter or "ALL").strip()
         eff_bolts_rigid = bool(opts.include_bolts)
         eff_bolts_simple = bool(opts.include_bolts)
         if opts.include_bolts and sel_story.upper() == "ALL" and len(snap.beams) > 3000:
@@ -309,16 +320,44 @@ def export_model_to_ifc4(
             stats.bolts += fbs.flybrace_studs
             stats.assemblies += fbs.flybrace_assemblies
 
-        # ۷) دستگاه راهپله فولادی کامل در محل دقیق باکس انتخابی پلان
-        if opts.include_staircase and stair_package is not None:
-            _report(83, "ساخت سه‌بعدی دستگاه راهپله فولادی (شمشیری Z، تیر نیم‌طبقه، پاگرد، پله و نرده)...", force_log=True)
+        # ۷) دستگاه‌های راهپله فولادی کامل (یک یا چند باکس راهپله هم‌زمان) در محل دقیق پلان
+        if opts.include_staircase and (stair_packages or stair_package is not None):
+            _report(83, "ساخت سه‌بعدی دستگاه(های) راهپله فولادی با برش فارسی Z و پله‌های مثلثی...", force_log=True)
             sts = build_all_staircases(
                 w, stair_package, storey_ids, storey_pls, storey_z, storey_elems, all_story_elevs,
+                stair_packages=stair_packages,
             )
             stats.stair_elements = sts.total_elements
             stats.assemblies += sts.assemblies_count
             stats.bolts += sts.bolts_count
-
+        # ۷.۵) جوش‌های سه‌بعدی سازه‌ای (Fillet & CJP Welds — IfcFastener.WELD)
+        if opts.include_welds and resolved_beams:
+            _report(85, "ساخت خطوط سه‌بعدی جوش گوشه و CJP (IfcFastener.WELD)...", force_log=True)
+            ws = build_all_3d_welds(
+                w, resolved_beams, resolved_braces,
+                rigid_by_beam if opts.include_rigid_connections else None,
+                simple_by_end if opts.include_simple_connections else None,
+                gusset_results if opts.include_gussets else None,
+                storey_ids, storey_pls, storey_z, storey_elems,
+            )
+            stats.welds = ws.total_welds
+            stats.assemblies += ws.assemblies
+        # ۷.۸) بررسی هوشمند تداخل‌های سازه‌ای و ناحیه حفاظت‌شده (Clash & Protected Zone Detector)
+        if resolved_beams:
+            clash_rep = detect_bim_clashes(
+                resolved_beams, resolved_braces,
+                rigid_by_beam=rigid_by_beam,
+                stair_packages=stair_packages,
+                stair_package=stair_package,
+                story_filter=sel_story,
+                valid_stories=list(storey_ids.keys()),
+            )
+            stats.clashes_critical = clash_rep.critical_count
+            stats.clashes_warning = clash_rep.warning_count
+            if opts.include_clash_markers and clash_rep.items:
+                add_clash_markers_to_ifc(w, clash_rep, storey_ids, storey_pls, storey_z, storey_elems)
+            if clash_rep.critical_count > 0:
+                log.warning(f"هشدار تداخل BIM: {clash_rep.critical_count} تداخل بحرانی (ناحیه حفاظت‌شده/وصله) و {clash_rep.warning_count} هشدار اجرایی شناسایی شد.")
         # ۸) اتصال اعضای هر طبقه به IfcBuildingStorey متناظر و نوشتن استریمی روی دیسک
         for st_nm, _ in story_elevs:
             w.link_elements_to_storey(storey_ids[st_nm], st_nm, storey_elems[st_nm])
@@ -334,7 +373,8 @@ def export_model_to_ifc4(
             f"تکمیل شد! {out_p.name} ({stats.file_size_kb:.1f} KB در {stats.elapsed_sec:.2f}s) | "
             f"ستون={stats.columns}, تیر={stats.beams}, Cope/RBS={stats.cope_cuts}/{stats.rbs_cuts}, "
             f"ورق={stats.plates}, نبشی/سپری={stats.angles_and_tees}, گاست={stats.gussets}, "
-            f"FlyBrace={stats.fly_braces}, پیچ={stats.bolts}, پله={stats.stair_elements}",
+            f"FlyBrace={stats.fly_braces}, پیچ={stats.bolts}, پله={stats.stair_elements} پیچ={stats.bolts}, جوش={stats.welds}, ",
+            
             force_log=True,
         )
     return stats

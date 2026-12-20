@@ -399,7 +399,7 @@ def build_all_bracing_gussets(
     # دسته‌بندی انتهاهای مهاربندها بر اساس مختصات گره (برای تشخیص خودکار گره‌های شورون دومهاربنده!)
     node_buckets: Dict[Tuple[str, int, int, int], List[Tuple[ResolvedBrace3D, int]]] = {}
     for rbr in resolved_braces.values():
-        if rbr.story not in storey_ids:
+        if rbr.story not in storey_ids or rbr.is_inclined_column or rbr.is_dummy_rigid:
             continue
         for end_idx, pt in ((0, rbr.cl_p_i_mm), (1, rbr.cl_p_j_mm)):
             key = (rbr.story, int(round(pt[0] / 80.0)), int(round(pt[1] / 80.0)), int(round(pt[2] / 80.0)))
@@ -430,7 +430,7 @@ def build_all_bracing_gussets(
     # ۲) سایر انتهاهای مهاربند (گاست‌های گوشه ستون-تیر یا تک‌مهاربند به تیر)
     for rbr in resolved_braces.values():
         st_nm = rbr.story
-        if st_nm not in storey_ids:
+        if st_nm not in storey_ids or rbr.is_inclined_column or rbr.is_dummy_rigid:
             continue
         gres = gus_map.get(rbr.brace.name)
         for end_idx in (0, 1):

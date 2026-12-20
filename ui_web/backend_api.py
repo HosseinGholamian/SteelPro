@@ -128,6 +128,8 @@ class SteelConnBridgeAPI:
         self.bom_report: Optional[ProjectBOMReport] = None
         self.stair_extraction: Optional[StairBoxExtraction] = None
         self.stair_package: Optional[StaircaseDesignPackage] = None
+        self.staircases: Dict[str, Dict[str, Any]] = {}
+        self.active_stair_id: str = "STAIR-1"
 
         # داده‌های موقت صفحه اتصال (پیش از استخراج کامل)
         self._etabs_info: Dict[str, Any] = {}
@@ -689,6 +691,8 @@ class SteelConnBridgeAPI:
         self.bom_report = None
         self.stair_extraction = None
         self.stair_package = None
+        self.staircases = {}
+        self.active_stair_id = "STAIR-1"
         self._try_restore_stair_sidecar()
 
     # ==========================================================================
@@ -1641,6 +1645,51 @@ class SteelConnBridgeAPI:
         safe = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in raw_nm).strip("_") or "project"
         return Path("Report") / f"stair_layout_{safe}.json"
 
+    def _persist_all_staircases_sidecar(self) -> None:
+        try:
+            from bim.staircase_builder import save_stair_layout_sidecar
+            rows = []
+            for sid, item in self.staircases.items():
+                ex = item.get("extraction")
+                rows.append({
+                    "stair_id": sid,
+                    "title": item.get("title") or sid,
+                    "story_start": item.get("story_start") or "ALL",
+                    "story_end": item.get("story_end") or "ALL",
+                    "extraction": ex.to_dict() if ex is not None else None,
+                    "config": item.get("config_dict") or {},
+                })
+            save_stair_layout_sidecar(self._stair_sidecar_path(), staircases_list=rows, active_stair_id=self.active_stair_id)
+        except Exception as exc:
+            self.log.debug(f"خطا در ذخیره sidecar راهپله‌ها: {exc}")
+
+    def _sync_active_stair_pointers(self) -> None:
+        cur = self.staircases.get(self.active_stair_id)
+        if cur:
+            self.stair_extraction = cur.get("extraction")
+            self.stair_package = cur.get("package")
+        else:
+            self.stair_extraction = None
+            self.stair_package = None
+
+    def _staircases_summary_list(self) -> List[Dict[str, Any]]:
+        out = []
+        for sid, item in self.staircases.items():
+            ex = item.get("extraction")
+            pkg = item.get("package")
+            out.append({
+                "stair_id": sid,
+                "title": item.get("title") or sid,
+                "story_start": item.get("story_start") or "ALL",
+                "story_end": item.get("story_end") or "ALL",
+                "box_clear": f"{ex.box_length_clear_m}×{ex.box_width_clear_m}m" if ex else "-",
+                "box": {"x0": ex.x_min_m, "x1": ex.x_max_m, "y0": ex.y_min_m, "y1": ex.y_max_m} if ex else None,
+                "stringer": pkg.stringer.profile_name if pkg else "-",
+                "designed": pkg is not None,
+                "is_active": sid == self.active_stair_id,
+            })
+        return out
+
     def _try_restore_stair_sidecar(self) -> None:
         try:
             from bim.staircase_builder import load_stair_layout_sidecar
@@ -1648,25 +1697,106 @@ class SteelConnBridgeAPI:
             data = load_stair_layout_sidecar(self._stair_sidecar_path())
             if not data or not isinstance(data, dict):
                 return
-            ex_d = data.get("extraction")
-            if isinstance(ex_d, dict) and float(ex_d.get("x_max_m", 0) or 0) > float(ex_d.get("x_min_m", 0) or 0) + 0.5:
-                st_list = [
-                    StairStoryLevel(**{k: v for k, v in s.items() if k in StairStoryLevel.__dataclass_fields__})
-                    for s in (ex_d.get("stories") or []) if isinstance(s, dict)
-                ]
-                ex_clean = {k: v for k, v in ex_d.items() if k in StairBoxExtraction.__dataclass_fields__ and k != "stories"}
-                self.stair_extraction = StairBoxExtraction(**ex_clean, stories=st_list)
-                cfg_d = data.get("config") or {}
-                if cfg_d:
+            for idx, entry in enumerate(data.get("staircases") or [], 1):
+                if not isinstance(entry, dict):
+                    continue
+                sid = str(entry.get("stair_id") or f"STAIR-{idx}")
+                ex_obj = None
+                ex_d = entry.get("extraction")
+                if isinstance(ex_d, dict) and float(ex_d.get("x_max_m", 0) or 0) > float(ex_d.get("x_min_m", 0) or 0) + 0.5:
+                    st_list = [
+                        StairStoryLevel(**{k: v for k, v in s.items() if k in StairStoryLevel.__dataclass_fields__})
+                        for s in (ex_d.get("stories") or []) if isinstance(s, dict)
+                    ]
+                    ex_clean = {k: v for k, v in ex_d.items() if k in StairBoxExtraction.__dataclass_fields__ and k != "stories"}
+                    ex_obj = StairBoxExtraction(**ex_clean, stories=st_list)
+                cfg_d = entry.get("config") or {}
+                pkg_obj = None
+                if ex_obj is not None and cfg_d:
                     cfg = self._dict_to_stair_config(cfg_d)
                     wall_q = float(cfg_d.get("wall_dead_on_landing_beam_kN_m", 4.5))
-                    self.stair_package = run_full_staircase_design(cfg, extracted_box=self.stair_extraction, wall_dead_on_landing_beam_kN_m=wall_q)
-                    self.log.info(
-                        f"جانمایی و طراحی ذخیره‌شده راهپله خودکار بازیابی شد "
-                        f"({self.stair_extraction.box_length_clear_m}×{self.stair_extraction.box_width_clear_m}m -> {self.stair_package.stringer.profile_name})."
-                    )
+                    pkg_obj = run_full_staircase_design(cfg, extracted_box=ex_obj, wall_dead_on_landing_beam_kN_m=wall_q)
+                if ex_obj is not None or pkg_obj is not None:
+                    self.staircases[sid] = {
+                        "stair_id": sid,
+                        "title": str(entry.get("title") or sid),
+                        "story_start": str(entry.get("story_start") or "ALL"),
+                        "story_end": str(entry.get("story_end") or "ALL"),
+                        "extraction": ex_obj,
+                        "config_dict": cfg_d,
+                        "package": pkg_obj,
+                    }
+            if self.staircases:
+                act = str(data.get("active_stair_id") or "")
+                self.active_stair_id = act if act in self.staircases else next(iter(self.staircases))
+                self._sync_active_stair_pointers()
+                self.log.info(f"تعداد {len(self.staircases)} دستگاه راهپله ذخیره‌شده خودکار بازیابی شد.")
         except Exception as exc:
             self.log.debug(f"عدم بازیابی جانمایی راهپله: {exc}")
+
+    def list_staircases(self) -> Dict[str, Any]:
+        """فهرست تمام دستگاه‌های راهپله تعریف‌شده در پروژه + اطلاعات پله فعال."""
+        cur = self.staircases.get(self.active_stair_id) or {}
+        ex = cur.get("extraction")
+        pkg = cur.get("package")
+        return _ok({
+            "active_stair_id": self.active_stair_id,
+            "staircases": self._staircases_summary_list(),
+            "active_entry": {
+                "stair_id": self.active_stair_id,
+                "title": cur.get("title") or self.active_stair_id,
+                "story_start": cur.get("story_start") or "ALL",
+                "story_end": cur.get("story_end") or "ALL",
+                "extraction": ex.to_dict() if ex is not None else None,
+                "config": cur.get("config_dict") or {},
+                "package": pkg.to_dict() if pkg is not None else None,
+            },
+        })
+
+    def select_or_create_staircase(self, stair_id: str = "", create_new: bool = False, title: str = "") -> Dict[str, Any]:
+        """انتخاب یک دستگاه پله یا ایجاد دستگاه پله جدید (STAIR-2, STAIR-3, ...)."""
+        if create_new or not stair_id:
+            n = 1
+            while f"STAIR-{n}" in self.staircases:
+                n += 1
+            sid = f"STAIR-{n}"
+            self.staircases[sid] = {
+                "stair_id": sid,
+                "title": title or f"راهپله {n}",
+                "story_start": "ALL",
+                "story_end": "ALL",
+                "extraction": None,
+                "config_dict": {},
+                "package": None,
+            }
+            self.active_stair_id = sid
+            self._sync_active_stair_pointers()
+            self._persist_all_staircases_sidecar()
+            return self.list_staircases()
+        if stair_id in self.staircases:
+            self.active_stair_id = stair_id
+            self._sync_active_stair_pointers()
+        return self.list_staircases()
+
+    def delete_staircase(self, stair_id: str) -> Dict[str, Any]:
+        """حذف یک دستگاه راهپله از لیست چندپله‌ای پروژه."""
+        if stair_id in self.staircases:
+            del self.staircases[stair_id]
+        self.active_stair_id = next(iter(self.staircases), "STAIR-1")
+        self._sync_active_stair_pointers()
+        self._persist_all_staircases_sidecar()
+        return self.list_staircases()
+
+    def update_staircase_meta(self, stair_id: str, title: str = "", story_start: str = "ALL", story_end: str = "ALL") -> Dict[str, Any]:
+        """تنظیم عنوان و محدوده طبقات (از طبقه تا طبقه) برای دستگاه راهپله فعال."""
+        sid = stair_id or self.active_stair_id
+        entry = self.staircases.setdefault(sid, {"stair_id": sid, "title": sid, "story_start": "ALL", "story_end": "ALL", "extraction": None, "config_dict": {}, "package": None})
+        if title:
+            entry["title"] = title
+        entry["story_start"] = story_start or "ALL"
+        entry["story_end"] = story_end or "ALL"
+        self._persist_all_staircases_sidecar()
+        return self.list_staircases()
 
     def extract_stair_box(self, req: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -1682,11 +1812,11 @@ class SteelConnBridgeAPI:
                 ramp_along_axis=str(req.get("ramp_along_axis", "AUTO")),
             )
             self.stair_extraction = ex
-            try:
-                from bim.staircase_builder import save_stair_layout_sidecar
-                save_stair_layout_sidecar(self._stair_sidecar_path(), ex)
-            except Exception:
-                pass
+            sid = str(req.get("stair_id") or self.active_stair_id or "STAIR-1")
+            self.active_stair_id = sid
+            entry = self.staircases.setdefault(sid, {"stair_id": sid, "title": sid, "story_start": "ALL", "story_end": "ALL", "extraction": None, "config_dict": {}, "package": None})
+            entry["extraction"] = ex
+            self._persist_all_staircases_sidecar()
             self.log.info(f"باکس راهپله استخراج شد: خالص {ex.box_length_clear_m}×{ex.box_width_clear_m}m ({len(ex.stories)} طبقه)")
             return _ok({"extraction": ex.to_dict()})
         except Exception as exc:
@@ -1715,12 +1845,17 @@ class SteelConnBridgeAPI:
             wall_q = float((req or {}).get("wall_dead_on_landing_beam_kN_m", 4.5))
             pkg = run_full_staircase_design(cfg, extracted_box=self.stair_extraction, wall_dead_on_landing_beam_kN_m=wall_q)
             self.stair_package = pkg
-            if self.stair_extraction is not None:
-                try:
-                    from bim.staircase_builder import save_stair_layout_sidecar
-                    save_stair_layout_sidecar(self._stair_sidecar_path(), self.stair_extraction, req or {})
-                except Exception:
-                    pass
+            sid = str((req or {}).get("stair_id") or self.active_stair_id or "STAIR-1")
+            self.active_stair_id = sid
+            entry = self.staircases.setdefault(sid, {"stair_id": sid, "title": sid, "story_start": "ALL", "story_end": "ALL", "extraction": self.stair_extraction, "config_dict": {}, "package": None})
+            entry["extraction"] = self.stair_extraction
+            entry["config_dict"] = dict(req or {})
+            entry["package"] = pkg
+            if (req or {}).get("story_start"):
+                entry["story_start"] = str(req["story_start"])
+            if (req or {}).get("story_end"):
+                entry["story_end"] = str(req["story_end"])
+            self._persist_all_staircases_sidecar()
             st_lbl = "OK" if pkg.all_checks_ok else "CHECK"
             self.log.info(
                 f"طراحی و تیپ‌بندی راهپله برای {len(pkg.architecture.story_levels)} طبقه ({len(pkg.story_types)} تیپ) کامل شد -> "
@@ -2036,7 +2171,9 @@ class SteelConnBridgeAPI:
             include_gussets=bool(od.get("include_gussets", True)),
             include_fly_brace=bool(od.get("include_fly_brace", True)),
             include_bolts=bool(od.get("include_bolts", True)),
+            include_welds=bool(od.get("include_welds", True)),
             include_staircase=bool(od.get("include_staircase", True)),
+            include_clash_markers=bool(od.get("include_clash_markers", False)),
             align_tos=True,
             story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
         )
@@ -2092,6 +2229,7 @@ class SteelConnBridgeAPI:
                         gusset_results=self.gusset_results or None,
                         beam_bracing_results=self.beam_bracing_results or None,
                         stair_package=self.stair_package,
+                        stair_packages=[v for v in self.staircases.values() if v.get("package") is not None] or None,
                         options=opts,
                         progress_cb=_on_prog,
                     )
@@ -2156,6 +2294,7 @@ class SteelConnBridgeAPI:
                 gusset_results=self.gusset_results or None,
                 beam_bracing_results=self.beam_bracing_results or None,
                 stair_package=self.stair_package,
+                stair_packages=[v for v in self.staircases.values() if v.get("package") is not None] or None,
                 options=opts,
             )
             return _ok(st.to_dict())
@@ -2163,7 +2302,52 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در تولید مدل IFC4: {exc}")
             self.log.debug(traceback.format_exc())
             return _err(exc)
+    def run_bim_clash_check(self, story_filter: str = "ALL") -> Dict[str, Any]:
+        """بررسی سریع و مستقیم تداخل‌های سه‌بعدی و ناحیه حفاظت‌شده (مبحث ۱۰ بند ۱۰-۳-۲-۱۱) پیش از خروجی BIM."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot بارگذاری کنید.")
+            from bim.ifc4_exporter import _build_lookup_maps
+            from bim.geometry_engine import StructuralGeometryResolver
+            from bim.clash_detector import detect_bim_clashes
 
+            rigid_by_beam, _, simple_demands_by_end, stiff_by_beam = _build_lookup_maps(
+                self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.stiffener_results
+            )
+            resolver = StructuralGeometryResolver(
+                self.snapshot, simple_demands_by_end=simple_demands_by_end, align_tos=True, stiffener_by_beam=stiff_by_beam
+            )
+            st_elevs = resolver.get_story_elevations(story_filter)
+            valid_st = {s for s, _ in st_elevs}
+            res_beams = {}
+            for bnm, bm in self.snapshot.beams.items():
+                if (bm.story or "STORY1") in valid_st:
+                    rb = resolver.resolve_beam(bm)
+                    if rb is not None:
+                        res_beams[bnm] = rb
+            res_braces = {}
+            for dnm, br in self.snapshot.braces.items():
+                if (br.story or "STORY1") in valid_st:
+                    rbr = resolver.resolve_brace(br)
+                    if rbr is not None:
+                        res_braces[dnm] = rbr
+
+            rep = detect_bim_clashes(
+                res_beams, res_braces,
+                rigid_by_beam=rigid_by_beam,
+                stair_packages=[v for v in self.staircases.values() if v.get("package") is not None] or None,
+                stair_package=self.stair_package,
+                story_filter=story_filter,
+                valid_stories=list(valid_st),
+            )
+            self.log.info(
+                f"بررسی تداخل‌های BIM ({story_filter}): {rep.total_clashes} مورد "
+                f"(بحرانی={rep.critical_count} | هشدار={rep.warning_count})"
+            )
+            return _ok(rep.to_dict(max_items=300))
+        except Exception as exc:
+            self.log.error(f"خطا در بررسی تداخل‌های BIM: {exc}")
+            return _err(exc)
     def export_dxf_package_dialog(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         try:
             if self.snapshot is None:

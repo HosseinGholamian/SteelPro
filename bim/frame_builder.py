@@ -41,6 +41,8 @@ class FrameBuildResult:
     cope_cuts_count: int = 0
     rbs_cuts_count: int = 0
     stiffener_plates_count: int = 0
+    roof_cap_plates_count: int = 0
+    inclined_columns_count: int = 0
 
 
 def pick_member_material_key(role: str, sec: Optional[SectionGeometry], mat_name: str, fy_mpa: float) -> str:
@@ -71,6 +73,7 @@ def _add_beam_web_reinforcements(
     stiff_res: Any,
     storey_pl: int,
     storey_z_mm: float,
+    rigid_res: Optional[Any] = None,
 ) -> Tuple[List[int], int]:
     """
     تولید سخت‌کننده‌های عرضی جان تیر (Transverse Stiffeners) و ورق‌های مضاعف جان (Web Doubler)
@@ -131,40 +134,65 @@ def _add_beam_web_reinforcements(
                         )
                     )
 
-    # ۲) ورق مضاعف جان تیر در نواحی برش بحرانی دو انتها (L/4 نزدیک هر تکیه‌گاه)
+    # ۲) ورق مضاعف جان تیر با رعایت کامل ناحیه حفاظت‌شده و عدم تداخل با ورق/پیچ‌های اتصالات صلب
     if getattr(stiff_res, "need_web_doubler", False):
         t_db = float(getattr(stiff_res, "doubler_thickness_each_mm", 8.0) or 8.0)
         n_sides = int(getattr(stiff_res, "doubler_sides", 2) or 2)
-        if t_db >= 4.0 and rb.length_net_mm > 600.0:
-            l_zone = min(0.28 * rb.length_net_mm, max(400.0, 1.5 * rb.d_mm))
-            h_db = max(60.0, h_clear - 20.0)
+        ct_r = (getattr(rigid_res, "conn_type", "") or "").upper() if rigid_res is not None else ""
+        fc_r = (getattr(rigid_res, "flange_connection", None) or {}) if rigid_res is not None else {}
+        wc_r = (getattr(rigid_res, "web_connection", None) or {}) if rigid_res is not None else {}
+        g_r = (getattr(rigid_res, "geometry", None) or {}) if rigid_res is not None else {}
+
+        # حاشیه آزاد از بر ستون تا ابتدای ورق مضاعف (صفر تداخل با RBS / BFP / WFP / TREE_SPLICE)
+        clear_from_face = 130.0
+        if ct_r == "RBS":
+            a_m = float(g_r.get("a_mm", fc_r.get("cut_a_mm", 150.0)) or 150.0)
+            b_m = float(g_r.get("b_mm", fc_r.get("cut_b_mm", 350.0)) or 350.0)
+            clear_from_face = a_m + b_m + 35.0
+        elif ct_r == "BFP":
+            bw_p = float(wc_r.get("plate_width_mm", 110.0) or 110.0)
+            clear_from_face = max(bw_p + 25.0, 140.0)
+        elif ct_r == "WFP":
+            leg_w = float(wc_r.get("leg_mm", 90.0) or 90.0)
+            clear_from_face = max(leg_w + 25.0, 130.0)
+        elif ct_r == "TREE_SPLICE":
+            stub_m = float(fc_r.get("stub_length_mm", 1000.0) or 1000.0)
+            s_c = min(stub_m, max(260.0, 0.36 * rb.length_net_mm))
+            bw_tot = float(wc_r.get("splice_plate_total_width_mm", 220.0) or 220.0)
+            clear_from_face = s_c + 0.5 * bw_tot + 30.0
+
+        if t_db >= 4.0 and rb.length_net_mm > 2.0 * clear_from_face + 240.0:
+            avail_each = max(0.0, 0.48 * rb.length_net_mm - clear_from_face)
+            l_zone = min(avail_each, max(320.0, 1.15 * rb.d_mm))
+            h_db = max(60.0, h_clear - 28.0)
             sides = (("L", 1.0), ("R", -1.0)) if n_sides >= 2 else (("L", 1.0),)
-            for end_lbl, s_start in (
-                ("I", rb.end_i.cutback_mm + 120.0),
-                ("J", rb.length_cc_mm - rb.end_j.cutback_mm - 120.0 - l_zone),
-            ):
-                for sgn_lbl, sgn in sides:
-                    org = _pt_rel(s_start, sgn * (0.5 * rb.tw_mm + 0.5 * t_db), 0.0)
-                    created.append(
-                        w.create_plate_box(
-                            name=f"WebDoubler_{rb.beam.label}_{end_lbl}{sgn_lbl}",
-                            tag=f"{rb.beam.label}_WD_{end_lbl}{sgn_lbl}",
-                            mat_key="WEB_STIFF",
-                            origin_mm=org,
-                            axis_z=u,
-                            ref_x=vx,
-                            size_x_mm=t_db,
-                            size_y_mm=h_db,
-                            extrude_z_mm=l_zone,
-                            pset_kv=(
-                                ("Beam", rb.beam.label),
-                                ("Part", "BeamWebDoubler"),
-                                ("Thickness_mm", t_db),
-                                ("Length_mm", round(l_zone, 1)),
-                            ),
-                            rel_placement=storey_pl,
+            if l_zone >= 180.0:
+                for end_lbl, s_start in (
+                    ("I", rb.end_i.support_face_mm + clear_from_face),
+                    ("J", rb.length_cc_mm - rb.end_j.support_face_mm - clear_from_face - l_zone),
+                ):
+                    for sgn_lbl, sgn in sides:
+                        org = _pt_rel(s_start, sgn * (0.5 * rb.tw_mm + 0.5 * t_db), 0.0)
+                        created.append(
+                            w.create_plate_box(
+                                name=f"WebDoubler_{rb.beam.label}_{end_lbl}{sgn_lbl}",
+                                tag=f"{rb.beam.label}_WD_{end_lbl}{sgn_lbl}",
+                                mat_key="WEB_STIFF",
+                                origin_mm=org,
+                                axis_z=u,
+                                ref_x=vx,
+                                size_x_mm=t_db,
+                                size_y_mm=h_db,
+                                extrude_z_mm=l_zone,
+                                pset_kv=(
+                                    ("Beam", rb.beam.label),
+                                    ("Part", "BeamWebDoubler"),
+                                    ("Thickness_mm", t_db),
+                                    ("Length_mm", round(l_zone, 1)),
+                                ),
+                                rel_placement=storey_pl,
+                            )
                         )
-                    )
 
     return created, len(created)
 
@@ -211,8 +239,25 @@ def build_frame_elements(
         fy_mpa = col.material.fy_mpa if col.material else 240.0
         mat_nm = col.material.name if col.material else (col.section.material_name if col.section else "ST37")
         mkey = pick_member_material_key("COL", col.section, mat_nm, fy_mpa)
+        t_cap = 15.0 if (rc.is_roof_top and not rc.is_inclined) else 0.0
+        top_plate_rise = 0.0
+        if rc.is_roof_top and rigid_map:
+            jnt_top = snap.joints.get(col.point_j) or snap.joints.get(col.point_i)
+            if jnt_top is not None:
+                for bnm_j in list(jnt_top.x_beams) + list(jnt_top.y_beams):
+                    rr = rigid_map.get(bnm_j)
+                    if rr is not None:
+                        ct_j = (getattr(rr, "conn_type", "") or "").upper()
+                        fc_j = getattr(rr, "flange_connection", None) or {}
+                        if ct_j == "BFP":
+                            top_plate_rise = max(top_plate_rise, float(fc_j.get("plate_thickness_mm", 0.0) or 0.0))
+                        elif ct_j == "WFP":
+                            pt_j = fc_j.get("plate_top", {}) or {}
+                            top_plate_rise = max(top_plate_rise, float(pt_j.get("t_mm", 0.0) or 0.0))
+
+        col_len_emit = max(100.0, rc.length_mm + top_plate_rise - t_cap)
         prof_id = w.profile_for_section(col.section, col.section_name or "BOX300x15")
-        shape = w.make_extruded_shape(prof_id, rc.length_mm, w.style_id(mkey))
+        shape = w.make_extruded_shape(prof_id, col_len_emit, w.style_id(mkey))
         pl = w.local_placement(
             (rc.p_bot_mm[0], rc.p_bot_mm[1], rc.p_bot_mm[2] - z_st),
             rc.u_axis,
@@ -232,11 +277,31 @@ def build_frame_elements(
                 ("Material", mat_nm),
                 ("Story", st),
                 ("LocalAngle_deg", round(col.local_angle_deg, 1)),
-                ("Length_mm", round(rc.length_mm, 1)),
+                ("Length_mm", round(col_len_emit, 1)),
+                ("IsRoofTop", rc.is_roof_top),
             ),
             cid,
         )
         storey_elems[st].append(cid)
+
+        # ورق درپوش بام (Roof Cap Plate) جهت بستن کامل سر ستون باکس/H در تراز بام بدون بیرون‌زدگی
+        if t_cap >= 8.0 and mkey != "CONC_C25":
+            cap_id = w.create_plate_box(
+                name=f"RoofCapPL_{col.label}_{st}",
+                tag=f"{col.label}_CAP",
+                mat_key=mkey,
+                origin_mm=(rc.p_top_mm[0], rc.p_top_mm[1], rc.p_top_mm[2] + top_plate_rise - t_cap - z_st),
+                axis_z=(0.0, 0.0, 1.0),
+                ref_x=rc.ref_x,
+                size_x_mm=rc.bf_mm,
+                size_y_mm=rc.d_mm,
+                extrude_z_mm=t_cap,
+                pset_kv=(("Column", col.label), ("Part", "RoofColumnCapPlate"), ("Thickness_mm", t_cap)),
+                rel_placement=storey_pls[st],
+            )
+            storey_elems[st].append(cap_id)
+            res.roof_cap_plates_count += 1
+
         res.resolved_columns[col.name] = rc
         res.columns_count += 1
 
@@ -337,25 +402,57 @@ def build_frame_elements(
 
         # پ) سخت‌کننده‌های عرضی جان تیر و ورق مضاعف جان (در صورت اسکن در منوی ۷)
         if include_web_stiffeners and bm.name in stiff_map:
-            st_ids, st_cnt = _add_beam_web_reinforcements(w, rb, stiff_map[bm.name], storey_pls[st], z_st)
+            st_ids, st_cnt = _add_beam_web_reinforcements(w, rb, stiff_map[bm.name], storey_pls[st], z_st, rigid_res=rigid_res)
             if st_ids:
                 storey_elems[st].extend(st_ids)
                 res.stiffener_plates_count += st_cnt
 
     # ------------------------------------------------------------------
-    # ۳) مهاربندها (IfcMember — BRACE) با عقب‌نشینی تمیز تا خط گاست
+    # ۳) مهاربندها (IfcMember — BRACE) و ستون‌های کج/مایل (IfcColumn — با رنگ ستون و بدون عقب‌نشینی معلق)
     # ------------------------------------------------------------------
     br_list = [br for br in snap.braces.values() if (br.story or "STORY1") in valid_stories]
     for br in br_list:
         rbr = resolver.resolve_brace(br)
-        if rbr is None:
+        if rbr is None or rbr.is_dummy_rigid:
             continue
         st = rbr.story
         z_st = storey_z[st]
         fy_mpa = br.material.fy_mpa if br.material else 240.0
         mat_nm = br.material.name if br.material else (br.section.material_name if br.section else "ST37")
-        mkey = pick_member_material_key("BRACE", br.section, mat_nm, fy_mpa)
         prof_id = w.profile_for_section(br.section, br.section_name or "BOX160x10")
+
+        if rbr.is_inclined_column:
+            mkey = pick_member_material_key("COL", br.section, mat_nm, fy_mpa)
+            shape = w.make_extruded_shape(prof_id, rbr.length_net_mm, w.style_id(mkey))
+            pl = w.local_placement(
+                (rbr.start_mm[0], rbr.start_mm[1], rbr.start_mm[2] - z_st),
+                rbr.u_axis,
+                rbr.vx,
+                rel_to=storey_pls[st],
+            )
+            cid = w.add(
+                f"IFCCOLUMN({step_esc(new_guid())},#{w.owner_hist},{step_esc(f'{br.label} ({br.section_name})')},"
+                f"'Inclined Column',{step_esc(br.section_name)},#{pl},#{shape},{step_esc(br.name)},.COLUMN.)"
+            )
+            w.bind_material(mkey, cid)
+            w.bind_pset(
+                "Pset_SteelConnPro_Column",
+                (
+                    ("Label", br.label),
+                    ("Section", br.section_name),
+                    ("Material", mat_nm),
+                    ("Story", st),
+                    ("AngleFromVert_deg", rbr.angle_from_vert_deg),
+                    ("IsInclinedColumn", True),
+                ),
+                cid,
+            )
+            storey_elems[st].append(cid)
+            res.columns_count += 1
+            res.inclined_columns_count += 1
+            continue
+
+        mkey = pick_member_material_key("BRACE", br.section, mat_nm, fy_mpa)
         shape = w.make_extruded_shape(prof_id, rbr.length_net_mm, w.style_id(mkey))
         pl = w.local_placement(
             (rbr.start_mm[0], rbr.start_mm[1], rbr.start_mm[2] - z_st),

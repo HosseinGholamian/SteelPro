@@ -228,7 +228,7 @@ class IFC4StepWriter:
             f"{step_esc('Elems_' + storey_name)},$,({csv}),#{storey_id})"
         )
 
-    def add_grid(self, gx_mm: Sequence[float], gy_mm: Sequence[float]) -> int:
+    def add_grid(self, gx_mm: Sequence[float], gy_mm: Sequence[float], z_elev_mm: float = 0.0) -> int:
         if not gx_mm or not gy_mm:
             return 0
         x_min, x_max = min(gx_mm) - 2500.0, max(gx_mm) + 2500.0
@@ -246,7 +246,7 @@ class IFC4StepWriter:
             crv = self.add(f"IFCPOLYLINE((#{p1},#{p2}))")
             v_axes.append(self.add(f"IFCGRIDAXIS({step_esc(tag)},#{crv},.T.)"))
             g_crvs.append(self.add(f"IFCPOLYLINE((#{p1},#{p2}))"))
-        g_pl = self.local_placement((0.0, 0.0, 0.0), rel_to=self.bldg_pl)
+        g_pl = self.local_placement((0.0, 0.0, float(z_elev_mm)), rel_to=self.bldg_pl)
         g_rep = self.add(
             f"IFCSHAPEREPRESENTATION(#{self.subctx_foot},'FootPrint','GeometricCurveSet',({','.join(f'#{c}' for c in g_crvs)}))"
         )
@@ -342,7 +342,9 @@ class IFC4StepWriter:
         self.ensure_material("STAIR_STEEL", "Steel - Staircase Stringer", "Steel", (0.56, 0.40, 0.78), 240.0, 370.0, 200000.0, 7850.0, reflectance="METAL", roughness=0.30, description="Steel Staircase Stringer & Landing Beam")
         self.ensure_material("STAIR_RAIL", "Steel - Stair Handrail", "Steel", (0.88, 0.88, 0.90), 240.0, 370.0, 200000.0, 7850.0, reflectance="METAL", roughness=0.22, description="Staircase Steel Handrail")
         self.ensure_material("CONC_C25", "Concrete - C25", "Concrete", (0.74, 0.75, 0.77), 25.0, 3.0, 25000.0, 2400.0, reflectance="MATT", roughness=0.82, description="Structural Concrete C25")
-
+        self.ensure_material("WELD_BEAD", "Weld - Structural Fillet/CJP (E7018)", "Steel", (0.95, 0.34, 0.08), 490.0, 550.0, 200000.0, 7850.0, reflectance="METAL", roughness=0.22, description="Structural Fillet / CJP Weld Bead")
+        self.ensure_material("CLASH_MARKER", "Clash - Protected Zone / Geometry Marker", "Steel", (0.96, 0.12, 0.24), 240.0, 370.0, 200000.0, 7850.0, transparency=0.55, reflectance="MATT", roughness=0.50, description="BIM Clash & Protected Zone Highlight Marker")
+        
     def style_id(self, mat_key: str) -> int:
         return self._mat_cache[mat_key]["style_id"]
 
@@ -595,7 +597,43 @@ class IFC4StepWriter:
             local_axis_z=(0.0, 0.0, 1.0),
             local_ref_x=(1.0, 0.0, 0.0),
         )
-
+    def add_member_miter_cut(
+        self,
+        member_id: int,
+        member_pl_id: int,
+        is_start_end: bool,
+        member_len_mm: float,
+        z_kink_mm: float,
+        d_mm: float,
+        bf_mm: float,
+        slope_dz_dy: float,
+    ) -> int:
+        """
+        برش فارسی واقعی (Boolean Miter Cut) در صفحه (Z, Y) محلی عضو (مثلاً شکستگی Z شمشیری راهپله):
+          - خط نیم‌ساز: z_bis(y) = z_kink_mm + slope_dz_dy * y
+          - اکستروژن حفره در امتداد X محلی از -(bf/2+25) تا +(bf/2+25) تا کل بال و جان بریده شود.
+        """
+        H = 0.5 * d_mm + 28.0
+        z_bot = z_kink_mm + slope_dz_dy * (-H)
+        z_top = z_kink_mm + slope_dz_dy * (+H)
+        if is_start_end:
+            z_far = min(z_bot, z_top) - 60.0
+            pts = [(z_far, -H), (z_bot, -H), (z_top, +H), (z_far, +H)]
+        else:
+            z_far = max(z_bot, z_top, member_len_mm) + 60.0
+            pts = [(z_bot, -H), (z_far, -H), (z_far, +H), (z_top, +H)]
+        prof = self.profile_polygon(f"MITER_{int(round(d_mm))}_{int(round(abs(slope_dz_dy)*1000))}", pts)
+        cut_w = bf_mm + 50.0
+        return self.add_void_opening(
+            member_id, member_pl_id, f"Miter_{'I' if is_start_end else 'J'}",
+            prof, cut_w,
+            local_origin=(0.5 * cut_w, 0.0, 0.0),
+            local_axis_z=(-1.0, 0.0, 0.0),
+            local_ref_x=(0.0, 0.0, 1.0),
+        )
+        
+        
+        
     def add_beam_rbs_cuts(
         self,
         beam_id: int,
@@ -826,6 +864,61 @@ class IFC4StepWriter:
         self.bind_material(mat_key, eid)
         return eid
 
+    def create_fillet_weld_bead(
+        self,
+        name: str,
+        tag: str,
+        aw_mm: float,
+        length_mm: float,
+        origin_mm: Tuple[float, float, float],
+        axis_z: Tuple[float, float, float],
+        leg1_x: Tuple[float, float, float],
+        weld_type: str = "FILLET",
+        electrode: str = "E7018",
+        rel_placement: Optional[int] = None,
+    ) -> int:
+        """منشور مثلثی واقعی جوش گوشه (IfcFastener.WELD) به بعد aw×aw و طول length_mm."""
+        aw = max(4.0, round(float(aw_mm), 1))
+        L = max(15.0, float(length_mm))
+        prof = self.profile_polygon(f"FILLET_W{int(round(aw))}", [(0.0, 0.0), (aw, 0.0), (0.0, aw)])
+        shape = self.make_extruded_shape(prof, L, self.style_id("WELD_BEAD"))
+        pl = self.local_placement(origin_mm, axis_z, leg1_x, rel_to=rel_placement)
+        eid = self.add(
+            f"IFCFASTENER({step_esc(new_guid())},#{self.owner_hist},{step_esc(name)},$,{step_esc(weld_type)},"
+            f"#{pl},#{shape},{step_esc(tag)},.WELD.)"
+        )
+        self.bind_material("WELD_BEAD", eid)
+        self.bind_pset("Pset_SteelConnPro_Weld", (("WeldType", weld_type), ("Leg_aw_mm", aw), ("Length_mm", round(L, 1)), ("Electrode", electrode)), eid)
+        return eid
+
+    def create_cjp_weld_strip(
+        self,
+        name: str,
+        tag: str,
+        thickness_mm: float,
+        length_mm: float,
+        origin_mm: Tuple[float, float, float],
+        axis_z: Tuple[float, float, float],
+        ref_x: Tuple[float, float, float],
+        electrode: str = "E7018",
+        rel_placement: Optional[int] = None,
+    ) -> int:
+        """نوار سه‌بعدی جوش شیاری با نفوذ کامل CJP (IfcFastener.WELD)."""
+        t = max(6.0, round(float(thickness_mm), 1))
+        w_gap = max(6.0, round(0.45 * t, 1))
+        L = max(25.0, float(length_mm))
+        prof = self.profile_rect(f"CJP_T{int(round(t))}", w_gap, t)
+        shape = self.make_extruded_shape(prof, L, self.style_id("WELD_BEAD"))
+        pl = self.local_placement(origin_mm, axis_z, ref_x, rel_to=rel_placement)
+        eid = self.add(
+            f"IFCFASTENER({step_esc(new_guid())},#{self.owner_hist},{step_esc(name)},$,'CJP',"
+            f"#{pl},#{shape},{step_esc(tag)},.WELD.)"
+        )
+        self.bind_material("WELD_BEAD", eid)
+        self.bind_pset("Pset_SteelConnPro_Weld", (("WeldType", "CJP"), ("Thickness_mm", t), ("Length_mm", round(L, 1)), ("Electrode", electrode)), eid)
+        return eid
+    
+    
     def create_assembly(
         self,
         name: str,
@@ -845,8 +938,8 @@ class IFC4StepWriter:
                 f"IFCRELAGGREGATES({step_esc(new_guid())},#{self.owner_hist},{step_esc('Asm_' + tag)},$,#{aid},"
                 f"({','.join(f'#{c}' for c in child_ids)}))"
             )
-        if pset_kv:
-            self.bind_pset("Pset_SteelConnPro_Assembly", pset_kv, aid)
+        asm_kv = (("AssemblyMark", tag),) + tuple(pset_kv) if pset_kv else (("AssemblyMark", tag),)
+        self.bind_pset("Pset_SteelConnPro_Assembly", asm_kv, aid)
         return aid
 
     # ------------------------------------------------------------------

@@ -1275,7 +1275,9 @@ window.App = (() => {
       include_gussets: $('ifcGusset') ? $('ifcGusset').checked : true,
       include_fly_brace: $('ifcFlyBrace') ? $('ifcFlyBrace').checked : true,
       include_bolts: $('ifcBolts') ? $('ifcBolts').checked : true,
+      include_welds: $('ifcWelds') ? $('ifcWelds').checked : true,
       include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
+      include_clash_markers: $('ifcClashMarkers') ? $('ifcClashMarkers').checked : false,
     };
 
     const startRes = await callApi('start_ifc4_export_dialog', [opts], 'انتخاب مسیر ذخیره فایل BIM (IFC4)...');
@@ -1318,7 +1320,7 @@ window.App = (() => {
             const d = j.stats;
             if (bar) bar.style.width = '100%';
             if (pctEl) pctEl.textContent = '100%';
-            const sumTxt = `✔ تکمیل شد (${d.file_size_kb} KB در ${d.elapsed_sec}s) — ستون:${d.columns}، تیر:${d.beams}، Cope/RBS:${d.cope_cuts || 0}/${d.rbs_cuts || 0}، ورق:${d.plates}، گاست:${d.gussets || 0}، FlyBrace:${d.fly_braces || 0}، پیچ:${d.bolts}، پله:${d.stair_elements || 0}`;
+            const sumTxt = `✔ تکمیل شد (${d.file_size_kb} KB در ${d.elapsed_sec}s) — ستون:${d.columns}، تیر:${d.beams}، Cope/RBS:${d.cope_cuts || 0}/${d.rbs_cuts || 0}، ورق:${d.plates}، گاست:${d.gussets || 0}، FlyBrace:${d.fly_braces || 0}،پیچ:${d.bolts}، جوش:${d.welds || 0}، پله::${d.stair_elements || 0}`;
             if (txt) txt.textContent = sumTxt;
             toast(`مدل سه‌بعدی BIM (IFC4) ذخیره شد (${d.file_size_kb} KB): ${d.path}`);
           }
@@ -1330,6 +1332,36 @@ window.App = (() => {
         toast('خطای ارتباطی حین خروجی IFC4: ' + e, 'err');
       }
     }, 320);
+  }
+  async function runBimClashCheck() {
+    const sf = $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL';
+    const d = await callApi('run_bim_clash_check', [sf], 'در حال اسکن تداخل‌های سه‌بعدی و ناحیه حفاظت‌شده...');
+    if (!d) return;
+    const bdg = $('bimClashBadge');
+    const box = $('bimClashReportBox');
+    const tb  = $('bimClashTbody');
+    if (bdg) {
+      bdg.style.display = 'inline-block';
+      bdg.textContent = d.total_clashes === 0 ? '✔ بدون تداخل (0 Clash)' : `⚠ بحرانی: ${d.critical_count} | هشدار: ${d.warning_count}`;
+      bdg.className = 'pill ' + (d.critical_count > 0 ? 'bad' : (d.warning_count > 0 ? 'warn' : 'ok'));
+    }
+    if (tb && box) {
+      box.style.display = 'block';
+      if (!d.items || !d.items.length) {
+        tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#34d399;padding:10px;">✔ هیچ تداخلی در محدوده انتخاب‌شده یافت نشد.</td></tr>';
+      } else {
+        tb.innerHTML = d.items.map((it) => `
+          <tr style="border-bottom:1px solid rgba(148,163,184,0.12);">
+            <td class="ltr">${it.clash_id}</td>
+            <td><span class="pill ${it.severity === 'CRITICAL' ? 'bad' : 'warn'}">${it.severity === 'CRITICAL' ? 'بحرانی' : 'هشدار'}</span></td>
+            <td class="ltr">${it.story}</td>
+            <td>${it.category_fa}</td>
+            <td class="ltr" style="font-size:11px;">${it.primary_elem}<br/>↔ ${it.secondary_elem}</td>
+            <td style="line-height:1.5;">${it.description}<br/><span style="color:#38bdf8;">پیشنهاد: ${it.recommendation}</span></td>
+          </tr>`).join('');
+      }
+    }
+    toast(`بررسی تداخل‌ها انجام شد: ${d.critical_count} بحرانی و ${d.warning_count} هشدار.`, d.critical_count > 0 ? 'warn' : 'ok');
   }
 
   function _populateIfcStories(stories) {
@@ -1378,6 +1410,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4,
+    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4,runBimClashCheck
   };
 })();

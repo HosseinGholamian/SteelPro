@@ -173,6 +173,9 @@ class BeamEndGeometry:
     support_tf_mm: float = 0.0
     support_tw_mm: float = 0.0
     support_tos_z_mm: float = 0.0
+    support_dir_xy: Tuple[float, float] = (0.0, 0.0)
+    dist_to_support_end_mm: float = 9999.0
+    support_doubler_mm: float = 0.0
 
 
 @dataclass
@@ -188,6 +191,9 @@ class ResolvedColumn3D:
     bf_mm: float
     tf_mm: float
     tw_mm: float
+    is_roof_top: bool = False
+    roof_beam_tos_mm: float = 0.0
+    is_inclined: bool = False
 
 
 @dataclass
@@ -251,6 +257,9 @@ class ResolvedBrace3D:
     pullback_j_mm: float
     d_mm: float
     bf_mm: float
+    angle_from_vert_deg: float = 45.0
+    is_inclined_column: bool = False
+    is_dummy_rigid: bool = False
 
 
 class StructuralGeometryResolver:
@@ -265,10 +274,12 @@ class StructuralGeometryResolver:
         snap: StructuralModelSnapshot,
         simple_demands_by_end: Optional[Dict[Tuple[str, str], Any]] = None,
         align_tos: bool = True,
+        stiffener_by_beam: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.snap = snap
         self.simple_demands = simple_demands_by_end or {}
         self.align_tos = align_tos
+        self.stiffener_by_beam = stiffener_by_beam or {}
 
         # نمایه‌های مکانی سریع به تفکیک طبقه
         self._cols_by_story: Dict[str, List[ColumnData]] = {}
@@ -350,13 +361,13 @@ class StructuralGeometryResolver:
         pz_mm: float,
         ux: float,
         uy: float,
-    ) -> Optional[Tuple[BeamData, float]]:
+    ) -> Optional[Tuple[BeamData, float, Tuple[float, float], float]]:
         """
         یافتن تیر تکیه‌گاهی (اصلی) که در نقطه (px, py, pz) به تیر bm تکیه می‌دهد.
-        خروجی: (supporting_beam, intersection_angle_deg)
+        خروجی: (supporting_beam, intersection_angle_deg, (oux, ouy), dist_to_end_mm)
         """
         st = bm.story or "STORY1"
-        cands: List[Tuple[float, float, BeamData, float]] = []
+        cands: List[Tuple[float, float, BeamData, float, Tuple[float, float], float]] = []
         for other in self._beams_by_story.get(st, ()):
             if other.name == bm.name or other.section is None:
                 continue
@@ -365,7 +376,7 @@ class StructuralGeometryResolver:
                 continue
             ax, ay = other.coord_i[0] * 1000.0, other.coord_i[1] * 1000.0
             bx, by = other.coord_j[0] * 1000.0, other.coord_j[1] * 1000.0
-            dist, _ = _point_to_seg_xy(px_mm, py_mm, ax, ay, bx, by)
+            dist, t_cl = _point_to_seg_xy(px_mm, py_mm, ax, ay, bx, by)
             tol = max(140.0, 0.55 * other.section.bf * 1000.0 + 40.0)
             if dist > tol:
                 continue
@@ -376,16 +387,47 @@ class StructuralGeometryResolver:
             cos_a = max(-1.0, min(1.0, abs(ux * oux + uy * ouy)))
             ang_deg = math.degrees(math.acos(cos_a))
             if ang_deg < 10.0:
-                continue  # تیر هم‌امتداد (ادامه همان دهانه، نه تکیه‌گاه متقاطع)
-            # اولویت با تیر Fixed و تیر با عمق بیشتر و فاصله کمتر
+                continue
+            dist_end_mm = min(t_cl, 1.0 - t_cl) * ol
             is_fixed_rank = 0.0 if (other.pin_status or "Fixed") == "Fixed" else 1.0
-            cands.append((is_fixed_rank, -other.section.d, other, ang_deg))
+            cands.append((is_fixed_rank, -other.section.d, other, ang_deg, (oux, ouy), dist_end_mm))
 
         if not cands:
             return None
         cands.sort(key=lambda x: (x[0], x[1]))
-        _, _, sup_bm, ang_deg = cands[0]
-        return sup_bm, ang_deg
+        _, _, sup_bm, ang_deg, sup_dir_xy, dist_end_mm = cands[0]
+        return sup_bm, ang_deg, sup_dir_xy, dist_end_mm
+
+    def _has_column_continuing_above(self, p_top_mm: Vec3, col_name: str) -> bool:
+        """بررسی دقیق ادامه داشتن ستون (قائم یا کج) در طبقه بالای این گره."""
+        tx, ty, tz = p_top_mm
+        for cx, cy, z0, z1, other in self._cols_all_xy:
+            if other.name == col_name:
+                continue
+            if abs(z0 - tz) <= 280.0 and z1 > tz + 400.0 and math.hypot(cx - tx, cy - ty) <= 350.0:
+                return True
+        for br in self.snap.braces.values():
+            p_lo = br.coord_i if br.coord_i[2] <= br.coord_j[2] else br.coord_j
+            p_hi = br.coord_j if br.coord_i[2] <= br.coord_j[2] else br.coord_i
+            if abs(p_lo[2] * 1000.0 - tz) <= 280.0 and p_hi[2] * 1000.0 > tz + 500.0:
+                if math.hypot(p_lo[0] * 1000.0 - tx, p_lo[1] * 1000.0 - ty) <= 350.0:
+                    dz = abs(p_hi[2] - p_lo[2])
+                    dh = math.hypot(p_hi[0] - p_lo[0], p_hi[1] - p_lo[1])
+                    if math.degrees(math.atan2(dh, max(1e-6, dz))) <= 26.0:
+                        return True
+        return False
+
+    def _max_beam_tos_at_col_top(self, p_top_mm: Vec3, story: str, max_search_r: float) -> Optional[float]:
+        """یافتن بالاترین تراز روی بال (T.O.S.) تیرهای متصل به سر این ستون."""
+        tx, ty, tz = p_top_mm
+        best_tos: Optional[float] = None
+        for bm in self._beams_by_story.get(story, ()):
+            for pt in (bm.coord_i, bm.coord_j):
+                bx, by, bz = pt[0] * 1000.0, pt[1] * 1000.0, pt[2] * 1000.0
+                if math.hypot(bx - tx, by - ty) <= max_search_r and abs(bz - tz) <= 1200.0:
+                    if best_tos is None or bz > best_tos:
+                        best_tos = bz
+        return best_tos
 
     def resolve_column(self, col: ColumnData) -> Optional[ResolvedColumn3D]:
         p1 = (col.coord_i[0] * 1000.0, col.coord_i[1] * 1000.0, col.coord_i[2] * 1000.0)
@@ -395,16 +437,35 @@ class StructuralGeometryResolver:
         u, vx_def, _, L = beam_local_basis(p1, p2)
         if L < 50.0:
             return None
-        ref_x = column_ref_x(col.local_angle_deg) if abs(u[2]) > 0.985 else vx_def
+        is_incl = abs(u[2]) <= 0.985
+        ref_x = column_ref_x(col.local_angle_deg) if not is_incl else vx_def
         sec = col.section
         d_mm = (sec.d * 1000.0) if (sec and sec.d > 0) else 300.0
         bf_mm = (sec.bf * 1000.0) if (sec and sec.bf > 0) else d_mm
         tf_mm = (sec.tf * 1000.0) if (sec and sec.tf > 0) else 15.0
         tw_mm = (sec.tw * 1000.0) if (sec and sec.tw > 0) else 15.0
+
+        st = col.story or "STORY1"
+        is_roof = not self._has_column_continuing_above(p2, col.name)
+        roof_tos = p2[2]
+        if is_roof:
+            bm_tos = self._max_beam_tos_at_col_top(p2, st, max(300.0, 0.60 * max(d_mm, bf_mm) + 120.0))
+            if bm_tos is not None:
+                roof_tos = bm_tos
+                if p2[2] > bm_tos + 2.0 and (bm_tos - p1[2]) > 400.0:
+                    if not is_incl:
+                        p2 = (p2[0], p2[1], bm_tos)
+                        L = p2[2] - p1[2]
+                    else:
+                        frac = (bm_tos - p1[2]) / max(1.0, p2[2] - p1[2])
+                        p2 = v_add(p1, v_scale(v_sub(p2, p1), frac))
+                        L = v_len(v_sub(p2, p1))
+
         return ResolvedColumn3D(
-            col=col, story=col.story or "STORY1",
+            col=col, story=st,
             p_bot_mm=p1, p_top_mm=p2, u_axis=u, ref_x=ref_x,
             length_mm=L, d_mm=d_mm, bf_mm=bf_mm, tf_mm=tf_mm, tw_mm=tw_mm,
+            is_roof_top=is_roof, roof_beam_tos_mm=roof_tos, is_inclined=is_incl,
         )
 
     def _resolve_beam_end(
@@ -445,15 +506,20 @@ class StructuralGeometryResolver:
         # ۲) بررسی وجود تیر اصلی (تکیه‌گاه) در این انتها (حل کامل تداخل ۳۱۵+ تیر فرعی!)
         sup_hit = self._find_supporting_beam_at(bm, px_mm, py_mm, tos_z_mm, u_in_x, u_in_y)
         if sup_hit is not None:
-            sup_bm, ang_deg = sup_hit
+            sup_bm, ang_deg, sup_dir_xy, dist_end_mm = sup_hit
             ssec = sup_bm.section
             sd = ssec.d * 1000.0
             sbf = (ssec.bf if ssec.bf > 0 else ssec.d) * 1000.0
             stf = max(6.0, ssec.tf * 1000.0)
             stw = max(5.0, ssec.tw * 1000.0)
             sin_a = max(0.35, math.sin(math.radians(ang_deg)))
-            # وجه جان تیر اصلی در امتداد محور تیر فرعی
-            face_web = (0.5 * stw) / sin_a
+            # لحاظ ضخامت ورق مضاعف جان تیر اصلی (در صورت وجود واقعی) برای جلوگیری از فرو رفتن نبشی در ورق مضاعف
+            stf_sup = self.stiffener_by_beam.get(sup_bm.name)
+            t_db_sup = float(getattr(stf_sup, "doubler_thickness_each_mm", 0.0) or 0.0) if (stf_sup and getattr(stf_sup, "need_web_doubler", False)) else 0.0
+            eg.support_doubler_mm = t_db_sup
+            eg.support_dir_xy = sup_dir_xy
+            eg.dist_to_support_end_mm = round(dist_end_mm, 1)
+            face_web = (0.5 * stw + t_db_sup) / sin_a
             gap_mm = max(12.0, gap_def)
             eg.support_kind = "BEAM"
             eg.support_name = sup_bm.name
@@ -549,6 +615,8 @@ class StructuralGeometryResolver:
     def resolve_brace(self, br: BraceData) -> Optional[ResolvedBrace3D]:
         cl_i: Vec3 = (br.coord_i[0] * 1000.0, br.coord_i[1] * 1000.0, br.coord_i[2] * 1000.0)
         cl_j: Vec3 = (br.coord_j[0] * 1000.0, br.coord_j[1] * 1000.0, br.coord_j[2] * 1000.0)
+        if cl_j[2] < cl_i[2]:
+            cl_i, cl_j = cl_j, cl_i
         u, vx, vy, L = beam_local_basis(cl_i, cl_j)
         if L < 200.0:
             return None
@@ -556,13 +624,36 @@ class StructuralGeometryResolver:
         d_mm = (sec.d * 1000.0) if (sec and sec.d > 0) else 160.0
         bf_mm = (sec.bf * 1000.0) if (sec and sec.bf > 0) else d_mm
 
-        # محاسبه عقب‌نشینی تمیز دو سر مهاربند از مرکز گره ستون/تیر تا ابتدای خط گاست
+        sec_u = (br.section_name or "").upper()
+        lbl_u = (br.label or "").upper()
+        dz = abs(cl_j[2] - cl_i[2])
+        dh = math.hypot(cl_j[0] - cl_i[0], cl_j[1] - cl_i[1])
+        ang_vert = math.degrees(math.atan2(dh, max(1e-6, dz)))
+
+        is_dummy = sec_u in ("RIGID", "NONE", "NULL", "LINK", "DUMMY")
+        is_explicit_br = ("DAMPER" in sec_u) or ("BRACE" in sec_u) or ("BRACE" in lbl_u)
+        # ستون‌های کج/مایل (زاویه از قائم <= 25° و غیرمیراگر/غیربادبند) بدون عقب‌نشینی و بدون گاست!
+        is_incl_col = (not is_dummy) and (not is_explicit_br) and (ang_vert <= 25.0)
+
+        if is_incl_col or is_dummy:
+            return ResolvedBrace3D(
+                brace=br, story=br.story or "STORY1",
+                cl_p_i_mm=cl_i, cl_p_j_mm=cl_j,
+                start_mm=cl_i, end_mm=cl_j,
+                u_axis=u, vx=vx, vy=vy,
+                length_cc_mm=L, length_net_mm=L,
+                pullback_i_mm=0.0, pullback_j_mm=0.0,
+                d_mm=d_mm, bf_mm=bf_mm,
+                angle_from_vert_deg=round(ang_vert, 1),
+                is_inclined_column=is_incl_col,
+                is_dummy_rigid=is_dummy,
+            )
+
         def _calc_pb(pt: Vec3, u_in: Vec3) -> float:
             col = self._find_column_at(pt[0], pt[1], pt[2], br.story or "STORY1")
             c_rad = 0.0
             if col and col.section and col.section.is_valid_geometry:
                 c_rad, _, _, _, _ = _column_face_dist_mm(col, u_in[0], u_in[1])
-            # عقب‌نشینی هندسی تا پس از بر ستون و تیر (حداقل 280mm و حداکثر 18% طول مهاربند)
             pb = max(260.0, c_rad + 140.0)
             return min(pb, 0.18 * L)
 
@@ -580,4 +671,7 @@ class StructuralGeometryResolver:
             length_cc_mm=L, length_net_mm=L_net,
             pullback_i_mm=round(pb_i, 1), pullback_j_mm=round(pb_j, 1),
             d_mm=d_mm, bf_mm=bf_mm,
+            angle_from_vert_deg=round(ang_vert, 1),
+            is_inclined_column=False,
+            is_dummy_rigid=False,
         )

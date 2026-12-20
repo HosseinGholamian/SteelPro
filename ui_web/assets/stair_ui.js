@@ -20,6 +20,8 @@ const StairUI = (() => {
     vb: null,
     baseVb: null,
     pickTool: 'BOX',
+    activeStairId: 'STAIR-1',
+    staircases: [],
   };
 
   function _toast(msg, type = 'ok') {
@@ -125,9 +127,97 @@ const StairUI = (() => {
     };
   }
 
+  function _populateStairStoryRangeDropdowns() {
+    const stories = (st.planData && st.planData.stories) ? st.planData.stories : [];
+    for (const id of ['stStoryStart', 'stStoryEnd']) {
+      const sel = $(id);
+      if (!sel) continue;
+      const cur = sel.value || 'ALL';
+      sel.innerHTML = '<option value="ALL">همه طبقات</option>';
+      stories.forEach((s) => {
+        const o = document.createElement('option');
+        o.value = s; o.textContent = s; sel.appendChild(o);
+      });
+      sel.value = stories.includes(cur) ? cur : 'ALL';
+    }
+  }
+
+  function _renderStaircaseBar(d) {
+    if (!d) return;
+    st.activeStairId = d.active_stair_id || 'STAIR-1';
+    st.staircases = d.staircases || [];
+    const sel = $('stActiveSelect');
+    if (sel) {
+      sel.innerHTML = '';
+      const list = st.staircases.length ? st.staircases : [{ stair_id: 'STAIR-1', title: 'راهپله اصلی ۱', box_clear: '-', stringer: '-' }];
+      list.forEach((x) => {
+        const o = document.createElement('option');
+        o.value = x.stair_id;
+        o.textContent = `${x.stair_id} (${x.box_clear} | ${x.stringer})`;
+        sel.appendChild(o);
+      });
+      sel.value = st.activeStairId;
+    }
+    const bdg = $('stMultiCountBadge');
+    if (bdg) bdg.textContent = `${Math.max(1, st.staircases.length)} دستگاه پله`;
+    const act = d.active_entry;
+    if (act) {
+      if ($('stStoryStart')) $('stStoryStart').value = act.story_start || 'ALL';
+      if ($('stStoryEnd')) $('stStoryEnd').value = act.story_end || 'ALL';
+      if (act.extraction) {
+        st.extraction = act.extraction;
+        st.planBox = {
+          x0: act.extraction.x_min_m, x1: act.extraction.x_max_m,
+          y0: act.extraction.y_min_m, y1: act.extraction.y_max_m,
+        };
+        if ($('stBoxL')) $('stBoxL').value = act.extraction.box_length_clear_m;
+        if ($('stBoxW')) $('stBoxW').value = act.extraction.box_width_clear_m;
+        if ($('stExtractInfo')) $('stExtractInfo').innerHTML = `✔ ${st.activeStairId} (${act.extraction.story_ref}): خالص <b>${act.extraction.box_length_clear_m} × ${act.extraction.box_width_clear_m} m</b>`;
+      } else {
+        st.extraction = null;
+        st.planBox = null;
+        if ($('stExtractInfo')) $('stExtractInfo').innerHTML = `برای <b>${st.activeStairId}</b> هنوز باکسی انتخاب نشده؛ روی دکمه انتخاب پلان کلیک کنید.`;
+      }
+      if (act.package) {
+        st.pkg = act.package; st.archPreview = act.package.architecture; st.loadPreview = act.package.loading;
+        renderArchitecturePreview(); renderLoadingResults(act.package.loading); renderStructuralTab(act.package); renderConnectionsTab(act.package);
+      }
+    }
+  }
+
+  async function refreshStaircasesList() {
+    const d = await _api('list_staircases', [], 'بارگذاری لیست دستگاه‌های پله...');
+    if (d) _renderStaircaseBar(d);
+  }
+
+  async function selectStaircase(sid) {
+    const d = await _api('select_or_create_staircase', [sid, false, ''], 'تغییر دستگاه پله فعال...');
+    if (d) { _renderStaircaseBar(d); await previewArchitecture(false); }
+  }
+
+  async function addNewStaircase() {
+    const d = await _api('select_or_create_staircase', ['', true, ''], 'افزودن دستگاه راهپله جدید...');
+    if (d) { _renderStaircaseBar(d); _toast(`دستگاه راهپله جدید (${d.active_stair_id}) اضافه شد؛ حالا باکسش را روی پلان انتخاب کنید.`); }
+  }
+
+  async function deleteActiveStaircase() {
+    if (st.staircases.length <= 1) { _toast('حداقل یک دستگاه راهپله باید باقی بماند.', 'warn'); return; }
+    const d = await _api('delete_staircase', [st.activeStairId], 'حذف دستگاه راهپله...');
+    if (d) { _renderStaircaseBar(d); _toast('دستگاه راهپله انتخابی حذف شد.'); }
+  }
+
+  async function saveStairMeta() {
+    const ss = $('stStoryStart') ? $('stStoryStart').value : 'ALL';
+    const se = $('stStoryEnd') ? $('stStoryEnd').value : 'ALL';
+    const d = await _api('update_staircase_meta', [st.activeStairId, '', ss, se], 'ذخیره محدوده طبقات راهپله...');
+    if (d) _renderStaircaseBar(d);
+  }
+
   async function onPageOpen() {
     if (!st.layers.length) await loadDefaultLayers(false);
     if (!st.planData) await loadPlan(true);
+    _populateStairStoryRangeDropdowns();
+    await refreshStaircasesList();
     if (!st.archPreview) {
       _lastEditedField = 'reset';
       await previewArchitecture(false);
@@ -148,6 +238,7 @@ const StairUI = (() => {
   // =========================================================================
   async function openPlanModal() {
     $('stPlanModal').classList.add('open');
+    await refreshStaircasesList();
     await loadPlan(false);
   }
 
@@ -250,13 +341,31 @@ const StairUI = (() => {
       colsSvg += `<rect x="${(sx(c.x) - cr).toFixed(3)}" y="${(sy(c.y) - cr).toFixed(3)}" width="${(cr * 2).toFixed(3)}" height="${(cr * 2).toFixed(3)}" fill="#f59e0b" stroke="#0f172a" stroke-width="${(cr * 0.2).toFixed(3)}"/>`;
     }
 
+    // رسم تمام باکس‌های راهپله تعریف‌شده روی پلان (سایر پله‌ها بنفش خط‌چین + پله فعال سبز)
     let selSvg = '';
+    const lblFs = Math.max(0.42, W * 0.016);
+    const drawStairBoxSvg = (bx, label, isAct) => {
+      const bx0 = sx(Math.min(bx.x0, bx.x1));
+      const bx1 = sx(Math.max(bx.x0, bx.x1));
+      const by0 = sy(Math.max(bx.y0, bx.y1));
+      const by1 = sy(Math.min(bx.y0, bx.y1));
+      const bw = Math.max(0.1, bx1 - bx0), bh = Math.max(0.1, by1 - by0);
+      const fillC = isAct ? 'rgba(16,185,129,0.28)' : 'rgba(168,85,247,0.22)';
+      const strkC = isAct ? '#10b981' : '#c084fc';
+      const dashA = isAct ? '' : 'stroke-dasharray="0.28,0.14"';
+      const txtC  = isAct ? '#34d399' : '#e9d5ff';
+      return `<g style="pointer-events:none;">`
+        + `<rect x="${bx0.toFixed(3)}" y="${by0.toFixed(3)}" width="${bw.toFixed(3)}" height="${bh.toFixed(3)}" fill="${fillC}" stroke="${strkC}" stroke-width="${Math.max(0.07, W * 0.003).toFixed(3)}" ${dashA}/>`
+        + `<text x="${(bx0 + bw / 2).toFixed(3)}" y="${(by0 + bh / 2).toFixed(3)}" text-anchor="middle" dominant-baseline="central" fill="${txtC}" font-size="${lblFs.toFixed(3)}" font-weight="700" stroke="#0f172a" stroke-width="${(lblFs * 0.14).toFixed(3)}" paint-order="stroke">${label}</text>`
+        + `</g>`;
+    };
+    for (const item of (st.staircases || [])) {
+      if (!item || !item.box) continue;
+      if (item.stair_id === st.activeStairId) continue;
+      selSvg += drawStairBoxSvg(item.box, item.stair_id, false);
+    }
     if (st.planBox) {
-      const bx0 = sx(Math.min(st.planBox.x0, st.planBox.x1));
-      const bx1 = sx(Math.max(st.planBox.x0, st.planBox.x1));
-      const by0 = sy(Math.max(st.planBox.y0, st.planBox.y1));
-      const by1 = sy(Math.min(st.planBox.y0, st.planBox.y1));
-      selSvg = `<rect x="${bx0.toFixed(3)}" y="${by0.toFixed(3)}" width="${Math.max(0.1, bx1 - bx0).toFixed(3)}" height="${Math.max(0.1, by1 - by0).toFixed(3)}" fill="rgba(16,185,129,0.28)" stroke="#10b981" stroke-width="${Math.max(0.07, W * 0.003).toFixed(3)}"/>`;
+      selSvg += drawStairBoxSvg(st.planBox, `${st.activeStairId || 'STAIR-1'} ✓`, true);
     }
 
     host.innerHTML = `<svg id="stModalPlanSvg" viewBox="${st.vb.x.toFixed(3)} ${st.vb.y.toFixed(3)} ${st.vb.w.toFixed(3)} ${st.vb.h.toFixed(3)}" style="width:100%;height:100%;cursor:${st.pickTool === 'PAN' ? 'grab' : 'crosshair'};user-select:none;">
@@ -396,6 +505,7 @@ const StairUI = (() => {
       y_min_m: st.planBox.y0, y_max_m: st.planBox.y1,
       story_ref: $('stPlanStory') ? $('stPlanStory').value : null,
       ramp_along_axis: 'AUTO',
+      stair_id: st.activeStairId || 'STAIR-1'
     };
     const d = await _api('extract_stair_box', [req], 'استخراج ابعاد خالص باکس راهپله...');
     if (!d) return;
@@ -413,6 +523,7 @@ const StairUI = (() => {
 
     $('stExtractInfo').innerHTML = `✔ باکس <b>${d.extraction.story_ref}</b>: خالص <b>${d.extraction.box_length_clear_m} × ${d.extraction.box_width_clear_m} m</b> (${d.extraction.stories.length} طبقه)`;
     closePlanModal();
+    await refreshStaircasesList();
     await previewArchitecture(false);
     _toast(`باکس راهپله (${d.extraction.box_length_clear_m}×${d.extraction.box_width_clear_m}m) انتخاب و اعمال شد.`);
   }
@@ -902,6 +1013,9 @@ const StairUI = (() => {
   async function confirmAndRunFullDesign() {
     st.confirmed = true;
     const cfg = _collectConfig();
+    cfg.stair_id = st.activeStairId || 'STAIR-1';
+    cfg.story_start = $('stStoryStart') ? $('stStoryStart').value : 'ALL';
+    cfg.story_end = $('stStoryEnd') ? $('stStoryEnd').value : 'ALL';
     const pkg = await _api('run_staircase_design', [cfg], 'در حال اجرای طراحی کامل راهپله...');
     if (!pkg) return;
     st.pkg = pkg;
@@ -918,6 +1032,7 @@ const StairUI = (() => {
       badge.textContent = pkg.all_checks_ok ? `✔ طراحی کامل شد (${pkg.stringer.profile_name}) — OK` : `⚠ نیازمند بازنگری (${pkg.stringer.profile_name})`;
       badge.className = 'pill ' + (pkg.all_checks_ok ? 'ok' : 'warn');
     }
+    await refreshStaircasesList();
     _toast(`طراحی راهپله کامل شد! شمشیری: ${pkg.stringer.profile_name} | تیر پاگرد: ${pkg.landing_beam.profile_name}`);
   }
 
@@ -1046,5 +1161,6 @@ const StairUI = (() => {
     loadPlan, loadDefaultLayers, extractSelectedBox, rotateStair, flipStair,
     onParamChanged, resetAutoDims, previewArchitecture, editLayer, addCustomLayer, removeLayer,
     syncFloorLandingFlag, confirmAndRunFullDesign, exportWord, exportDxf, selectConnView,
+    selectStaircase, addNewStaircase, deleteActiveStaircase, saveStairMeta, refreshStaircasesList,
   };
 })();
