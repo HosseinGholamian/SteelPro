@@ -71,6 +71,7 @@ class TeklaLiveBridgeController:
         simple_bolted_summary: Optional[Any] = None,
         stiffener_results: Optional[Sequence[Any]] = None,
         pz_results: Optional[Sequence[Any]] = None,
+        continuous_summary: Optional[Any] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
         worker_cmd: str = "send_frame",
@@ -88,6 +89,7 @@ class TeklaLiveBridgeController:
             simple_bolted_summary=simple_bolted_summary,
             stiffener_results=stiffener_results,
             pz_results=pz_results,
+            continuous_summary=continuous_summary,
             options=opts,
             preferred_simple_mode=preferred_simple_mode,
         )
@@ -135,9 +137,11 @@ class TeklaLiveBridgeController:
                         re_txt = f" | بازاستفاده اسکلت:{st.get('reused_members',0)}" if st.get("reused_members", 0) > 0 else ""
                         rc = st.get("rigid_and_pz") or {}
                         rc_txt = f" | صلب:{rc.get('rigid_built',0)}، چشمه:{rc.get('pz_joints_built',0)} (ورق:{rc.get('rigid_plates',0)+rc.get('pz_plates',0)}، RBS:{rc.get('rbs_cuts',0)})" if rc else ""
+                        cc = st.get("continuous_connections") or {}
+                        cc_txt = f" | پیوسته:{cc.get('built_crossings',0)} (Alt1:{cc.get('alt1_built',0)}، Alt2:{cc.get('alt2_built',0)})" if cc else ""
                         job_state["msg"] = (
                             f"✔ Tekla {st.get('tekla_version','')} تکمیل شد "
-                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt})"
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt})"
                         )
                         self.log.info(job_state["msg"])
                     else:
@@ -167,6 +171,7 @@ class TeklaLiveBridgeController:
                 "simple_connections": len(payload.get("simple_connections") or []),
                 "rigid_connections": len(payload.get("rigid_connections") or []),
                 "panel_zones": len(payload.get("panel_zones") or []),
+                "continuous_connections": len(payload.get("continuous_connections") or []),
             },
         }
 

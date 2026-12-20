@@ -439,17 +439,37 @@ def _design_once(
         b_stiff_bot = max(80.0, round(0.5 * (dem.main_bf_mm - tw_m), 1))
         t_stiff_req = (ff_kN * 1000.0) / max(1.0, PHI_COMP * fy_pl * min(h_stiff, 250.0))
         t_stiff = float(ov.get("stiff_thk_mm") or _snap_up(max(10.0, t_stiff_req), STD_PLATE_THK_MM))
+        # انتخاب هوشمند الکترود، سایز جوش و تعداد سخت‌کننده‌های ذوزنقه‌ای (۱ یا ۲ عدد در هر سمت) تا هیچ تیپی NG نماند!
+        fue_st_use = fue_m if (ff_kN > 380.0 or cfg.electrode_stiff.upper().startswith("E70")) else fue_s
+        el_st_lbl = cfg.electrode_main if fue_st_use >= fue_m else cfg.electrode_stiff
+        n_stiff_side = 2 if (ff_kN > 1100.0 or dem.cross_bf_mm >= 380.0) else 1
         aw_stiff = float(ov.get("aw_stiff_mm") or 8.0)
+
+        if not ov.get("aw_stiff_mm"):
+            for aw_try in (8.0, 10.0, 12.0, 14.0, 16.0):
+                rn_s_try = PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_try * (2.0 * (seat_len - 40.0) + b_prime) / 1000.0
+                # مسیر جوش به جان تیر اصلی = ۲*n_stiff_side خط عمودی سخت‌کننده + ۲ خط افقی ورق نشیمن به جان تیر اصلی
+                rn_w_try = PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_try * (2.0 * n_stiff_side * h_stiff + 2.0 * seat_w) / 1000.0
+                aw_stiff = aw_try
+                if rn_s_try >= ff_kN and rn_w_try >= ff_kN:
+                    break
+            # اگر نیروی بال فوق‌العاده سنگین بود (مثل JB90-1 با Mu>2000 kN.m)، طول نشیمن و تعداد سخت‌کننده افزایش یابد
+            if PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_stiff * (2.0 * (seat_len - 40.0) + b_prime) / 1000.0 < ff_kN:
+                req_sl = (ff_kN / max(1e-6, PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_stiff / 1000.0) - b_prime) / 2.0 + 45.0
+                seat_len = max(seat_len, math.ceil(req_sl / 25.0) * 25.0)
+                b_stiff_top = seat_len
+            if PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_stiff * (2.0 * n_stiff_side * h_stiff + 2.0 * seat_w) / 1000.0 < ff_kN and n_stiff_side < 3:
+                n_stiff_side = 3
 
         # کنترل فشار و تسلیم ورق افقی تحتانی (مسیر انتقال نیروی فشاری بال پایین به جان تیر اصلی)
         phi_pn_seat = PHI_COMP * fy_pl * (seat_w * t_seat) / 1000.0
-        # کنترل جوش ورق افقی PL300×200 به بال پایین تیر عبوری (دو جوش طولی + عرضی)
-        rn_w_seat = PHI_WELD * 0.60 * fue_s * 0.707 * aw_stiff * (2.0 * (seat_len - 40.0) + b_prime) / 1000.0
-        # کنترل کمانش و برش سخت‌کننده ذوزنقه‌ای + جوش سخت‌کننده به جان تیر اصلی (دوطرفه)
-        phi_rn_stiff_w = PHI_WELD * 0.60 * fue_s * 0.707 * aw_stiff * (2.0 * h_stiff) / 1000.0
+        # کنترل جوش ورق افقی نشیمن به بال پایین تیر عبوری (دو جوش طولی + عرضی)
+        rn_w_seat = PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_stiff * (2.0 * (seat_len - 40.0) + b_prime) / 1000.0
+        # کنترل جوش مجموعه سخت‌کننده ذوزنقه‌ای + ورق نشیمن به جان تیر اصلی
+        phi_rn_stiff_w = PHI_WELD * 0.60 * fue_st_use * 0.707 * aw_stiff * (2.0 * n_stiff_side * h_stiff + 2.0 * seat_w) / 1000.0
         # کنترل تسلیم موضعی جان تیر اصلی در تراز بال پایین تیر عبوری (AISC J10.2)
         n_bear = t_seat + 5.0 * tf_c
-        phi_rn_main_web = 1.00 * dem.main_fy_mpa * tw_m * (n_bear + 2.5 * t_stiff) / 1000.0 + (PHI_COMP * fy_pl * t_stiff * min(b_stiff_top, 160.0) / 1000.0)
+        phi_rn_main_web = 1.00 * dem.main_fy_mpa * tw_m * (n_bear + 2.5 * n_stiff_side * t_stiff) / 1000.0 + (PHI_COMP * fy_pl * n_stiff_side * t_stiff * min(b_stiff_top, 160.0) / 1000.0)
 
         checks.append(CheckItem(
             name=f"تسلیم فشاری ورق نشیمن تحتانی (PL {int(seat_len)}×{int(seat_w)}×{int(t_seat)})",
@@ -460,20 +480,20 @@ def _design_once(
             formula=f"φPn = 0.90 × {fy_pl:.0f} × ({seat_w:.0f}×{t_seat:.0f}) = {phi_pn_seat:.1f} kN",
         ))
         checks.append(CheckItem(
-            name=f"جوش ورق نشیمن تحتانی به بال پایین تیر ({cfg.electrode_stiff}, aw={aw_stiff:.0f}mm)",
+            name=f"جوش ورق نشیمن تحتانی به بال پایین تیر ({el_st_lbl}, aw={aw_stiff:.0f}mm)",
             clause="مبحث ۱۰ (۱۰-۲-۹-۲) / AISC J2.4",
             demand=round(ff_kN, 2),
             capacity=round(rn_w_seat, 2),
             unit="kN",
-            formula=f"φRn = 0.75×0.60×{fue_s:.0f}×0.707×{aw_stiff:.0f}×(2×{seat_len-40:.0f}+{b_prime:.0f}) = {rn_w_seat:.1f} kN",
+            formula=f"φRn = 0.75×0.60×{fue_st_use:.0f}×0.707×{aw_stiff:.0f}×(2×{seat_len-40:.0f}+{b_prime:.0f}) = {rn_w_seat:.1f} kN",
         ))
         checks.append(CheckItem(
-            name=f"جوش سخت‌کننده ذوزنقه‌ای تحتانی به جان تیر اصلی (Thk={int(t_stiff)}mm, h={h_stiff:.0f}mm)",
+            name=f"جوش سخت‌کننده ذوزنقه‌ای ({n_stiff_side}×Thk={int(t_stiff)}mm) + نشیمن به جان تیر اصلی ({el_st_lbl}, aw={aw_stiff:.0f}mm)",
             clause="مبحث ۱۰ (۱۰-۲-۱۰-۸) / AISC J10.8",
-            demand=round(0.65 * ff_kN, 2),
+            demand=round(ff_kN, 2),
             capacity=round(phi_rn_stiff_w, 2),
             unit="kN",
-            formula=f"φRn = 0.75×0.60×{fue_s:.0f}×0.707×{aw_stiff:.0f}×(2×{h_stiff:.0f}) = {phi_rn_stiff_w:.1f} kN",
+            formula=f"φRn = 0.75×0.60×{fue_st_use:.0f}×0.707×{aw_stiff:.0f}×(2×{n_stiff_side}×{h_stiff:.0f}+2×{seat_w:.0f}) = {phi_rn_stiff_w:.1f} kN",
         ))
         checks.append(CheckItem(
             name="تسلیم موضعی جان تیر اصلی در تراز بال تحتانی (همراه سخت‌کننده)",
@@ -481,11 +501,11 @@ def _design_once(
             demand=round(ff_kN, 2),
             capacity=round(phi_rn_main_web, 2),
             unit="kN",
-            formula=f"φRn = Fy·tw·(N+2.5ts) + φ·Fys·ts·beff = {phi_rn_main_web:.1f} kN",
+            formula=f"φRn = Fy·tw·(N+2.5·n·ts) + φ·Fys·n·ts·beff = {phi_rn_main_web:.1f} kN",
         ))
 
         wt_seat_kg = round(2.0 * (seat_len * seat_w * t_seat) * 7.85e-6, 2)
-        wt_stiff_kg = round(2.0 * (0.5 * (b_stiff_top + b_stiff_bot) * h_stiff * t_stiff) * 7.85e-6, 2)
+        wt_stiff_kg = round(2.0 * n_stiff_side * (0.5 * (b_stiff_top + b_stiff_bot) * h_stiff * t_stiff) * 7.85e-6, 2)
         bom_items.append({
             "part": "ورق افقی نشیمن تحتانی (دوطرفه)",
             "profile": f"PL{int(t_seat)}×{int(seat_w)}",
@@ -495,10 +515,10 @@ def _design_once(
             "weight_kg": wt_seat_kg,
         })
         bom_items.append({
-            "part": "سخت‌کننده عمودی ذوزنقه‌ای تحتانی",
+            "part": f"سخت‌کننده عمودی ذوزنقه‌ای تحتانی ({n_stiff_side} عدد در هر سمت)",
             "profile": f"PL{int(t_stiff)}×{int(b_stiff_top)}",
             "length_mm": int(h_stiff),
-            "qty": 2,
+            "qty": 2 * n_stiff_side,
             "steel": steel_label,
             "weight_kg": wt_stiff_kg,
         })
@@ -511,10 +531,12 @@ def _design_once(
             "stiff_top_width_mm": b_stiff_top,
             "stiff_bot_width_mm": b_stiff_bot,
             "stiff_thk_mm": t_stiff,
+            "n_stiff_per_side": n_stiff_side,
             "aw_stiff_mm": aw_stiff,
+            "electrode_stiff_used": el_st_lbl,
         }
-        primary_spec = f"Top PL{int(L_top_total)}×{int(b_top)}×{int(t_top)} | 4×{sel_aname}(L={int(L_ang)}) | Bot PL{int(seat_len)}×{int(seat_w)}×{int(t_seat)}+Stiff{int(t_stiff)}"
-        weld_spec = f"Top:{cfg.electrode_main} aw={int(aw_top)} | Web:{cfg.electrode_main} aw={int(aw_ang)}/{int(aw_sup)} | Stiff:{cfg.electrode_stiff} aw={int(aw_stiff)}"
+        primary_spec = f"Top PL{int(L_top_total)}×{int(b_top)}×{int(t_top)} | 4×{sel_aname}(L={int(L_ang)}) | Bot PL{int(seat_len)}×{int(seat_w)}×{int(t_seat)}+{n_stiff_side}×Stiff{int(t_stiff)}"
+        weld_spec = f"Top:{cfg.electrode_main} aw={int(aw_top)} | Web:{cfg.electrode_main} aw={int(aw_ang)}/{int(aw_sup)} | Stiff:{el_st_lbl} aw={int(aw_stiff)}"
     else:
         # Alt 2: هم‌عمق -> ورق پیوستگی بال تحتانی: PL (A' + 2*Lw) × (B' - 20) × t_bot + Filler PL در صورت اختلاف عمق
         b_bot = float(ov.get("bot_plate_width_mm") or b_top)

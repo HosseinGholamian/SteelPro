@@ -1,6 +1,69 @@
 {
-  "running": true,
-  "done": false,
-  "pct": 53,
-  "msg": "پاکسازی اتصالات مفصلی قبلی جهت جایگزینی تمیز..."
+  "running": false,
+  "done": true,
+  "pct": 100,
+  "msg": "ارسال به Tekla با موفقیت تکمیل شد.",
+  "stats": {
+    "tekla_version": "2023 Service Pack 8",
+    "model_name": "New model.db1",
+    "model_path": "D:\\uni\\fooladProject\\autocadtest\\teklamodeltest\\New model",
+    "bin_dir": "D:\\Program Files\\Tekla Structure\\2023.0\\bin",
+    "story_filter": "ST1+8.1",
+    "grid_created": true,
+    "columns": 97,
+    "roof_caps": 34,
+    "cantilever_end_plates": 0,
+    "beams": 480,
+    "braces": 24,
+    "reused_members": 0,
+    "simple_connections": {
+      "total_requested": 626,
+      "built_ends": 622,
+      "cope_cuts": 586,
+      "plates": 2255,
+      "angles": 965,
+      "bolt_groups": 0,
+      "welds": 3435,
+      "skipped_missing_part": 4,
+      "skipped_free_end": 0,
+      "replaced_old": 0,
+      "by_family": {
+        "SIMPLE_2L": 452,
+        "SIMPLE_STIFF_SEAT": 41,
+        "SIMPLE_SKEW_TEE": 40,
+        "SIMPLE_1L": 21,
+        "SIMPLE_TEE": 68
+      }
+    },
+    "rigid_and_pz": {
+      "rigid_requested": 201,
+      "rigid_built": 190,
+      "rbs_cuts": 0,
+      "rigid_plates": 1152,
+      "rigid_bolts": 861,
+      "rigid_welds": 570,
+      "pz_joints_built": 0,
+      "pz_plates": 0,
+      "pz_welds": 0,
+      "replaced_old": 0,
+      "by_type": {
+        "TREE_SPLICE": 97,
+        "BFP": 93
+      }
+    },
+    "continuous_connections": {
+      "total_requested": 10,
+      "built_crossings": 10,
+      "alt1_built": 8,
+      "alt2_built": 2,
+      "plates": 122,
+      "angles": 40,
+      "cope_cuts": 24,
+      "welds": 216,
+      "replaced_old": 0,
+      "skipped_missing_part": 0
+    },
+    "failed": 0,
+    "elapsed_sec": 69.67
+  }
 }

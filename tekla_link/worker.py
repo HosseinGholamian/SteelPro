@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from tekla_link.runtime_loader import TeklaRuntimeHandle, load_tekla_runtime
 from tekla_link.conn_simple_native import apply_all_simple_connections_native, index_existing_tekla_parts
 from tekla_link.conn_rigid_native import apply_all_rigid_and_panel_zones_native
+from tekla_link.conn_continuous_native import apply_all_continuous_connections_native
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -410,6 +411,15 @@ def execute_send_frame(
                 n_failed += 1
             done_cnt += 1
 
+    # حذف تیرهای عبوری یکپارچه قدیمی در مدل باز تکلا که حالا به ۲ قطعه کارگاهی S1/S2 تقسیم شده‌اند
+    for sp_old_id in (payload.get("split_parent_ids") or []):
+        old_bm_obj = part_obj_by_id.pop(sp_old_id, None)
+        if old_bm_obj is not None:
+            try:
+                old_bm_obj.Delete()
+            except Exception:
+                pass
+
     for idx, b in enumerate(beams):
         if b["id"] in part_obj_by_id:
             _sync_beam_endpoints_if_changed(rt, part_obj_by_id[b["id"]], b)
@@ -472,6 +482,18 @@ def execute_send_frame(
         )
         rc_stats_dict = rc_st.to_dict()
 
+    cont_items = payload.get("continuous_connections") or []
+    cc_stats_dict: Dict[str, Any] = {}
+    if cont_items:
+        _prog(88, f"ساخت بومی {len(cont_items)} اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2)...")
+        rt.model.CommitChanges()
+        cc_st = apply_all_continuous_connections_native(
+            rt, cont_items, part_by_scp_id=part_obj_by_id,
+            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=88, pct_end=95,
+        )
+        cc_stats_dict = cc_st.to_dict()
+
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
     elapsed = round(time.perf_counter() - t0, 2)
@@ -491,6 +513,7 @@ def execute_send_frame(
         "reused_members": reused_count,
         "simple_connections": sc_stats_dict,
         "rigid_and_pz": rc_stats_dict,
+        "continuous_connections": cc_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }

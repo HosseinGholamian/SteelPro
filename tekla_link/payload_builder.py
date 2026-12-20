@@ -28,6 +28,7 @@ class TeklaTransferOptions:
     include_simple_connections: bool = True
     include_rigid_connections: bool = True
     include_panel_zones: bool = True
+    include_continuous_connections: bool = True
     align_tos: bool = True
 
 
@@ -50,6 +51,7 @@ def build_tekla_frame_payload(
     simple_bolted_summary: Optional[Any] = None,
     stiffener_results: Optional[Sequence[Any]] = None,
     pz_results: Optional[Sequence[Any]] = None,
+    continuous_summary: Optional[Any] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -106,7 +108,7 @@ def build_tekla_frame_payload(
         snap,
         simple_demands_by_end=simple_demands_by_end,
         align_tos=bool(opts.align_tos),
-        stiffener_by_beam=stiff_by_beam,
+        stiffener_by_beam={},  # در Tekla ورق مضاعف جان تیر ساخته نمی‌شود -> جلوگیری از گپ کاذب 40mm روی کنسول‌ها!
     )
 
     story_elevs = resolver.get_story_elevations(opts.story_filter)
@@ -610,6 +612,200 @@ def build_tekla_frame_payload(
                 "n_doublers": 2,
             })
 
+    # ==========================================================================
+    # فاز ۳ اتصال پیوسته تیر روی تیر (Alt 1 & Alt 2):
+    #   - دو تکه کردن کارگاهی تیرهای عبوری در دو بر جان تیر اصلی (S1 و S2 با گپ واقعی)
+    #   - بازنگاشت خودکار تمام اتصالات مفصلی/صلب/برش‌ها به قطعه دقیق S1 یا S2 (صفر مرجع شکسته!)
+    # ==========================================================================
+    continuous_conns_out: List[Dict[str, Any]] = []
+    split_parent_ids_out: List[str] = []
+    if opts.include_continuous_connections:
+        import math as _m_cc
+        if not getattr(snap, "beam_crossings", None):
+            snap.detect_beam_crossings()
+        _csum = continuous_summary
+        if _csum is None and getattr(snap, "beam_crossings", None):
+            try:
+                from grouping.continuous_typifier import ContinuousBeamTypifier
+                _csum = ContinuousBeamTypifier().run(snap)
+            except Exception:
+                _csum = None
+
+        _ctmap = {g.type_id: g for g in _csum.types} if (_csum and getattr(_csum, "types", None)) else {}
+        _cr2tid = getattr(_csum, "crossing_to_type_id", {}) if _csum else {}
+
+        # استخراج تقاطع‌های طبقه(های) فعال (به‌ازای هر تیر عبوری، اولین تقاطع معتبر)
+        _split_plan: Dict[str, Dict[str, Any]] = {}
+        for cr in (getattr(snap, "beam_crossings", None) or ()):
+            if cr.story not in valid_stories:
+                continue
+            if cr.cross_beam_name in _split_plan:
+                continue
+            main_bm = snap.beams.get(cr.main_beam_name)
+            cross_bm = snap.beams.get(cr.cross_beam_name)
+            if not main_bm or not cross_bm or not main_bm.section or not cross_bm.section:
+                continue
+            rb_m = resolver.resolve_beam(main_bm)
+            rb_c = resolver.resolve_beam(cross_bm)
+            if rb_m is None or rb_c is None:
+                continue
+
+            # محاسبه دقیق فاصله تقاطع روی محور تیر عبوری (u_c) و نیم‌ضخامت واقعی تیر اصلی
+            ix_mm, iy_mm = cr.intersection_xy_m[0] * 1000.0, cr.intersection_xy_m[1] * 1000.0
+            u_c = rb_c.u_axis
+            s_int = (ix_mm - rb_c.cl_p_i_mm[0]) * u_c[0] + (iy_mm - rb_c.cl_p_i_mm[1]) * u_c[1]
+            s_start_c = (rb_c.start_mm[0] - rb_c.cl_p_i_mm[0]) * u_c[0] + (rb_c.start_mm[1] - rb_c.cl_p_i_mm[1]) * u_c[1]
+            s_end_c = (rb_c.end_mm[0] - rb_c.cl_p_i_mm[0]) * u_c[0] + (rb_c.end_mm[1] - rb_c.cl_p_i_mm[1]) * u_c[1]
+
+            m_fam = (main_bm.section.shape_family or "I").upper()
+            m_is_box = (m_fam == "BOX") or (main_bm.section_name or "").upper().startswith(("BOX", "JB", "CFT", "HSS", "RHS"))
+            sup_half_t = (0.5 * rb_m.bf_mm) if m_is_box else (0.5 * rb_m.tw_mm)
+            gap_cc = 15.0
+
+            u_m_xy = (rb_m.u_axis[0], rb_m.u_axis[1])
+            lm_xy = _m_cc.hypot(u_m_xy[0], u_m_xy[1]) or 1.0
+            u_m_xy = (u_m_xy[0] / lm_xy, u_m_xy[1] / lm_xy)
+            sin_a = max(0.20, abs(u_c[0] * u_m_xy[1] - u_c[1] * u_m_xy[0]))
+            s_cut_half = (sup_half_t + gap_cc) / sin_a
+
+            s0_end = s_int - s_cut_half
+            s1_start = s_int + s_cut_half
+            if (s0_end - s_start_c) < 80.0 or (s_end_c - s1_start) < 80.0:
+                continue
+
+            tid_cc = _cr2tid.get(cr.crossing_id, f"CONT{'2' if cr.alt_mode == 'ALT2' else '1'}-AUTO")
+            grp_cc = _ctmap.get(tid_cc)
+            dr_cc = getattr(grp_cc, "design_result", None) if grp_cc else None
+            geom_cc = dict(getattr(dr_cc, "geometry", None) or {})
+            alt_cc = str(getattr(dr_cc, "alt_mode", cr.alt_mode) or cr.alt_mode).upper()
+            steel_cc = str(getattr(dr_cc, "steel_grade", "ST37") or "ST37")
+            a_prime_cc = float(geom_cc.get("a_prime_mm", rb_m.bf_mm / sin_a) or (rb_m.bf_mm / sin_a))
+            cope_dep_cc = float(geom_cc.get("cope_depth_mm", min(0.32 * rb_c.d_mm, max(rb_m.tf_mm + 18.0, rb_c.tf_mm + 16.0))) or 38.0)
+
+            p_s0_end = [
+                round(rb_c.cl_p_i_mm[0] + u_c[0] * s0_end, 2),
+                round(rb_c.cl_p_i_mm[1] + u_c[1] * s0_end, 2),
+                round(rb_c.cl_p_i_mm[2] + u_c[2] * s0_end, 2),
+            ]
+            p_s1_start = [
+                round(rb_c.cl_p_i_mm[0] + u_c[0] * s1_start, 2),
+                round(rb_c.cl_p_i_mm[1] + u_c[1] * s1_start, 2),
+                round(rb_c.cl_p_i_mm[2] + u_c[2] * s1_start, 2),
+            ]
+            z_tos_cc = 0.5 * (rb_c.tos_z_i_mm + rb_c.tos_z_j_mm)
+
+            _split_plan[cr.cross_beam_name] = {
+                "cr": cr,
+                "rb_c": rb_c,
+                "s_int": s_int,
+                "seg0_id": f"{cr.cross_beam_name}__CS0",
+                "seg1_id": f"{cr.cross_beam_name}__CS1",
+                "p_s0_end": p_s0_end,
+                "p_s1_start": p_s1_start,
+                "cont_item": {
+                    "crossing_id": cr.crossing_id,
+                    "story": cr.story,
+                    "type_id": tid_cc,
+                    "alt_mode": alt_cc,
+                    "steel_grade": steel_cc,
+                    "main_beam_id": cr.main_beam_name,
+                    "main_beam_label": cr.main_beam_label,
+                    "cross_beam_id": cr.cross_beam_name,
+                    "cross_beam_label": cr.cross_beam_label,
+                    "seg0_beam_id": f"{cr.cross_beam_name}__CS0",
+                    "seg1_beam_id": f"{cr.cross_beam_name}__CS1",
+                    "p_cross_tos": [round(ix_mm, 2), round(iy_mm, 2), round(z_tos_cc, 2)],
+                    "u_cross": [round(u_c[0], 6), round(u_c[1], 6), round(u_c[2], 6)],
+                    "main_dir_xy": [round(u_m_xy[0], 6), round(u_m_xy[1], 6)],
+                    "angle_deg": round(cr.angle_deg, 2),
+                    "main_d_mm": round(rb_m.d_mm, 1),
+                    "main_bf_mm": round(rb_m.bf_mm, 1),
+                    "main_tf_mm": round(rb_m.tf_mm, 1),
+                    "main_tw_mm": round(rb_m.tw_mm, 1),
+                    "main_half_thick_mm": round(sup_half_t, 2),
+                    "main_is_box": bool(m_is_box),
+                    "cross_d_mm": round(rb_c.d_mm, 1),
+                    "cross_bf_mm": round(rb_c.bf_mm, 1),
+                    "cross_tf_mm": round(rb_c.tf_mm, 1),
+                    "cross_tw_mm": round(rb_c.tw_mm, 1),
+                    "a_prime_mm": round(a_prime_cc, 1),
+                    "cope_depth_mm": round(cope_dep_cc, 1),
+                    "gap_mm": gap_cc,
+                    "geometry": geom_cc,
+                },
+            }
+
+        if _split_plan:
+            split_parent_ids_out = sorted(_split_plan.keys())
+
+            def _resolve_seg_id(bm_id: str, pt_xyz: Optional[Sequence[float]] = None, end_tag: str = "") -> str:
+                sp = _split_plan.get(bm_id)
+                if sp is None:
+                    return bm_id
+                if end_tag == "I":
+                    return sp["seg0_id"]
+                if end_tag == "J":
+                    return sp["seg1_id"]
+                if pt_xyz is not None:
+                    rb_x = sp["rb_c"]
+                    ux_v = rb_x.u_axis
+                    s_pt = (float(pt_xyz[0]) - rb_x.cl_p_i_mm[0]) * ux_v[0] + (float(pt_xyz[1]) - rb_x.cl_p_i_mm[1]) * ux_v[1]
+                    return sp["seg0_id"] if s_pt <= sp["s_int"] else sp["seg1_id"]
+                return sp["seg0_id"]
+
+            # ۱) جایگزینی هر تیر عبوری در beams_out با دو قطعه دقیق کارگاهی S1 و S2
+            new_beams_out: List[Dict[str, Any]] = []
+            for b_it in beams_out:
+                sp = _split_plan.get(b_it["id"])
+                if sp is None:
+                    new_beams_out.append(b_it)
+                    continue
+                b0 = dict(b_it)
+                b0["id"] = sp["seg0_id"]
+                b0["name"] = f"{b_it['name']}_S1"
+                b0["end"] = list(sp["p_s0_end"])
+                b0["support_j"] = sp["cr"].main_beam_name
+                b0["support_kind_j"] = "BEAM"
+
+                b1 = dict(b_it)
+                b1["id"] = sp["seg1_id"]
+                b1["name"] = f"{b_it['name']}_S2"
+                b1["start"] = list(sp["p_s1_start"])
+                b1["support_i"] = sp["cr"].main_beam_name
+                b1["support_kind_i"] = "BEAM"
+                new_beams_out.extend([b0, b1])
+            beams_out = new_beams_out
+
+            # ۲) بازنگاشت تمام ارجاعات simple_connections، rigid_connections، beam_copes، neighbor_flange_cuts و cantilever_end_plates
+            for sc_it in simple_conns_out:
+                if sc_it["beam_id"] in _split_plan:
+                    sc_it["beam_id"] = _resolve_seg_id(sc_it["beam_id"], end_tag=sc_it.get("end_tag", ""))
+                if sc_it.get("support_id") in _split_plan:
+                    sc_it["support_id"] = _resolve_seg_id(sc_it["support_id"], pt_xyz=sc_it.get("p_node"))
+
+            for rc_it in rigid_conns_out:
+                if rc_it["beam_id"] in _split_plan:
+                    rc_it["beam_id"] = _resolve_seg_id(rc_it["beam_id"], end_tag=rc_it.get("end_tag", ""))
+
+            for cp_it in beam_copes_out:
+                if cp_it["beam_id"] in _split_plan:
+                    cp_it["beam_id"] = _resolve_seg_id(cp_it["beam_id"], end_tag=cp_it.get("end_tag", ""))
+
+            for nb_it in neighbor_flange_cuts_out:
+                if nb_it["beam_id"] in _split_plan:
+                    nb_it["beam_id"] = _resolve_seg_id(nb_it["beam_id"], pt_xyz=nb_it.get("p1"))
+
+            for cep_it in cantilever_end_plates_out:
+                if cep_it["beam_id"] in _split_plan:
+                    cep_it["beam_id"] = _resolve_seg_id(cep_it["beam_id"], pt_xyz=cep_it.get("center"))
+
+            # ۳) ساخت لیست نهایی اتصالات پیوسته (با لحاظ حالتی که یک تیر همزمان main و cross باشد!)
+            for sp in _split_plan.values():
+                ci = sp["cont_item"]
+                if ci["main_beam_id"] in _split_plan:
+                    ci["main_beam_id"] = _resolve_seg_id(ci["main_beam_id"], pt_xyz=ci["p_cross_tos"])
+                continuous_conns_out.append(ci)
+
     return {
         "schema_version": "1.0",
         "phase": "PHASE2_NATIVE_FRAME_AND_SIMPLE_CONNS",
@@ -624,6 +820,8 @@ def build_tekla_frame_payload(
         "simple_connections": simple_conns_out,
         "rigid_connections": rigid_conns_out,
         "panel_zones": panel_zones_out,
+        "continuous_connections": continuous_conns_out,
+        "split_parent_ids": split_parent_ids_out,
         "beam_copes": beam_copes_out,
         "neighbor_flange_cuts": neighbor_flange_cuts_out,
         "cantilever_end_plates": cantilever_end_plates_out,

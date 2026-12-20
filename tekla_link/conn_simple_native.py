@@ -552,11 +552,7 @@ class _NativeDetailBuilder:
         t_sup = (sx, sy, 0.0)
 
         # تشخیص فاصله واقعی وجه تکیه‌گاه (برای تیر BOX = 0.5*bf و برای تیر I = 0.5*tw)
-        sup_sec = str(item.get("support_section_name") or "").upper()
-        is_box_sup = sup_sec.startswith(("BOX", "JB", "CFT", "HSS", "RHS")) or (
-            float(item.get("face_mm", 0.0) or 0.0) > 60.0 and float(item.get("support_bf_mm", 0.0) or 0.0) > 120.0
-        )
-        sup_half_t = (0.5 * float(item.get("support_bf_mm", 200.0) or 200.0)) if is_box_sup else (0.5 * float(item.get("support_tw_mm", 8.0) or 8.0))
+        sup_half_t = _support_half_thick_mm(item)
         gap_n = max(12.0, float(item.get("gap_mm", 15.0) or 15.0))
         p_node = tuple(item["p_node"])
         p_plane = _v_add(p_node, _v_scale(n_sup, sup_half_t + gap_n))
@@ -787,19 +783,20 @@ def _support_half_thick_mm(item: Dict[str, Any]) -> float:
     """
     تشخیص دقیق نیم‌ضخامت عضو تکیه‌گاهی (فاصله از محور مرکزی تکیه‌گاه تا وجه خارجی محل جوش):
       - تیر باکس/قوطی (BOX / JB / CFT / HSS / RHS): نصف عرض بیرونی باکس (0.5 * support_bf_mm) -> مثلاً 225mm برای JB90-1!
-      - تیر I شکل: نصف ضخامت جان (0.5 * support_tw_mm) -> مثلاً 6mm برای PG100-1-T!
+      - تیر I شکل (PG / IPE / IPB / HE / J40..J70): نصف ضخامت جان (0.5 * support_tw_mm) -> مثلاً 5mm برای PG70-1-T!
+      (هرگز از face_mm > 60 برای حدس زدن BOX استفاده نمی‌شود تا تیرهای مورب I-شکل اشتباهاً BOX تشخیص داده نشوند!)
     """
-    sup_sec = str(item.get("support_section_name") or "").upper()
-    is_box_sup = sup_sec.startswith(("BOX", "JB", "CFT", "HSS", "RHS")) or (
-        float(item.get("face_mm", 0.0) or 0.0) > 60.0 and float(item.get("support_bf_mm", 0.0) or 0.0) > 120.0
-    )
-    if is_box_sup:
+    sup_sec = str(item.get("support_section_name") or "").upper().strip()
+    if sup_sec.startswith(("BOX", "JB", "CFT", "HSS", "RHS")):
         return 0.5 * float(item.get("support_bf_mm", 200.0) or 200.0)
     return 0.5 * float(item.get("support_tw_mm", 8.0) or 8.0)
 
 
-def _skew_plate_s_start(item: Dict[str, Any], x_plate_mm: float, t_plate_mm: float) -> float:
-    """محاسبه دقیق مختصه طولی شروع ورق (s_start) جهت تماس کاملاً فلاش با وجه جان تیر تکیه‌گاهی در اتصالات مورب."""
+def _skew_plate_s_start(item: Dict[str, Any], x_plate_mm: float, t_plate_mm: float, include_half_t_normal: bool = False) -> float:
+    """
+    محاسبه دقیق مختصه طولی شروع ورق (s_start) جهت تقاطع ۰.۰mm صفحه میانی ورق با وجه جان تیر تکیه‌گاهی در اتصالات مورب
+    حتی در زوایای خیلی تند (مثل B797 با ۵۰° و B1038 با ۷۲° روی تیر آبی B792).
+    """
     face = float(item["face_mm"])
     if item.get("support_kind") != "BEAM" or float(item.get("skew_deg", 0.0) or 0.0) <= 2.0:
         return face
@@ -812,13 +809,15 @@ def _skew_plate_s_start(item: Dict[str, Any], x_plate_mm: float, t_plate_mm: flo
     nx, ny = -sy, sx
     if (nx * float(u[0]) + ny * float(u[1])) < 0.0:
         nx, ny = -nx, -ny
-    un = max(0.25, float(u[0]) * nx + float(u[1]) * ny)
+    un = max(0.15, float(u[0]) * nx + float(u[1]) * ny)
     vxn = float(vx[0]) * nx + float(vx[1]) * ny
     sup_half_tw = _support_half_thick_mm(item)
-    s_hit = (sup_half_tw - float(x_plate_mm) * vxn) / un
-    tan_sk = abs(vxn) / un
-    s_hit -= min(0.5 * float(t_plate_mm) * tan_sk, 0.45 * sup_half_tw / un)
-    return max(-18.0, round(s_hit, 2))
+    target_n = sup_half_tw + (0.5 * float(t_plate_mm) if include_half_t_normal else 0.0)
+    s_hit = (target_n - float(x_plate_mm) * vxn) / un
+    if not include_half_t_normal:
+        tan_sk = abs(vxn) / un
+        s_hit -= min(0.5 * float(t_plate_mm) * tan_sk, 0.45 * sup_half_tw / un)
+    return max(-30.0, round(s_hit, 2))
 
 def _pt_local(item: Dict[str, Any], s_mm: float, x_w_mm: float, y_up_mm: float) -> Vec3:
     p0 = item["p_node"]
@@ -969,13 +968,12 @@ def _build_tee_family(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: An
     aw_b = float(g.get("awB_mm", 6.0) or 6.0)
     aw_a = float(g.get("awA_mm", 5.0) or 5.0)
 
-    # حالت مهندسی نوک کنسول: نبشی خم‌شده مورب یک‌طرفه (ساق ۱ روی جان تیر فرعی + ساق ۲ فلاش روی جان کنسول به سمت داخل!)
+    # حالت مهندسی نوک کنسول: نبشی خم‌شده مورب یک‌طرفه (ساق ۱ فلاش روی جان تیر فرعی + ساق ۲ فلاش روی جان کنسول به سمت داخل!)
     if is_cant_tip and item["support_kind"] == "BEAM":
         stem_side = 1.0 if avail_pos >= avail_neg else -1.0
         avail_in = max(avail_pos, avail_neg)
         t_use = max(ts_t, tf_t, 8.0)
         x_stem = stem_side * (0.5 * tw + 0.5 * t_use)
-        s_st = _skew_plate_s_start(item, x_stem, t_use)
 
         # جهت واقعی ساق ۲ (کاملاً منطبق بر صفحه جان تیر کنسول و STRICTLY به سمت داخل کنسول!)
         sdir = item.get("support_dir_xy") or [0.0, 0.0]
@@ -990,24 +988,31 @@ def _build_tee_family(b: _NativeDetailBuilder, item: Dict[str, Any], pri_obj: An
             t_in = _v_scale(vx_in, stem_side)
             n_sup = u_in
 
-        # ۱) ساق ۱ (روی جان تیر فرعی، با برش شروع از محل تلاقی با ساق ۲)
+        # حل دقیق خط تقاطع صفحه میانی ساق ۱ با صفحه میانی ساق ۲ (فاصله sup_half_tw + 0.5*t_use از محور کنسول)
+        # -> تضمین تماس ۰.۰mm دو ساق در گوشه خم حتی در زاویه ۷۲ درجه (B1038@I روی B792)!
+        s_st = _skew_plate_s_start(item, x_stem, t_use, include_half_t_normal=True)
+        # محاسبه محل واقعی برش فارسی جان تیر فرعی تا ساق ۱ حداقل 80mm روی فولاد واقعی جان تیر بنشیند!
+        un_web = max(0.15, _v_dot(u_in, n_sup))
+        sup_half_tw = _support_half_thick_mm(item)
+        gap_n = max(12.0, float(item.get("gap_mm", 15.0) or 15.0))
+        s_cut_web = (sup_half_tw + gap_n) / un_web
+        s_end = max(face + stem_l, s_st + max(85.0, stem_l), s_cut_web + 85.0)
+
         p_c_bot = _pt_local(item, s_st, x_stem, y_c - 0.5 * L_t)
         p_c_top = _pt_local(item, s_st, x_stem, y_c + 0.5 * L_t)
         st_pts = [
             p_c_bot,
-            _pt_local(item, face + stem_l, x_stem, y_c - 0.5 * L_t),
-            _pt_local(item, face + stem_l, x_stem, y_c + 0.5 * L_t),
+            _pt_local(item, s_end, x_stem, y_c - 0.5 * L_t),
+            _pt_local(item, s_end, x_stem, y_c + 0.5 * L_t),
             p_c_top,
         ]
         st_pl = b.add_contour_plate(f"BENT_L_WEB_{tid}", t_use, st_pts, mat, story, tid, part_class=cls_c)
         if st_pl is None:
             return False
 
-        # ۲) ساق ۲ (فلاش روی وجه جان تیر کنسول، از محل گوشه به اندازه leg_sup به سمت داخل کنسول -> صفر بیرون‌زدگی!)
-        leg_sup = max(55.0, min(90.0, avail_in - 8.0))
+        # ۲) ساق ۲ (فلاش روی وجه جان تیر کنسول، از دقیقاً همین گوشه به اندازه leg_sup به سمت داخل کنسول -> صفر بیرون‌زدگی!)
+        leg_sup = max(55.0, min(95.0, avail_in - 8.0))
         p_node = tuple(item["p_node"])
-        sup_half_tw = _support_half_thick_mm(item)
-        # تصویر نقطه گوشه روی صفحه میانی ساق ۲ (فاصله sup_half_tw + 0.5*t_use از محور جان کنسول)
         d_c_n = _v_dot((p_c_bot[0] - p_node[0], p_c_bot[1] - p_node[1], 0.0), n_sup)
         shift_n = (sup_half_tw + 0.5 * t_use) - d_c_n
         p2_b0 = _v_add(p_c_bot, _v_scale(n_sup, shift_n))

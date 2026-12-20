@@ -2002,6 +2002,7 @@ class SteelConnBridgeAPI:
                 project_name=self.config.project_name,
                 typ_summary=self.typ_summary,
                 pz_results=self.pz_results or None,
+                continuous_summary=self.continuous_summary,
                 beam_bracing_results=self.beam_bracing_results or None,
                 scwb_results=self.scwb_results or None,
                 stiffener_results=self.stiffener_results or None,
@@ -2379,6 +2380,7 @@ class SteelConnBridgeAPI:
                 include_simple_connections=bool(od.get("include_simple_connections", True)),
                 include_rigid_connections=bool(od.get("include_rigid_connections", True)),
                 include_panel_zones=bool(od.get("include_panel_zones", True)),
+                include_continuous_connections=bool(od.get("include_continuous_connections", True)),
                 align_tos=True,
             )
             # اجرای خودکار چشمه اتصال (منوی ۶) در صورت روشن بودن تیک چشمه اتصال و خالی بودن pz_results
@@ -2394,6 +2396,15 @@ class SteelConnBridgeAPI:
                     self.log.info(f"محاسبه خودکار چشمه اتصال پیش از ارسال به Tekla: {len(self.pz_results)} گره")
                 except Exception as _pz_exc:
                     self.log.warning(f"خطا در محاسبه خودکار چشمه اتصال: {_pz_exc}")
+            # محاسبه خودکار اتصالات پیوسته تیر در صورت اجرا نشدن قبلی
+            if opts.include_continuous_connections and self.continuous_summary is None:
+                try:
+                    from grouping.continuous_typifier import ContinuousBeamTypifier
+                    if not getattr(self.snapshot, 'beam_crossings', None):
+                        self.snapshot.detect_beam_crossings()
+                    self.continuous_summary = ContinuousBeamTypifier().run(self.snapshot)
+                except Exception as _cc_exc:
+                    self.log.warning(f'خطا در محاسبه خودکار اتصالات پیوسته: {_cc_exc}')
             res = self._tekla_bridge.start_send_frame(
                 snap=self.snapshot,
                 project_name=self.config.project_name,
