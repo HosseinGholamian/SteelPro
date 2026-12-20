@@ -693,6 +693,8 @@ class SteelConnBridgeAPI:
         self.stair_package = None
         self.staircases = {}
         self.active_stair_id = "STAIR-1"
+        from tekla_link import TeklaLiveBridgeController
+        self._tekla_bridge = TeklaLiveBridgeController()
         self._try_restore_stair_sidecar()
 
     # ==========================================================================
@@ -1671,7 +1673,36 @@ class SteelConnBridgeAPI:
         else:
             self.stair_extraction = None
             self.stair_package = None
-
+    def _collect_all_ready_staircases(self) -> Optional[List[Dict[str, Any]]]:
+        """آماده‌سازی تمام دستگاه‌های پله تعریف‌شده (حتی آنهایی که فقط باکسشان روی پلان انتخاب شده با طراحی خودکار)."""
+        tmpl_cfg = next((v.get("config_dict") for v in self.staircases.values() if v.get("config_dict")), None)
+        ready = []
+        for sid, item in self.staircases.items():
+            if item.get("package") is None and item.get("extraction") is not None:
+                ex = item["extraction"]
+                try:
+                    if tmpl_cfg:
+                        c_d = dict(tmpl_cfg)
+                        c_d["box_length_clear_m"] = ex.box_length_clear_m
+                        c_d["box_width_clear_m"] = ex.box_width_clear_m
+                        c_d["top_beam_depth_m"] = ex.perimeter_beam_depth_m
+                        for k_ov in ("flight_width_override_m", "landing_floor_len_override_m", "landing_mid_len_override_m", "ramp_horiz_override_m"):
+                            c_d[k_ov] = 0.0
+                        cfg = self._dict_to_stair_config(c_d)
+                        wall_q = float(c_d.get("wall_dead_on_landing_beam_kN_m", 4.5))
+                    else:
+                        cfg = StairConfigInput(
+                            box_length_clear_m=ex.box_length_clear_m,
+                            box_width_clear_m=ex.box_width_clear_m,
+                            top_beam_depth_m=ex.perimeter_beam_depth_m,
+                        )
+                        wall_q = 4.5
+                    item["package"] = run_full_staircase_design(cfg, extracted_box=ex, wall_dead_on_landing_beam_kN_m=wall_q)
+                except Exception as exc:
+                    self.log.warning(f"طراحی خودکار {sid} ناموفق: {exc}")
+            if item.get("package") is not None:
+                ready.append(item)
+        return ready or None
     def _staircases_summary_list(self) -> List[Dict[str, Any]]:
         out = []
         for sid, item in self.staircases.items():
@@ -1712,9 +1743,17 @@ class SteelConnBridgeAPI:
                     ex_obj = StairBoxExtraction(**ex_clean, stories=st_list)
                 cfg_d = entry.get("config") or {}
                 pkg_obj = None
-                if ex_obj is not None and cfg_d:
-                    cfg = self._dict_to_stair_config(cfg_d)
-                    wall_q = float(cfg_d.get("wall_dead_on_landing_beam_kN_m", 4.5))
+                if ex_obj is not None:
+                    if cfg_d:
+                        cfg = self._dict_to_stair_config(cfg_d)
+                        wall_q = float(cfg_d.get("wall_dead_on_landing_beam_kN_m", 4.5))
+                    else:
+                        cfg = StairConfigInput(
+                            box_length_clear_m=ex_obj.box_length_clear_m,
+                            box_width_clear_m=ex_obj.box_width_clear_m,
+                            top_beam_depth_m=ex_obj.perimeter_beam_depth_m,
+                        )
+                        wall_q = 4.5
                     pkg_obj = run_full_staircase_design(cfg, extracted_box=ex_obj, wall_dead_on_landing_beam_kN_m=wall_q)
                 if ex_obj is not None or pkg_obj is not None:
                     self.staircases[sid] = {
@@ -2229,7 +2268,7 @@ class SteelConnBridgeAPI:
                         gusset_results=self.gusset_results or None,
                         beam_bracing_results=self.beam_bracing_results or None,
                         stair_package=self.stair_package,
-                        stair_packages=[v for v in self.staircases.values() if v.get("package") is not None] or None,
+                        stair_packages=self._collect_all_ready_staircases(),
                         options=opts,
                         progress_cb=_on_prog,
                     )
@@ -2294,7 +2333,7 @@ class SteelConnBridgeAPI:
                 gusset_results=self.gusset_results or None,
                 beam_bracing_results=self.beam_bracing_results or None,
                 stair_package=self.stair_package,
-                stair_packages=[v for v in self.staircases.values() if v.get("package") is not None] or None,
+                stair_packages=self._collect_all_ready_staircases(),
                 options=opts,
             )
             return _ok(st.to_dict())
@@ -2302,6 +2341,55 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در تولید مدل IFC4: {exc}")
             self.log.debug(traceback.format_exc())
             return _err(exc)
+    
+    
+    def ping_tekla_live_api(self, custom_bin_dir: str = "") -> Dict[str, Any]:
+        """بررسی وضعیت اتصال زنده به پنجره باز Tekla Structures (مستقل از نسخه)."""
+        try:
+            from tekla_link import ping_tekla_live
+            res = ping_tekla_live(custom_bin_dir or "")
+            if res.get("ok"):
+                self.log.info(f"✔ متصل به Tekla {res.get('tekla_version')} — مدل: {res.get('model_name')}")
+                return _ok(res)
+            return _err(res.get("error") or "اتصال به Tekla برقرار نشد.")
+        except Exception as exc:
+            return _err(exc)
+
+    def start_send_to_tekla_live(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """ارسال بومی و غیرمسدودکننده اسکلت (فاز ۱) مستقیم به پنجره باز Tekla Structures."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            from tekla_link import TeklaTransferOptions
+            od = opts_dict or {}
+            opts = TeklaTransferOptions(
+                story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
+                include_grid=bool(od.get("include_grid", True)),
+                include_columns=True,
+                include_beams=True,
+                include_braces=True,
+                include_roof_caps=True,
+                align_tos=True,
+            )
+            res = self._tekla_bridge.start_send_frame(
+                snap=self.snapshot,
+                project_name=self.config.project_name,
+                typ_summary=self.typ_summary,
+                simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
+                stiffener_results=self.stiffener_results or None,
+                options=opts,
+            )
+            return _ok(res) if res.get("ok") else _err(res.get("error") or "خطا در شروع ارسال به Tekla")
+        except Exception as exc:
+            return _err(exc)
+
+    def poll_tekla_live_job(self) -> Dict[str, Any]:
+        """گزارش درصد پیشرفت زنده ارسال مدل به Tekla Structures."""
+        return _ok(self._tekla_bridge.poll())
+    
+    
+    
     def run_bim_clash_check(self, story_filter: str = "ALL") -> Dict[str, Any]:
         """بررسی سریع و مستقیم تداخل‌های سه‌بعدی و ناحیه حفاظت‌شده (مبحث ۱۰ بند ۱۰-۳-۲-۱۱) پیش از خروجی BIM."""
         try:
@@ -2335,7 +2423,7 @@ class SteelConnBridgeAPI:
             rep = detect_bim_clashes(
                 res_beams, res_braces,
                 rigid_by_beam=rigid_by_beam,
-                stair_packages=[v for v in self.staircases.values() if v.get("package") is not None] or None,
+                stair_packages=self._collect_all_ready_staircases(),
                 stair_package=self.stair_package,
                 story_filter=story_filter,
                 valid_stories=list(valid_st),

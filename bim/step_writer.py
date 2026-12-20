@@ -873,14 +873,24 @@ class IFC4StepWriter:
         origin_mm: Tuple[float, float, float],
         axis_z: Tuple[float, float, float],
         leg1_x: Tuple[float, float, float],
+        leg2_y: Optional[Tuple[float, float, float]] = None,
         weld_type: str = "FILLET",
         electrode: str = "E7018",
         rel_placement: Optional[int] = None,
     ) -> int:
-        """منشور مثلثی واقعی جوش گوشه (IfcFastener.WELD) به بعد aw×aw و طول length_mm."""
+        """منشور مثلثی دقیق ۴۵ درجه جوش گوشه (aw×aw) در گوشه آزاد بیرونی بین دو سطح فولادی (صفر Z-Fighting)."""
         aw = max(4.0, round(float(aw_mm), 1))
         L = max(15.0, float(length_mm))
-        prof = self.profile_polygon(f"FILLET_W{int(round(aw))}", [(0.0, 0.0), (aw, 0.0), (0.0, aw)])
+        eps = 0.25
+        sgn_y = 1.0
+        if leg2_y is not None:
+            uz = _norm3(*axis_z)
+            ux = _norm3(*leg1_x)
+            yn = (uz[1] * ux[2] - uz[2] * ux[1], uz[2] * ux[0] - uz[0] * ux[2], uz[0] * ux[1] - uz[1] * ux[0])
+            if (yn[0] * leg2_y[0] + yn[1] * leg2_y[1] + yn[2] * leg2_y[2]) < 0.0:
+                sgn_y = -1.0
+        pts = [(eps, sgn_y * eps), (aw + eps, sgn_y * eps), (eps, sgn_y * (aw + eps))]
+        prof = self.profile_polygon(f"FILLET_W{int(round(aw))}_{1 if sgn_y > 0 else 0}", pts)
         shape = self.make_extruded_shape(prof, L, self.style_id("WELD_BEAD"))
         pl = self.local_placement(origin_mm, axis_z, leg1_x, rel_to=rel_placement)
         eid = self.add(
@@ -903,11 +913,19 @@ class IFC4StepWriter:
         electrode: str = "E7018",
         rel_placement: Optional[int] = None,
     ) -> int:
-        """نوار سه‌بعدی جوش شیاری با نفوذ کامل CJP (IfcFastener.WELD)."""
+        """مقطع واقعی جوش شیاری تک‌پخ ۴۵ درجه CJP با گرده جوش ۲.۲mm (بدون تداخل سطحی با ورق بال)."""
         t = max(6.0, round(float(thickness_mm), 1))
-        w_gap = max(6.0, round(0.45 * t, 1))
         L = max(25.0, float(length_mm))
-        prof = self.profile_rect(f"CJP_T{int(round(t))}", w_gap, t)
+        w_root = 4.0
+        w_top = round(min(18.0, w_root + 0.65 * t), 1)
+        pts = [
+            (0.25, -1.0),
+            (w_root, -1.0),
+            (w_top, t + 0.3),
+            (0.5 * w_top, t + 2.4),
+            (0.25, t + 2.0),
+        ]
+        prof = self.profile_polygon(f"CJP_BEVEL_T{int(round(t))}", pts)
         shape = self.make_extruded_shape(prof, L, self.style_id("WELD_BEAD"))
         pl = self.local_placement(origin_mm, axis_z, ref_x, rel_to=rel_placement)
         eid = self.add(

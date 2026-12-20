@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""
+tekla_link/__init__.py
+پکیج مستقل اتصال مستقیم به Tekla Structures Open API (کاملاً جدا از پوشه bim/ IFC4).
+اجرای هر عملیات در زیرپروسس مجزا برای پایداری روی همه نسخه‌های Tekla (2019 تا 2026+) و جلوگیری از هنگ UI.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any, Dict, Optional, Sequence
+
+from core.logger import get_logger
+from core.models import StructuralModelSnapshot
+from tekla_link.payload_builder import TeklaTransferOptions, build_tekla_frame_payload, save_tekla_payload
+
+
+def _worker_base_cmd() -> list[str]:
+    """ساخت دستور اجرای worker سازگار با هر دو حالت اجرای عادی پایتون و خروجی PyInstaller (.exe)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--tekla-worker"]
+    return [sys.executable, "-m", "tekla_link.worker"]
+
+
+def ping_tekla_live(custom_bin_dir: str = "") -> Dict[str, Any]:
+    """بررسی سریع وضعیت اتصال زنده به پنجره باز Tekla Structures (در زیرپروسس امن)."""
+    tmp_dir = Path(tempfile.gettempdir()) / "steelconnpro_tekla"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    res_p = tmp_dir / f"ping_{os.getpid()}.json"
+    if res_p.exists():
+        res_p.unlink(missing_ok=True)
+
+    cmd = _worker_base_cmd() + ["ping", str(res_p)]
+    if custom_bin_dir:
+        cmd.append(custom_bin_dir)
+
+    creationflags = 0x08000000 if os.name == "nt" else 0
+    try:
+        subprocess.run(cmd, capture_output=True, text=True, timeout=18, creationflags=creationflags)
+        if res_p.exists():
+            return json.loads(res_p.read_text(encoding="utf-8"))
+        return {"ok": False, "connected": False, "error": "پاسخی از زیرپروسس Tekla دریافت نشد."}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "connected": False, "error": "زمان انتظار برای اتصال به Tekla به پایان رسید."}
+    except Exception as exc:
+        return {"ok": False, "connected": False, "error": str(exc)}
+
+
+class TeklaLiveBridgeController:
+    """مدیریت ارسال غیرمسدودکننده مدل به Tekla Structures با گزارش درصد پیشرفت زنده."""
+
+    def __init__(self) -> None:
+        self.log = get_logger("TeklaLink")
+        self._job: Optional[Dict[str, Any]] = None
+
+    def is_running(self) -> bool:
+        return bool(self._job and self._job.get("running"))
+
+    def start_send_frame(
+        self,
+        snap: StructuralModelSnapshot,
+        project_name: str,
+        typ_summary: Optional[Any] = None,
+        simple_summary: Optional[Any] = None,
+        simple_bolted_summary: Optional[Any] = None,
+        stiffener_results: Optional[Sequence[Any]] = None,
+        options: Optional[TeklaTransferOptions] = None,
+        custom_bin_dir: str = "",
+    ) -> Dict[str, Any]:
+        if self.is_running():
+            return {"ok": False, "error": "عملیات ارسال به Tekla هم‌اکنون در حال اجرا است."}
+
+        opts = options or TeklaTransferOptions()
+        payload = build_tekla_frame_payload(
+            snap=snap,
+            project_name=project_name,
+            typ_summary=typ_summary,
+            simple_summary=simple_summary,
+            simple_bolted_summary=simple_bolted_summary,
+            stiffener_results=stiffener_results,
+            options=opts,
+        )
+
+        work_dir = Path("Report") / "TeklaLink"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        payload_p = save_tekla_payload(payload, work_dir / "tekla_transfer.json")
+        prog_p = work_dir / "tekla_progress.json"
+        res_p = work_dir / "tekla_result.json"
+        for f in (prog_p, res_p):
+            f.unlink(missing_ok=True)
+
+        job_state: Dict[str, Any] = {
+            "running": True,
+            "done": False,
+            "pct": 1,
+            "msg": f"آماده‌سازی ارسال {len(payload['columns'])} ستون، {len(payload['beams'])} تیر و {len(payload['braces'])} مهاربند به Tekla...",
+            "prog_path": str(prog_p),
+            "res_path": str(res_p),
+            "payload_path": str(payload_p),
+            "error": None,
+            "stats": None,
+        }
+        self._job = job_state
+
+        def _runner() -> None:
+            cmd = _worker_base_cmd() + ["send_frame", str(payload_p), str(prog_p), str(res_p)]
+            if custom_bin_dir:
+                cmd.append(custom_bin_dir)
+            creationflags = 0x08000000 if os.name == "nt" else 0
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, creationflags=creationflags)
+                if res_p.exists():
+                    out = json.loads(res_p.read_text(encoding="utf-8"))
+                    if out.get("ok"):
+                        job_state["stats"] = out.get("stats")
+                        job_state["pct"] = 100
+                        st = out.get("stats") or {}
+                        job_state["msg"] = (
+                            f"✔ ارسال بومی به Tekla {st.get('tekla_version','')} تکمیل شد "
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}، درپوش:{st.get('roof_caps',0)})"
+                        )
+                        self.log.info(job_state["msg"])
+                    else:
+                        job_state["error"] = out.get("error") or "خطای نامشخص در اتصال به Tekla"
+                        self.log.error(f"خطا در ارسال به Tekla: {job_state['error']}")
+                else:
+                    job_state["error"] = (proc.stderr or proc.stdout or "پروسس Tekla بدون خروجی متوقف شد.").strip()
+                    self.log.error(f"خطا در زیرپروسس Tekla: {job_state['error']}")
+            except Exception as exc:
+                job_state["error"] = str(exc)
+                self.log.error(f"خطا در اجرای زیرپروسس Tekla: {exc}")
+            finally:
+                job_state["running"] = False
+                job_state["done"] = True
+
+        th = threading.Thread(target=_runner, name="TeklaLinkRunner", daemon=True)
+        th.start()
+        return {
+            "ok": True,
+            "started": True,
+            "payload_path": str(payload_p),
+            "counts": {
+                "columns": len(payload["columns"]),
+                "beams": len(payload["beams"]),
+                "braces": len(payload["braces"]),
+                "roof_caps": len(payload["roof_caps"]),
+            },
+        }
+
+    def poll(self) -> Dict[str, Any]:
+        j = self._job
+        if not j:
+            return {"running": False, "done": False, "pct": 0, "msg": "", "error": None, "stats": None}
+        # خواندن آخرین درصد پیشرفت نوشته‌شده توسط زیرپروسس
+        if j.get("running"):
+            pp = Path(j["prog_path"])
+            if pp.exists():
+                try:
+                    d = json.loads(pp.read_text(encoding="utf-8"))
+                    j["pct"] = int(d.get("pct", j["pct"]))
+                    if d.get("msg"):
+                        j["msg"] = str(d["msg"])
+                except Exception:
+                    pass
+        return {
+            "running": bool(j.get("running", False)),
+            "done": bool(j.get("done", False)),
+            "pct": int(j.get("pct", 0)),
+            "msg": str(j.get("msg", "")),
+            "error": j.get("error"),
+            "stats": j.get("stats"),
+        }
+
+
+__all__ = [
+    "TeklaTransferOptions",
+    "TeklaLiveBridgeController",
+    "build_tekla_frame_payload",
+    "save_tekla_payload",
+    "ping_tekla_live",
+]

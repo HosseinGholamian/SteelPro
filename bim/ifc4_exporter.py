@@ -74,6 +74,8 @@ class IFC4ExportStats:
     fly_braces: int = 0
     bolts: int = 0
     welds: int = 0
+    weld_length_m: float = 0.0
+    weld_weight_kg: float = 0.0
     stair_elements: int = 0
     clashes_critical: int = 0
     clashes_warning: int = 0
@@ -99,6 +101,8 @@ class IFC4ExportStats:
             "fly_braces": self.fly_braces,
             "bolts": self.bolts,
             "welds": self.welds,
+            "weld_length_m": round(self.weld_length_m, 2),
+            "weld_weight_kg": round(self.weld_weight_kg, 2),
             "stair_elements": self.stair_elements,
             "clashes_critical": self.clashes_critical,
             "clashes_warning": self.clashes_warning,
@@ -341,6 +345,8 @@ def export_model_to_ifc4(
                 storey_ids, storey_pls, storey_z, storey_elems,
             )
             stats.welds = ws.total_welds
+            stats.weld_length_m = getattr(ws, "total_length_m", 0.0)
+            stats.weld_weight_kg = getattr(ws, "total_weight_kg", 0.0)
             stats.assemblies += ws.assemblies
         # ۷.۸) بررسی هوشمند تداخل‌های سازه‌ای و ناحیه حفاظت‌شده (Clash & Protected Zone Detector)
         if resolved_beams:
@@ -373,7 +379,7 @@ def export_model_to_ifc4(
             f"تکمیل شد! {out_p.name} ({stats.file_size_kb:.1f} KB در {stats.elapsed_sec:.2f}s) | "
             f"ستون={stats.columns}, تیر={stats.beams}, Cope/RBS={stats.cope_cuts}/{stats.rbs_cuts}, "
             f"ورق={stats.plates}, نبشی/سپری={stats.angles_and_tees}, گاست={stats.gussets}, "
-            f"FlyBrace={stats.fly_braces}, پیچ={stats.bolts}, پله={stats.stair_elements} پیچ={stats.bolts}, جوش={stats.welds}, ",
+            f"FlyBrace={stats.fly_braces}, پیچ={stats.bolts}, جوش={stats.welds} ({stats.weld_length_m:.1f}m / {stats.weld_weight_kg:.1f}kg), پله={stats.stair_elements}",
             
             force_log=True,
         )

@@ -1364,6 +1364,58 @@ window.App = (() => {
     toast(`بررسی تداخل‌ها انجام شد: ${d.critical_count} بحرانی و ${d.warning_count} هشدار.`, d.critical_count > 0 ? 'warn' : 'ok');
   }
 
+  async function pingTeklaLive() {
+    const d = await callApi('ping_tekla_live_api', [''], 'در حال جستجو و اتصال به پنجره باز Tekla Structures...');
+    if (d && d.connected) {
+      toast(`✔ متصل به Tekla ${d.tekla_version} | مدل باز: ${d.model_name}`);
+    }
+  }
+
+  let _teklaPollTimer = null;
+  async function sendToTeklaLive() {
+    if (!window.pywebview || !window.pywebview.api) return;
+    if (_teklaPollTimer) { toast('ارسال به Tekla هم‌اکنون در حال اجرا است...', 'warn'); return; }
+    const opts = {
+      story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
+      include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
+    };
+    const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت بومی جهت ارسال به Tekla...');
+    if (!startRes || !startRes.started) return;
+    const wrap = $('ifcProgressWrap'), bar = $('ifcProgressBar'), txt = $('ifcProgressText'), pctEl = $('ifcProgressPct');
+    if (wrap) wrap.style.display = 'block';
+    if (bar) bar.style.width = '3%';
+    if (pctEl) pctEl.textContent = '3%';
+    if (txt) txt.textContent = `شروع ارسال به Tekla (${startRes.counts.columns} ستون، ${startRes.counts.beams} تیر)...`;
+    setBusy(true, 'ارسال بومی به Tekla Structures...');
+
+    _teklaPollTimer = setInterval(async () => {
+      try {
+        await pollLogs();
+        const r = await window.pywebview.api.poll_tekla_live_job();
+        if (!r || !r.ok || !r.data) return;
+        const j = r.data;
+        const p = Math.max(0, Math.min(100, Number(j.pct || 0)));
+        if (bar) bar.style.width = p + '%';
+        if (pctEl) pctEl.textContent = p + '%';
+        if (txt && j.msg) txt.textContent = j.msg;
+        setBusy(true, `ارسال به Tekla: ${p}% — ${j.msg || ''}`);
+        if (j.done || !j.running) {
+          clearInterval(_teklaPollTimer); _teklaPollTimer = null;
+          setBusy(false, 'آماده به کار'); await pollLogs();
+          if (j.error) { toast('خطای Tekla: ' + j.error, 'err'); }
+          else if (j.stats) {
+            const s = j.stats;
+            if (bar) bar.style.width = '100%'; if (pctEl) pctEl.textContent = '100%';
+            toast(`✔ اسکلت بومی در Tekla ${s.tekla_version} ساخته شد (${s.elapsed_sec}s | ستون:${s.columns}، تیر:${s.beams}، مهاربند:${s.braces})`);
+          }
+        }
+      } catch (e) {
+        clearInterval(_teklaPollTimer); _teklaPollTimer = null; setBusy(false, 'آماده به کار');
+        toast('خطای ارتباطی Tekla: ' + e, 'err');
+      }
+    }, 320);
+  }
+
   function _populateIfcStories(stories) {
     const sel = $('ifcStoryFilter');
     if (!sel || !Array.isArray(stories)) return;
@@ -1410,6 +1462,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4,runBimClashCheck
+    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive
   };
 })();

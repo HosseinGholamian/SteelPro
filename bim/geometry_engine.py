@@ -389,6 +389,19 @@ class StructuralGeometryResolver:
             if ang_deg < 10.0:
                 continue
             dist_end_mm = min(t_cl, 1.0 - t_cl) * ol
+            # اگر تیر تکیه‌گاهی در ETABS در این گره تکه‌تکه شده ولی هم‌امتداد ادامه دارد، انتهای آزاد نیست
+            if dist_end_mm < 140.0:
+                end_x, end_y = (ax, ay) if t_cl <= 0.5 else (bx, by)
+                for cont in self._beams_by_story.get(st, ()):
+                    if cont.name in (bm.name, other.name) or cont.section is None:
+                        continue
+                    cax, cay = cont.coord_i[0] * 1000.0, cont.coord_i[1] * 1000.0
+                    cbx, cby = cont.coord_j[0] * 1000.0, cont.coord_j[1] * 1000.0
+                    if min(math.hypot(cax - end_x, cay - end_y), math.hypot(cbx - end_x, cby - end_y)) <= 120.0:
+                        cl = math.hypot(cbx - cax, cby - cay)
+                        if cl > 100.0 and abs(oux * ((cbx - cax) / cl) + ouy * ((cby - cay) / cl)) > 0.96:
+                            dist_end_mm = 9999.0
+                            break
             is_fixed_rank = 0.0 if (other.pin_status or "Fixed") == "Fixed" else 1.0
             cands.append((is_fixed_rank, -other.section.d, other, ang_deg, (oux, ouy), dist_end_mm))
 

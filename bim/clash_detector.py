@@ -362,10 +362,11 @@ def add_clash_markers_to_ifc(
         return 0
     by_story: Dict[str, List[int]] = {}
     count = 0
-    for it in clash_report.items[:max_markers]:
+    crit_items = [it for it in clash_report.items if it.severity == "CRITICAL"]
+    for it in crit_items[:max_markers]:
         if it.story not in storey_ids:
             continue
-        sz = 260.0 if it.severity == "CRITICAL" else 190.0
+        sz = 240.0
         z_rel = it.location_mm[2] - storey_z[it.story] - 0.5 * sz
         prof = w.profile_rect(f"CLASH_BOX_{int(sz)}", sz, sz)
         shp = w.make_extruded_shape(prof, sz, w.style_id("CLASH_MARKER"))
