@@ -116,7 +116,7 @@ def _solve_flange_splice_once(
     flange_candidates = get_allowed_bolts(params)
     selected_bolt: Optional[str] = None
     for b_name in reversed(flange_candidates):
-        bp_try = get_bolt_properties(b_name, params.bolt_grade, slip_critical=True)
+        bp_try = get_bolt_properties(b_name, params.bolt_grade, slip_critical=False)
         if bp_try["d_m"] <= d_bolt_max + 1e-6:
             selected_bolt = b_name
             break
@@ -126,7 +126,7 @@ def _solve_flange_splice_once(
             f"عرض بال تیر ({bf*1000:.0f}mm) برای معیار حداکثر قطر پیچ (d_max={d_bolt_max*1000:.1f}mm) کوچک است؛ {selected_bolt} لحاظ شد."
         )
 
-    bp = get_bolt_properties(selected_bolt, params.bolt_grade, slip_critical=True)
+    bp = get_bolt_properties(selected_bolt, params.bolt_grade, slip_critical=False)
     d_b = bp["d_m"]
     d_h = bp["hole_m"]
 
@@ -134,10 +134,10 @@ def _solve_flange_splice_once(
     w_bot = max(0.030, round_down_mm((bf - tw) / 2.0 - 0.020, 2.0))
     w_top = bf
     if selected_bolt is not None:
-        bp_chk = get_bolt_properties(selected_bolt, params.bolt_grade, slip_critical=True)
+        bp_chk = get_bolt_properties(selected_bolt, params.bolt_grade, slip_critical=False)
         if w_bot < 2.15 * bp_chk["hole_m"]:
             for b_try in reversed(flange_candidates):
-                bp2 = get_bolt_properties(b_try, params.bolt_grade, slip_critical=True)
+                bp2 = get_bolt_properties(b_try, params.bolt_grade, slip_critical=False)
                 if bp2["d_m"] <= d_bolt_max + 1e-6 and w_bot >= 2.15 * bp2["hole_m"]:
                     selected_bolt = b_try
                     bp = bp2
@@ -211,7 +211,10 @@ def _solve_flange_splice_once(
     n_req_shear = max(f_top / rn_shear, (2.0 * f_bot) / rn_shear)
     n_req_brg = max(f_top / cap_top_b, (2.0 * f_bot) / cap_bot_b, f_flange / cap_bm_b)
 
-    n_bolt = max(4, int(math.ceil(max(n_req_slip, n_req_shear, n_req_brg))))
+    # مبحث ۱۰ (۱۰-۳-۲-۱۱-۲ و ۱۰-۳-۲-۴-۵-ب): پیچ‌های پیش‌تنیده رده ۱۰.۹ وصله تیر با مقاومت برشی-اتکایی (φ=0.90) طراحی می‌شوند
+    # (کنترل لغزش بحرانی صرفاً در تراز بهره‌برداری ≈ 0.55×F_flange بررسی می‌شود نه تحت بار نهایی محدود به ظرفیت!)
+    # پیچ‌های پیش‌تنیده اتکایی (بند ۱۰-۳-۲-۱۱-۲ و ۱۰-۳-۲-۴-۵-ب): حالت حدی حاکم = برش و لهیدگی/پارگی (φ=0.90)
+    n_bolt = max(4, int(math.ceil(max(n_req_shear, n_req_brg))))
     if n_bolt % 2 != 0:
         n_bolt += 1
 
@@ -243,7 +246,7 @@ def _solve_flange_splice_once(
         CheckItem("تسلیم کششی ورق بال پایین", "10-2-9-4", f_bot, fy_p * a_bot, "kN", plate_steel_label),
         CheckItem("گسیختگی کششی ورق بال بالا", "10-2-9-4", f_top, 0.9 * fu_p * an_top, "kN", plate_steel_label),
         CheckItem("گسیختگی کششی ورق بال پایین", "10-2-9-4", f_bot, 0.9 * fu_p * an_bot, "kN", plate_steel_label),
-        CheckItem("لغزش بحرانی پیچ‌های بال", "10-2-9-3-5", max(f_top, 2.0 * f_bot), rn_slip * n_bolt, "kN"),
+        CheckItem("نوع پیچ و سوراخ بال (پیش‌تنیده اتکایی، سوراخ استاندارد)", "10-3-2-11-2", round(max(f_top, 2.0 * f_bot), 2), round(rn_shear * n_bolt, 2), "kN"),
         CheckItem("برش پیچ‌های بال", "10-2-9-3", ru_max, rn_shear, "kN/bolt"),
         CheckItem("لهیدگی و پارگی در ورق بالا", "10-2-9-3", ru_top, cap_top_b, "kN/bolt"),
         CheckItem("لهیدگی و پارگی در ورق پایین", "10-2-9-3", ru_bot, cap_bot_b, "kN/bolt"),
@@ -343,8 +346,10 @@ def _design_web_splice_and_col_tab(
         steel_passes.append((fy_52, fu_52, "ST52 (ارتقای خودکار)"))
 
     for cur_fy_p, cur_fu_p, steel_lbl in steel_passes:
-        for b_name in allowed_web_bolts:
-            bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=True)
+        min_web_d = 0.022 if d >= 0.70 else (0.020 if d >= 0.45 else 0.016)
+        filt_wc = [bn for bn in allowed_web_bolts if get_bolt_properties(bn, params.bolt_grade)['d_m'] >= min_web_d - 1e-6]
+        for b_name in (filt_wc or allowed_web_bolts):
+            bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=False)
             d_b = bp["d_m"]
             d_h = bp["hole_m"]
 
@@ -354,7 +359,7 @@ def _design_web_splice_and_col_tab(
             rn_slip = max(1e-6, calc_bolt_slip_capacity(bp["tb_kn"], mu=params.slip_mu, ns=1))
             rn_shear = max(1e-6, calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=0.9))
             rn_bm_brg, rn_bm_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, tw, fu_b, s_base, le_base, phi=0.9)
-            rn_bolt_eff = min(rn_slip, rn_shear, 0.5 * rn_bm_brg, 0.5 * rn_bm_tear)
+            rn_bolt_eff = min(rn_shear, 0.5 * rn_bm_brg, 0.5 * rn_bm_tear)
             if rn_bolt_eff <= 1e-6:
                 continue
 
@@ -384,7 +389,7 @@ def _design_web_splice_and_col_tab(
                 r_vx = (mu1 * y_max / ip_m2) if ip_m2 > 1e-9 else 0.0
                 ru_bolt = math.hypot(r_vx, r_vy)
 
-                if ru_bolt > rn_slip or ru_bolt > rn_shear or (2.0 * ru_bolt) > min(rn_bm_brg, rn_bm_tear):
+                if ru_bolt > rn_shear or (2.0 * ru_bolt) > min(rn_bm_brg, rn_bm_tear):
                     continue
 
                 tp_w, _ = select_plate_thickness_capped(max(0.5 * tw, 0.008), params, min_t_m=0.008)
@@ -460,7 +465,6 @@ def _design_web_splice_and_col_tab(
                     CheckItem("گسیختگی برشی ورق وصله جان", "10-2-9-4", vu1, vn_r, "kN", steel_lbl),
                     CheckItem("تسلیم خمشی ورق وصله جان", "10-2-9-4", mu1, mn_y, "kN·m", steel_lbl),
                     CheckItem("گسیختگی خمشی ورق وصله جان", "10-2-9-4", mu1, mn_r, "kN·m", steel_lbl),
-                    CheckItem("لغزش پیچ بحرانی وصله جان", "10-2-9-3-5", ru_bolt, rn_slip, "kN/bolt"),
                     CheckItem("برش پیچ بحرانی وصله جان", "10-2-9-3", ru_bolt, rn_shear, "kN/bolt"),
                     CheckItem("لهیدگی و پارگی جان تیر در وصله", "10-2-9-3", 2.0 * ru_bolt, min(rn_bm_brg, rn_bm_tear), "kN/bolt"),
                     CheckItem("لهیدگی و پارگی ورق وصله جان", "10-2-9-3", ru_bolt, min(rn_pl_brg, rn_pl_tear), "kN/bolt"),
@@ -510,22 +514,32 @@ def design_tree_splice(
         warnings.append(f"نسبت دهانه به عمق ({beam.length_real/d:.2f}) از حداقل {min_ld} کمتر است.")
 
     sh = 0.0
-    demands = compute_beam_seismic_demands(beam, params, sh_m=sh, ductility=duc, is_wuf_w=True)
+    # مبحث ۱۰ ۱۴۰۱ (بند ۱۰-۳-۳-۳-۶ و ۱۰-۳-۳-۳-۱۲): Cpr استاندارد (1.1..1.2) و لنگر/برش در محل واقعی وصله خارج از ناحیه حفاظت‌شده
+    demands = compute_beam_seismic_demands(beam, params, sh_m=sh, ductility=duc, is_wuf_w=True)  # دستک WUF-W در بر ستون (Cpr=1.4 در SMF طبق بند 10-3-7-6)
     vn_beam, cv1, _ = compute_beam_web_shear_capacity(sec, mat)
+    mp_beam = mat.fy * sec.z33
+    # فاصله واقعی مرکز وصله تا بر ستون (خارج از ناحیه حفاظت‌شده: حداقل d + 0.35m و متناسب با دهانه)
+    x_splice_m = min(0.28 * max(1.0, demands.l_real), max(d + 0.35, 0.16 * max(1.0, demands.l_real)))
+    m_fbd_splice = max(0.0, demands.mpr - demands.vh * x_splice_m + 0.5 * demands.qu * (x_splice_m ** 2))
+    # بند ۱۰-۳-۳-۳-۱۲-الف: حداقل لنگر طرح وصله برابر Mp و حداکثر لنگر پیکره آزاد در محل وصله
+    mf_splice = max(mp_beam, min(demands.mf, m_fbd_splice))
+    # بند ۱۰-۳-۳-۳-۱۲-ب: حداقل برش طرح وصله برابر 0.75 * 0.6 * Fy * Aw یا برش پیکره آزاد در محل وصله
+    v_fbd_splice = abs(demands.vh - demands.qu * x_splice_m)
+    vf_splice = max(v_fbd_splice, 0.75 * 0.60 * mat.fy * (d - 2.0 * tf) * tw)
 
     checks: List[CheckItem] = [
         CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", demands.vf, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
     ]
 
     flange_dict, fl_checks, fl_warns = _design_flange_splice(
-        d=d, bf=bf, tf=tf, tw=tw, mf=demands.mf,
+        d=d, bf=bf, tf=tf, tw=tw, mf=mf_splice,
         fy_b=mat.fy, fu_b=mat.fu, params=params,
     )
     checks.extend(fl_checks)
     warnings.extend(fl_warns)
 
     web_dict, wb_checks, wb_warns = _design_web_splice_and_col_tab(
-        d=d, tf=tf, tw=tw, vf=demands.vf,
+        d=d, tf=tf, tw=tw, vf=vf_splice,
         fy_b=mat.fy, fu_b=mat.fu, fy_p=fy_p, fu_p=fu_p, fue=fue, params=params,
     )
     checks.extend(wb_checks)
@@ -546,6 +560,9 @@ def design_tree_splice(
             "Vh_kN": round(demands.vh, 2),
             "Mf_kNm": round(demands.mf, 2),
             "Vf_kN": round(demands.vf, 2),
+            "x_splice_m": round(x_splice_m, 3),
+            "Mf_splice_kNm": round(mf_splice, 2),
+            "Vf_splice_kN": round(vf_splice, 2),
             "Cpr": demands.cpr,
             "Ry": demands.ry,
         },

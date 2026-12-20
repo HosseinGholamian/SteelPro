@@ -23,6 +23,7 @@ from tekla_link.runtime_loader import TeklaRuntimeHandle, load_tekla_runtime
 from tekla_link.conn_simple_native import apply_all_simple_connections_native, index_existing_tekla_parts
 from tekla_link.conn_rigid_native import apply_all_rigid_and_panel_zones_native
 from tekla_link.conn_continuous_native import apply_all_continuous_connections_native
+from tekla_link.bracing_flybrace_native import apply_all_bracing_flybrace_stiffeners_native
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -494,6 +495,20 @@ def execute_send_frame(
         )
         cc_stats_dict = cc_st.to_dict()
 
+    gus_items = payload.get("gusset_plates") or []
+    fb_items = payload.get("fly_braces") or []
+    ws_items = payload.get("web_stiffeners") or []
+    bf_stats_dict: Dict[str, Any] = {}
+    if gus_items or fb_items or ws_items:
+        _prog(91, f"ساخت بومی گاست مهاربند ({len(gus_items)})، Fly-Brace ({len(fb_items)}) و سخت‌کننده جان ({len(ws_items)})...")
+        rt.model.CommitChanges()
+        bf_st = apply_all_bracing_flybrace_stiffeners_native(
+            rt, gus_items, fb_items, ws_items, part_by_scp_id=part_obj_by_id,
+            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=91, pct_end=96,
+        )
+        bf_stats_dict = bf_st.to_dict()
+
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
     elapsed = round(time.perf_counter() - t0, 2)
@@ -514,6 +529,7 @@ def execute_send_frame(
         "simple_connections": sc_stats_dict,
         "rigid_and_pz": rc_stats_dict,
         "continuous_connections": cc_stats_dict,
+        "bracing_and_flybrace": bf_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }

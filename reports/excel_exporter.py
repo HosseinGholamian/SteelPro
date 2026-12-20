@@ -112,6 +112,7 @@ def export_full_excel_report(
     stair_package: Optional[Any] = None,
     simple_summary: Optional[Any] = None,
     simple_bolted_summary: Optional[Any] = None,
+    continuous_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -397,6 +398,7 @@ def export_full_excel_report(
             _style_table_sheet(ws_sm, sm_headers, sm_rows, status_col_indices=[13])
 
         _append_simple_bolted_sheets(wb, simple_bolted_summary)
+        _append_continuous_sheets(wb, continuous_summary)
 
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")
@@ -507,3 +509,89 @@ def export_simple_bolted_excel(
         log.info(f"✔ فایل اکسل اتصالات مفصلی پیچی ذخیره شد: {out_path}")
     return out_path
 
+def _append_continuous_sheets(wb: Any, continuous_summary: Any) -> None:
+    """افزودن ۳ شیت تخصصی اتصالات پیوسته تیر روی تیر (Continuous_Types, Continuous_Crossings, Continuous_BOM)."""
+    if continuous_summary is None or not getattr(continuous_summary, "types", None):
+        return
+
+    ws_t = wb.create_sheet("Continuous_Types")
+    _style_header_row(ws_t, [
+        "Type ID", "Alt Mode", "Main Section", "Cross Section", "Count",
+        "Angle (deg)", "Mu (kN.m)", "Vu (kN)", "Steel", "Primary Spec", "Weld Spec",
+        "Weight/Conn (kg)", "Total Weight (kg)", "Max D/C", "Status",
+    ])
+    for g in continuous_summary.types:
+        dr = g.design_result
+        if dr is None:
+            continue
+        w_one = float((dr.calcs or {}).get("total_weight_kg", 0.0) or 0.0)
+        cnt = len(g.crossing_ids)
+        ws_t.append([
+            g.type_id, g.alt_mode, g.main_section, g.cross_section, cnt,
+            round(dr.demand.angle_deg, 1), round(g.governing_mu_kNm, 2), round(g.governing_vu_kN, 2),
+            dr.steel_grade, dr.primary_spec, dr.weld_spec,
+            round(w_one, 2), round(w_one * cnt, 2), dr.max_dcr,
+            "OK" if dr.all_checks_ok else "NG",
+        ])
+    _style_data_rows(ws_t, status_col=15)
+    _autofit_columns(ws_t)
+
+    ws_c = wb.create_sheet("Continuous_Crossings")
+    _style_header_row(ws_c, [
+        "Crossing ID", "Story", "Type ID", "Alt Mode",
+        "Main Beam", "Main Section", "Cross Beam", "Cross Section",
+        "Angle (deg)", "Mu (kN.m)", "Vu (kN)", "Source",
+    ])
+    for cid, dm in sorted(continuous_summary.crossing_demands.items(), key=lambda kv: (kv[1].story, kv[1].cross_beam_label)):
+        tid = continuous_summary.crossing_to_type_id.get(cid, "-")
+        ws_c.append([
+            cid, dm.story, tid, dm.alt_mode,
+            dm.main_beam_label, dm.main_section, dm.cross_beam_label, dm.cross_section,
+            round(dm.angle_deg, 1), round(dm.mu_kNm, 2), round(dm.vu_kN, 2), dm.demand_source,
+        ])
+    _style_data_rows(ws_c)
+    _autofit_columns(ws_c)
+
+    ws_b = wb.create_sheet("Continuous_BOM")
+    _style_header_row(ws_b, ["Type ID", "Conn Count", "Part", "Profile", "Length (mm)", "Qty/Conn", "Total Qty", "Steel", "Total Weight (kg)"])
+    for g in continuous_summary.types:
+        dr = g.design_result
+        if dr is None:
+            continue
+        cnt = len(g.crossing_ids)
+        for it in (dr.bom_items or []):
+            ws_b.append([
+                g.type_id, cnt, it["part"], it["profile"], int(it["length_mm"]),
+                int(it["qty"]), int(it["qty"]) * cnt, it["steel"], round(float(it["weight_kg"]) * cnt, 2),
+            ])
+    _style_data_rows(ws_b)
+    _autofit_columns(ws_b)
+
+
+def export_continuous_beam_excel(
+    continuous_summary: Any,
+    output_path: str | Path,
+    project_name: str = "SteelConnPro_Project",
+) -> Path:
+    """تولید فایل Excel مستقل اتصالات پیوسته تیر روی تیر (تیپ‌ها، تقاطع‌ها و لیستوفر BOM)."""
+    out_p = Path(output_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    wb = Workbook()
+    ws0 = wb.active
+    ws0.title = "Summary"
+    _style_header_row(ws0, ["Parameter", "Value"])
+    for r in [
+        ["Project", project_name],
+        ["Total Continuous Crossings", continuous_summary.total_crossings],
+        ["Alt 1 (Different Depth)", continuous_summary.total_alt1],
+        ["Alt 2 (Equal Depth)", continuous_summary.total_alt2],
+        ["Total Types", continuous_summary.total_types],
+        ["Types Passed (OK)", continuous_summary.ok_types],
+        ["Types Check (NG)", continuous_summary.ng_types],
+    ]:
+        ws0.append(r)
+    _style_data_rows(ws0)
+    _autofit_columns(ws0)
+    _append_continuous_sheets(wb, continuous_summary)
+    wb.save(out_p)
+    return out_p

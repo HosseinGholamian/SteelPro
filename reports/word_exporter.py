@@ -545,7 +545,9 @@ def _build_connection_mathcad_sections(
         ])
 
     elif r.conn_type == "TREE_SPLICE":
-        f_fl = float(fl.get("F_flange_kN", mf / max(0.05, (d_mm - tf_mm) / 1000.0)))
+        mf_sp = float(r.demands.get("Mf_splice_kNm", mf))
+        x_sp = float(r.demands.get("x_splice_m", float(fl.get("stub_length_cm", 120.0)) / 100.0))
+        f_fl = float(fl.get("F_flange_kN", mf_sp / max(0.05, (d_mm - tf_mm) / 1000.0)))
         f_top = float(fl.get("F_top_kN", 0.0))
         f_bot = float(fl.get("F_bottom_each_kN", 0.0))
         tp_t, w_t = float(fl.get("tp_top_mm", 0.0)), float(fl.get("width_top_mm", bf_mm))
@@ -557,9 +559,9 @@ def _build_connection_mathcad_sections(
         rn_r_bot = 0.9 * fu_p_mpa * max(1.0, w_b - dh_mm) * tp_b / 1000.0
         d_steps.extend([
             (
-                "نیروی کل بال در محل وصله درختی",
-                _mv("F", "flange") + _mr(" = ") + _mfrac(_mv("M", "f"), _mv("d") + _mr(" - ") + _mv("t", "f"))
-                + _mr(" = ") + _mfrac(_mr(f"{mf:.2f}"), _mr(f"{(d_mm - tf_mm)/1000:.3f}")) + _mr(f" = {f_fl:.2f} kN"),
+                f"نیروی کل بال در محل وصله (x={x_sp:.2f}m — بند ۱۰-۳-۳-۳-۱۲)",
+                _mv("F", "flange") + _mr(" = ") + _mfrac(_mv("M", "u,sp"), _mv("d") + _mr(" - ") + _mv("t", "f"))
+                + _mr(" = ") + _mfrac(_mr(f"{mf_sp:.2f}"), _mr(f"{(d_mm - tf_mm)/1000:.3f}")) + _mr(f" = {f_fl:.2f} kN"),
                 f"Stub = {fl.get('stub_length_cm', 0):.0f} cm", None,
             ),
             (
@@ -1224,6 +1226,7 @@ def export_calculation_book_docx(
     stair_package: Any = None,
     simple_summary: Any = None,
     simple_bolted_summary: Any = None,
+    continuous_summary: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1383,6 +1386,14 @@ def export_calculation_book_docx(
             add_simple_bolted_chapter(
                 b, simple_bolted_summary, chapter_num=9,
                 max_detailed_types=18, embed_schematics=embed_schematics, start_on_new_page=True,
+            )
+
+        # فصل ۱۰: طراحی تشریحی و تیپ‌بندی اتصالات پیوسته تیر روی تیر (Alt 1 & Alt 2)
+        if continuous_summary is not None and getattr(continuous_summary, 'types', None):
+            from reports.continuous_word import add_continuous_beam_chapter
+            add_continuous_beam_chapter(
+                b, continuous_summary, chapter_num=10,
+                max_detailed_types=25, embed_schematics=embed_schematics, start_on_new_page=True,
             )
 
         doc.save(out_path)

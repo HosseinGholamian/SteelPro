@@ -209,5 +209,20 @@ window.ContinuousUI = (() => {
     _toast(`✔ تیپ ${st.selectedTypeId} با پارامترهای دستی بازطراحی و به‌روزرسانی شد.`);
   }
 
-  return { runDesign, renderTypesTable, selectType, applyCustomEdit };
+  async function exportWord() {
+    const d = await _api('export_continuous_word_dialog', [true], 'در حال تولید دفترچه محاسبات Word (OMML + شماتیک)...');
+    if (d && !d.cancelled && d.path) _toast('✔ دفترچه Word ذخیره شد: ' + d.path);
+  }
+
+  async function exportExcel() {
+    const d = await _api('export_continuous_excel_dialog', [], 'در حال تولید گزارش Excel و لیستوفر BOM...');
+    if (d && !d.cancelled && d.path) _toast('✔ فایل Excel ذخیره شد: ' + d.path);
+  }
+
+  async function exportDXF() {
+    const d = await _api('export_continuous_dxf_dialog', [], 'در حال ترسیم شیت‌های AutoCAD DXF (S-05C)...');
+    if (d && !d.cancelled && d.path) _toast(`✔ فایل DXF ذخیره شد (${d.sheets || 1} شیت): ` + d.path);
+  }
+
+  return { runDesign, renderTypesTable, selectType, applyCustomEdit, exportWord, exportExcel, exportDXF };
 })();

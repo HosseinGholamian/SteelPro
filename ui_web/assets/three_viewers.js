@@ -5,6 +5,28 @@
 
 const ThreeViewers = (() => {
   const instances = new Map();
+  const _activeGLViewports = [];
+  const MAX_ACTIVE_WEBGL = 4;
+
+  function _touchGLViewport(vp) {
+    const idx = _activeGLViewports.indexOf(vp);
+    if (idx !== -1) _activeGLViewports.splice(idx, 1);
+    _activeGLViewports.push(vp);
+  }
+
+  function _evictHiddenGLIfNeeded(exceptVp) {
+    while (_activeGLViewports.length >= MAX_ACTIVE_WEBGL) {
+      let victimIdx = _activeGLViewports.findIndex((v) => v !== exceptVp && (!v.host || v.host.offsetParent === null));
+      if (victimIdx === -1) {
+        victimIdx = _activeGLViewports.findIndex((v) => v !== exceptVp);
+      }
+      if (victimIdx === -1) break;
+      const victim = _activeGLViewports.splice(victimIdx, 1)[0];
+      if (victim && typeof victim._disposeWebGL === 'function') {
+        victim._disposeWebGL();
+      }
+    }
+  }
 
   // =========================================================================
   // ۱. کنترلر روان Orbit + Pan + Zoom (بدون وابستگی به OrbitControls خارجی)
@@ -1364,18 +1386,77 @@ function _buildFlyBrace3D(item) {
       this._ro.observe(this.host);
     }
 
+    _disposeWebGL() {
+      if (this._animId) {
+        cancelAnimationFrame(this._animId);
+        this._animId = null;
+      }
+      if (this.modelGroup) {
+        this.modelGroup.traverse((obj) => {
+          if (obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
+        });
+        this.modelGroup = null;
+      }
+      if (this.renderer) {
+        try {
+          this.renderer.dispose();
+          if (typeof this.renderer.forceContextLoss === 'function') this.renderer.forceContextLoss();
+        } catch (_e) {}
+        this.renderer = null;
+      }
+      this.scene = null;
+      this.camera = null;
+      this.orbit = null;
+      this._glLost = false;
+      const idx = _activeGLViewports.indexOf(this);
+      if (idx !== -1) _activeGLViewports.splice(idx, 1);
+    }
+
+    _isGLContextLost() {
+      if (!this.renderer || this._glLost) return true;
+      try {
+        const gl = this.renderer.getContext();
+        return !gl || (typeof gl.isContextLost === 'function' && gl.isContextLost());
+      } catch (_e) {
+        return true;
+      }
+    }
+
     _ensureThreeInit() {
-      if (this.renderer || typeof window.THREE === 'undefined') return;
+      if (typeof window.THREE === 'undefined') return;
+      if (this.renderer && !this._isGLContextLost()) {
+        _touchGLViewport(this);
+        return;
+      }
+      if (this.renderer) this._disposeWebGL();
+      _evictHiddenGLIfNeeded(this);
+
       const w = Math.max(200, this.stage3D.clientWidth || 500);
       const h = Math.max(180, this.stage3D.clientHeight || 320);
 
       this.scene = new THREE.Scene();
       this.camera = new THREE.PerspectiveCamera(40, w / h, 0.02, 80);
-      this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      try {
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      } catch (_err) {
+        this.renderer = null;
+        return;
+      }
+      this._glLost = false;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       this.renderer.setSize(w, h);
       this.stage3D.innerHTML = '';
       this.stage3D.appendChild(this.renderer.domElement);
+      _touchGLViewport(this);
+
+      this.renderer.domElement.addEventListener('webglcontextlost', (ev) => {
+        ev.preventDefault();
+        this._glLost = true;
+      }, false);
+      this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+        this._glLost = false;
+        if (this.mode === '3d' && this._threeBuilder) this._render3DScene();
+      }, false);
 
       const amb = new THREE.AmbientLight(0xffffff, 0.72);
       const key = new THREE.DirectionalLight(0xffffff, 0.95);
@@ -1457,7 +1538,22 @@ function _buildFlyBrace3D(item) {
       if (this._animId) return;
       const tick = () => {
         this._animId = requestAnimationFrame(tick);
-        if (this.mode === '3d' && this.renderer && this.scene && this.camera) {
+        if (this.mode !== '3d') return;
+        if (!this.host || this.host.offsetParent === null) return; // توقف رندر در تب‌های مخفی -> جلوگیری از سفید شدن WebGL!
+        if (this._isGLContextLost()) {
+          if (this._threeBuilder && !this._recoveringGL) {
+            this._recoveringGL = true;
+            setTimeout(() => {
+              this._recoveringGL = false;
+              if (this.mode === '3d' && this.host && this.host.offsetParent !== null) {
+                this._disposeWebGL();
+                this._render3DScene();
+              }
+            }, 30);
+          }
+          return;
+        }
+        if (this.renderer && this.scene && this.camera) {
           const moved = this.orbit && this.orbit.update();
           if (moved) this._updateLabelsProjection();
           this.renderer.render(this.scene, this.camera);
@@ -1467,6 +1563,12 @@ function _buildFlyBrace3D(item) {
     }
 
     _resizeThree() {
+      if (this.mode === '3d' && this._threeBuilder && this.host && this.host.offsetParent !== null) {
+        if (!this.renderer || this._isGLContextLost()) {
+          this._render3DScene();
+          return;
+        }
+      }
       if (!this.renderer || !this.camera) return;
       const w = this.stage3D.clientWidth;
       const h = this.stage3D.clientHeight;
@@ -1525,6 +1627,7 @@ function _buildFlyBrace3D(item) {
       this._ensureThreeInit();
       if (this.modelGroup) {
         if (this.inspectCard) this.inspectCard.style.display = 'none';
+        this.modelGroup.traverse((o) => { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); });
         this.scene.remove(this.modelGroup);
         this.modelGroup = null;
       }

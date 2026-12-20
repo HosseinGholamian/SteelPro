@@ -29,6 +29,9 @@ class TeklaTransferOptions:
     include_rigid_connections: bool = True
     include_panel_zones: bool = True
     include_continuous_connections: bool = True
+    include_gussets: bool = True
+    include_fly_braces: bool = True
+    include_web_stiffeners: bool = True
     align_tos: bool = True
 
 
@@ -52,6 +55,8 @@ def build_tekla_frame_payload(
     stiffener_results: Optional[Sequence[Any]] = None,
     pz_results: Optional[Sequence[Any]] = None,
     continuous_summary: Optional[Any] = None,
+    gusset_results: Optional[Sequence[Any]] = None,
+    beam_bracing_results: Optional[Sequence[Any]] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -303,6 +308,81 @@ def build_tekla_frame_payload(
                         "max_dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
                         "geometry": dict(getattr(dr, "geometry", None) or {}),
                     })
+            # تکمیل پوشش اتصالات تیر-به-تیر: اگر انتهای یک تیر Fixed به جان تیر دیگری متصل شده باشد (مثل B798، B1010@I، B690)
+            # و نه در simple_conns_out باشد و نه تقاطع پیوسته باشد، اتصال برشی استاندارد (2L یا SkewTee) صادر شود!
+            if opts.include_simple_connections:
+                _emitted_ends = {(sc["beam_id"], sc["end_tag"]) for sc in simple_conns_out if sc["beam_id"] == bm.name}
+                for etag_fb, eg_fb in (("I", rb.end_i), ("J", rb.end_j)):
+                    if (bm.name, etag_fb) in _emitted_ends:
+                        continue
+                    if eg_fb.support_kind != "BEAM" or not eg_fb.support_name:
+                        continue
+                    if eg_fb.support_name == bm.name:
+                        continue
+                    p_nd_fb = rb.cl_p_i_mm if etag_fb == "I" else rb.cl_p_j_mm
+                    u_in_fb = rb.u_axis if etag_fb == "I" else (-rb.u_axis[0], -rb.u_axis[1], -rb.u_axis[2])
+                    vx_in_fb = rb.vx_width if etag_fb == "I" else (-rb.vx_width[0], -rb.vx_width[1], -rb.vx_width[2])
+                    skew_fb = abs(float(eg_fb.skew_angle_deg or 0.0))
+                    L_ang_fb = round(max(100.0, min(rb.d_mm - 2.0 * rb.tf_mm - 40.0, 0.65 * rb.d_mm)), 0)
+                    if skew_fb > 5.0:
+                        ct_fb = "SIMPLE_SKEW_TEE"
+                        geom_fb = {
+                            "bf_mm": 100.0, "tf_mm": 8.0, "ts_mm": 8.0, "stem_len_mm": 105.0,
+                            "L_mm": L_ang_fb, "gap_mm": float(eg_fb.gap_mm or 15.0),
+                            "awA_mm": 5.0, "awB_mm": 6.0, "is_coped_top": bool(eg_fb.is_coped_top),
+                            "cope_depth_mm": float(eg_fb.cope_depth_mm or 38.0),
+                            "cope_length_mm": float(eg_fb.cope_length_mm or 120.0),
+                            "is_cantilever_tip": bool(min(eg_fb.avail_pos_vx_mm, eg_fb.avail_neg_vx_mm) < 40.0),
+                        }
+                    else:
+                        ct_fb = "SIMPLE_2L"
+                        leg_fb = 100.0 if rb.d_mm >= 500.0 else 80.0
+                        ta_fb = 10.0 if rb.d_mm >= 500.0 else 8.0
+                        geom_fb = {
+                            "angle_profile": f"L{int(leg_fb)}x{int(leg_fb)}x{int(ta_fb)}",
+                            "leg_mm": leg_fb, "t_angle_mm": ta_fb, "L_mm": L_ang_fb,
+                            "gap_mm": float(eg_fb.gap_mm or 15.0), "awA_mm": 5.0, "awB_mm": 6.0,
+                            "is_coped_top": bool(eg_fb.is_coped_top),
+                            "cope_depth_mm": float(eg_fb.cope_depth_mm or 38.0),
+                            "cope_length_mm": float(eg_fb.cope_length_mm or 120.0),
+                        }
+                    simple_conns_out.append({
+                        "beam_id": bm.name,
+                        "beam_label": bm.label,
+                        "story": rb.story,
+                        "end_tag": etag_fb,
+                        "support_kind": "BEAM",
+                        "support_id": eg_fb.support_name,
+                        "support_section_name": str(eg_fb.support_section_name or ""),
+                        "conn_type": ct_fb,
+                        "type_id": "S-AUTO-BB",
+                        "steel_grade": "ST37",
+                        "p_node": [round(p_nd_fb[0], 2), round(p_nd_fb[1], 2), round(p_nd_fb[2], 2)],
+                        "u_in": [round(u_in_fb[0], 6), round(u_in_fb[1], 6), round(u_in_fb[2], 6)],
+                        "vx_in": [round(vx_in_fb[0], 6), round(vx_in_fb[1], 6), round(vx_in_fb[2], 6)],
+                        "vy_up": [round(rb.vy_up[0], 6), round(rb.vy_up[1], 6), round(rb.vy_up[2], 6)],
+                        "d_mm": round(rb.d_mm, 1),
+                        "bf_mm": round(rb.bf_mm, 1),
+                        "tf_mm": round(rb.tf_mm, 1),
+                        "tw_mm": round(rb.tw_mm, 1),
+                        "face_mm": float(eg_fb.support_face_mm or 0.0),
+                        "gap_mm": float(eg_fb.gap_mm or 15.0),
+                        "cutback_mm": float(eg_fb.cutback_mm or 15.0),
+                        "skew_deg": round(skew_fb, 1),
+                        "support_dir_xy": [round(eg_fb.support_dir_xy[0], 6), round(eg_fb.support_dir_xy[1], 6)],
+                        "support_d_mm": float(eg_fb.support_d_mm or 0.0),
+                        "support_bf_mm": float(eg_fb.support_bf_mm or 0.0),
+                        "support_tf_mm": float(eg_fb.support_tf_mm or 0.0),
+                        "support_tw_mm": float(eg_fb.support_tw_mm or 0.0),
+                        "avail_pos_vx_mm": float(eg_fb.avail_pos_vx_mm),
+                        "avail_neg_vx_mm": float(eg_fb.avail_neg_vx_mm),
+                        "is_coped_top": bool(eg_fb.is_coped_top),
+                        "is_coped_bot": bool(eg_fb.is_coped_bot),
+                        "cope_depth_mm": float(eg_fb.cope_depth_mm or 0.0),
+                        "cope_length_mm": float(eg_fb.cope_length_mm or 0.0),
+                        "geometry": geom_fb,
+                    })
+
             if not opts.include_beams:
                 continue
             is_pinned = (bm.pin_status or "Fixed") != "Fixed"
@@ -508,6 +588,9 @@ def build_tekla_frame_payload(
             for etag_r, eg_r in (("I", rb_r.end_i), ("J", rb_r.end_j)):
                 if eg_r.support_kind != "COLUMN" or not eg_r.support_name:
                     continue
+                _ps_r = (bm.pin_status or "Fixed")
+                if _ps_r == "Pinned-Pinned" or (etag_r == "I" and _ps_r == "Pinned-Start") or (etag_r == "J" and _ps_r == "Pinned-End"):
+                    continue
                 p_nd_r = rb_r.cl_p_i_mm if etag_r == "I" else rb_r.cl_p_j_mm
                 u_in_r = rb_r.u_axis if etag_r == "I" else (-rb_r.u_axis[0], -rb_r.u_axis[1], -rb_r.u_axis[2])
                 vx_in_r = rb_r.vx_width if etag_r == "I" else (-rb_r.vx_width[0], -rb_r.vx_width[1], -rb_r.vx_width[2])
@@ -533,6 +616,23 @@ def build_tekla_frame_payload(
                     "web_connection": dict(getattr(dr_r, "web_connection", None) or {}),
                     "geometry": dict(getattr(dr_r, "geometry", None) or {}),
                 })
+
+        # رفع قطعی تداخل دو وصله درختی در وسط دهانه تیرهای کوتاه (مانند B360، B1199، B16، B434، B257):
+        # اگر مجموع طول دو دستک + ورق وصله از طول خالص تیر بیشتر شود، تک‌وصله مرکزی (SINGLE_CENTER) در وسط دهانه ساخته می‌شود!
+        _tree_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for _rc in rigid_conns_out:
+            if _rc.get("conn_type") == "TREE_SPLICE":
+                _tree_groups.setdefault(_rc["beam_id"], []).append(_rc)
+        for _bid_t, _tlist in _tree_groups.items():
+            if len(_tlist) == 2:
+                _tlist.sort(key=lambda x: 0 if x["end_tag"] == "I" else 1)
+                _fc0 = _tlist[0].get("flange_connection") or {}
+                _l_net_t = float(_tlist[0].get("length_net_mm", 4000.0) or 4000.0)
+                _stub_t = float(_fc0.get("stub_length_mm", 1000.0) or 1000.0)
+                _l_fl_t = float(_fc0.get("plate_total_length_mm", 600.0) or 600.0)
+                if 2.0 * (_stub_t + 0.5 * _l_fl_t) + 220.0 > _l_net_t:
+                    _tlist[0]["tree_splice_mode"] = "SINGLE_CENTER"
+                    _tlist[1]["tree_splice_mode"] = "COL_WELD_ONLY"
 
     panel_zones_out: List[Dict[str, Any]] = []
     if opts.include_panel_zones and pz_results:
@@ -617,6 +717,371 @@ def build_tekla_frame_payload(
     #   - دو تکه کردن کارگاهی تیرهای عبوری در دو بر جان تیر اصلی (S1 و S2 با گپ واقعی)
     #   - بازنگاشت خودکار تمام اتصالات مفصلی/صلب/برش‌ها به قطعه دقیق S1 یا S2 (صفر مرجع شکسته!)
     # ==========================================================================
+    # ==========================================================================
+    # فاز ۴ پل زنده Tekla: ورق‌های گاست مهاربند + مهار جانبی تیرها (Fly-Brace) + سخت‌کننده‌های جان تیر
+    # ==========================================================================
+    gusset_plates_out: List[Dict[str, Any]] = []
+    fly_braces_out: List[Dict[str, Any]] = []
+    web_stiffeners_out: List[Dict[str, Any]] = []
+
+    if opts.include_gussets or opts.include_fly_braces or opts.include_web_stiffeners:
+        import math as _m_p4
+
+        # الف) نمایه‌های هندسی رزولوشده تیرها، ستون‌ها و مهاربندهای طبقات فعال
+        _res_cols_p4: Dict[str, Any] = {}
+        for _c4 in snap.columns.values():
+            if (_c4.story or "STORY1") in valid_stories:
+                _rc4 = resolver.resolve_column(_c4)
+                if _rc4 is not None:
+                    _res_cols_p4[_c4.name] = _rc4
+        _res_bms_p4: Dict[str, Any] = {}
+        for _b4 in snap.beams.values():
+            if (_b4.story or "STORY1") in valid_stories:
+                _rb4 = resolver.resolve_beam(_b4)
+                if _rb4 is not None:
+                    _res_bms_p4[_b4.name] = _rb4
+        _res_brs_p4: Dict[str, Any] = {}
+        for _br4 in snap.braces.values():
+            if (_br4.story or "STORY1") in valid_stories:
+                _rbr4 = resolver.resolve_brace(_br4)
+                if _rbr4 is not None and not _rbr4.is_inclined_column and not _rbr4.is_dummy_rigid:
+                    _res_brs_p4[_br4.name] = _rbr4
+
+        def _find_col_at_pt_p4(pt_mm: Sequence[float], u_h_xy: Tuple[float, float], st_nm: str) -> Tuple[bool, float, str]:
+            best_d, best_hw, best_id = 1e9, 0.0, ""
+            for _cid4, _rc4 in _res_cols_p4.items():
+                if _rc4.story != st_nm:
+                    continue
+                for _pc in (_rc4.p_bot_mm, _rc4.p_top_mm):
+                    dd = _m_p4.hypot(pt_mm[0] - _pc[0], pt_mm[1] - _pc[1])
+                    dz = abs(pt_mm[2] - _pc[2])
+                    if dd <= 450.0 and dz <= 500.0 and dd < best_d:
+                        best_d = dd
+                        best_hw = 0.5 * max(_rc4.d_mm, _rc4.bf_mm)
+                        best_id = _cid4
+            return (best_id != ""), best_hw, best_id
+
+        def _find_beam_at_pt_p4(pt_mm: Sequence[float], st_nm: str) -> Tuple[float, str]:
+            best_d, best_depth, best_id = 1e9, 0.0, ""
+            for _bid4, _rb4 in _res_bms_p4.items():
+                if _rb4.story != st_nm:
+                    continue
+                z_b = 0.5 * (_rb4.tos_z_i_mm + _rb4.tos_z_j_mm)
+                if abs(pt_mm[2] - z_b) > 450.0:
+                    continue
+                ax, ay = _rb4.cl_p_i_mm[0], _rb4.cl_p_i_mm[1]
+                bx, by = _rb4.cl_p_j_mm[0], _rb4.cl_p_j_mm[1]
+                vx_b, vy_b = bx - ax, by - ay
+                l2 = vx_b * vx_b + vy_b * vy_b
+                if l2 < 10.0:
+                    continue
+                t_p = max(0.0, min(1.0, ((pt_mm[0] - ax) * vx_b + (pt_mm[1] - ay) * vy_b) / l2))
+                dd = _m_p4.hypot(pt_mm[0] - (ax + t_p * vx_b), pt_mm[1] - (ay + t_p * vy_b))
+                if dd <= 350.0 and dd < best_d:
+                    best_d = dd
+                    best_depth = _rb4.d_mm
+                    best_id = _bid4
+            return best_depth, best_id
+
+        # ── ۱) ورق‌های گاست مهاربند (گوشه ۵رأسی و شورون دومهاربنده) ─────────
+        if opts.include_gussets and _res_brs_p4:
+            _gus_map = {getattr(gr, "brace_name", ""): gr for gr in (gusset_results or ())}
+            _buckets_g: Dict[Tuple[str, int, int, int], List[Tuple[Any, int]]] = {}
+            for _rbr4 in _res_brs_p4.values():
+                for _eidx, _pt in ((0, _rbr4.cl_p_i_mm), (1, _rbr4.cl_p_j_mm)):
+                    _bk = (_rbr4.story, int(round(_pt[0] / 80.0)), int(round(_pt[1] / 80.0)), int(round(_pt[2] / 80.0)))
+                    _buckets_g.setdefault(_bk, []).append((_rbr4, _eidx))
+
+            _handled_g = set()
+
+            # الف-۱) گره‌های شورون دومهاربنده (Chevron Double Gusset)
+            for (_st_g, _, _, _), _items_g in _buckets_g.items():
+                if len(_items_g) != 2:
+                    continue
+                (_r1, _e1), (_r2, _e2) = _items_g[0], _items_g[1]
+                _pnd = _r1.cl_p_i_mm if _e1 == 0 else _r1.cl_p_j_mm
+                _u1 = _r1.u_axis if _e1 == 0 else (-_r1.u_axis[0], -_r1.u_axis[1], -_r1.u_axis[2])
+                _u2 = _r2.u_axis if _e2 == 0 else (-_r2.u_axis[0], -_r2.u_axis[1], -_r2.u_axis[2])
+                if _u1[2] * _u2[2] <= 0.0:
+                    continue
+                _h1 = _m_p4.hypot(_u1[0], _u1[1])
+                _h2 = _m_p4.hypot(_u2[0], _u2[1])
+                if _h1 < 0.08 or _h2 < 0.08:
+                    continue
+                _uh = (_u1[0] / _h1, _u1[1] / _h1, 0.0)
+                _has_c, _, _ = _find_col_at_pt_p4(_pnd, (_uh[0], _uh[1]), _st_g)
+                if _has_c:
+                    continue
+                _sgn_z = 1.0 if (_u1[2] + _u2[2]) >= 0.0 else -1.0
+                _d_bm_g, _bm_id_g = _find_beam_at_pt_p4(_pnd, _st_g)
+                _y0_g = _d_bm_g if (_sgn_z < 0.0 and _d_bm_g > 100.0) else 0.0
+                _g1 = _gus_map.get(_r1.brace.name)
+                _g2 = _gus_map.get(_r2.brace.name)
+                _tg = max(
+                    12.0,
+                    float(getattr(_g1, "gusset_thickness_mm", 0.0) or 0.0),
+                    float(getattr(_g2, "gusset_thickness_mm", 0.0) or 0.0),
+                    round(max(12.0, 0.09 * max(_r1.d_mm, _r2.d_mm)) / 2.0) * 2.0,
+                )
+                _lw = max(
+                    180.0,
+                    float(getattr(_g1, "weld_length_mm", 0.0) or 0.0),
+                    float(getattr(_g2, "weld_length_mm", 0.0) or 0.0),
+                    1.3 * max(_r1.d_mm, _r2.d_mm),
+                )
+                _xs_g, _ys_g = [], []
+                for _rk, _ek, _uk in ((_r1, _e1, _u1), (_r2, _e2, _u2)):
+                    _pbk = _rk.pullback_i_mm if _ek == 0 else _rk.pullback_j_mm
+                    _st_k = min(0.42 * _rk.length_cc_mm, _pbk + min(_lw, 0.35 * _rk.length_net_mm))
+                    _dxk = _uk[0] * _uh[0] + _uk[1] * _uh[1]
+                    _dyk = _uk[2] * _sgn_z
+                    _hwk = 0.5 * _rk.d_mm + 35.0
+                    _txk, _tyk = _st_k * _dxk, _st_k * _dyk
+                    _llk = max(1e-6, _m_p4.hypot(_dxk, _dyk))
+                    _nxk, _nyk = -_dyk / _llk, _dxk / _llk
+                    _xs_g.extend([_txk + _nxk * _hwk, _txk - _nxk * _hwk])
+                    _ys_g.extend([_tyk + _nyk * _hwk, _tyk - _nyk * _hwk])
+                _xmin_g, _xmax_g = min(_xs_g) - 40.0, max(_xs_g) + 40.0
+                _ymax_g = max(_y0_g + 220.0, max(_ys_g) + 25.0)
+                _pts2d_ch = [
+                    (_xmin_g, _y0_g),
+                    (_xmax_g, _y0_g),
+                    (max(_xmin_g + 80.0, _xmax_g - 110.0), _ymax_g),
+                    (min(_xmax_g - 80.0, _xmin_g + 110.0), _ymax_g),
+                ]
+                _pts3d_ch = [
+                    [round(_pnd[0] + _uh[0] * px, 2), round(_pnd[1] + _uh[1] * px, 2), round(_pnd[2] + _sgn_z * py, 2)]
+                    for px, py in _pts2d_ch
+                ]
+                _mat_g = "ST52" if (_r1.brace.material and _r1.brace.material.fy_mpa >= 310.0) else "ST37"
+                gusset_plates_out.append({
+                    "name": f"GUS_CHEV_{_r1.brace.label}_{_r2.brace.label}",
+                    "story": _st_g,
+                    "kind": "CHEVRON",
+                    "t_mm": round(_tg, 1),
+                    "aw_mm": round(max(6.0, min(12.0, 0.55 * _tg)), 1),
+                    "material": _mat_g,
+                    "brace_ids": [_r1.brace.name, _r2.brace.name],
+                    "col_id": "",
+                    "beam_id": _bm_id_g,
+                    "p_ref": [round(_pnd[0], 2), round(_pnd[1], 2), round(_pnd[2], 2)],
+                    "points_world": _pts3d_ch,
+                })
+                _handled_g.add((_r1.brace.name, _e1))
+                _handled_g.add((_r2.brace.name, _e2))
+
+            # الف-۲) گاست‌های گوشه (ستون-تیر) و تک‌مهاربند روی تیر
+            for _rbr4 in _res_brs_p4.values():
+                _gres = _gus_map.get(_rbr4.brace.name)
+                for _eidx in (0, 1):
+                    if (_rbr4.brace.name, _eidx) in _handled_g:
+                        continue
+                    _pnd = _rbr4.cl_p_i_mm if _eidx == 0 else _rbr4.cl_p_j_mm
+                    _uin = _rbr4.u_axis if _eidx == 0 else (-_rbr4.u_axis[0], -_rbr4.u_axis[1], -_rbr4.u_axis[2])
+                    _pb_m = _rbr4.pullback_i_mm if _eidx == 0 else _rbr4.pullback_j_mm
+                    _elbl = "I" if _eidx == 0 else "J"
+                    _hlen = _m_p4.hypot(_uin[0], _uin[1])
+                    if _hlen < 0.08 or abs(_uin[2]) < 0.08:
+                        continue
+                    _uh = (_uin[0] / _hlen, _uin[1] / _hlen, 0.0)
+                    _sgn_z = 1.0 if _uin[2] >= 0.0 else -1.0
+                    _has_c, _col_hw, _col_id_g = _find_col_at_pt_p4(_pnd, (_uh[0], _uh[1]), _rbr4.story)
+                    _d_bm_g, _bm_id_g = _find_beam_at_pt_p4(_pnd, _rbr4.story)
+                    _x0_g = _col_hw if _has_c else 0.0
+                    _y0_g = _d_bm_g if (_sgn_z < 0.0 and _d_bm_g > 100.0) else 0.0
+
+                    if _gres is not None:
+                        _tg = max(10.0, float(getattr(_gres, "gusset_thickness_mm", 15.0) or 15.0))
+                        _lw = max(160.0, float(getattr(_gres, "weld_length_mm", 260.0) or 260.0))
+                    else:
+                        _tg = max(12.0, min(30.0, round(max(12.0, 0.08 * _rbr4.d_mm) / 2.0) * 2.0))
+                        _lw = max(180.0, min(420.0, round(1.4 * _rbr4.d_mm / 10.0) * 10.0))
+                    _lw = min(_lw, max(140.0, 0.35 * _rbr4.length_net_mm))
+
+                    _cos_a, _sin_a = _hlen, abs(_uin[2])
+                    _s_tip = min(0.45 * _rbr4.length_cc_mm, _pb_m + _lw)
+                    _tx, _ty = _s_tip * _cos_a, _s_tip * _sin_a
+                    _hw_b = 0.5 * _rbr4.d_mm + 35.0
+                    _p_top = (_tx - _sin_a * _hw_b, _ty + _cos_a * _hw_b)
+                    _p_bot = (_tx + _sin_a * _hw_b, _ty - _cos_a * _hw_b)
+                    _y_col_e = max(_y0_g + 180.0, _p_top[1] + 25.0)
+                    _x_bm_e = max(_x0_g + 180.0, _p_bot[0] + 25.0)
+
+                    if _has_c:
+                        _pts2d_g = [
+                            (_x0_g, _y0_g),
+                            (_x_bm_e, _y0_g),
+                            (max(_x0_g + 60.0, _p_bot[0]), max(_y0_g + 40.0, _p_bot[1])),
+                            (max(_x0_g + 40.0, _p_top[0]), max(_y0_g + 60.0, _p_top[1])),
+                            (_x0_g, _y_col_e),
+                        ]
+                    else:
+                        _x_left = max(-450.0, min(_p_top[0] - 50.0, _x0_g - 120.0))
+                        _pts2d_g = [
+                            (_x_left, _y0_g),
+                            (_x_bm_e, _y0_g),
+                            (_p_bot[0], max(_y0_g + 40.0, _p_bot[1])),
+                            (_p_top[0], max(_y0_g + 60.0, _p_top[1])),
+                        ]
+                    _pts3d_g = [
+                        [round(_pnd[0] + _uh[0] * px, 2), round(_pnd[1] + _uh[1] * px, 2), round(_pnd[2] + _sgn_z * py, 2)]
+                        for px, py in _pts2d_g
+                    ]
+                    _mat_g = "ST52" if (_rbr4.brace.material and _rbr4.brace.material.fy_mpa >= 310.0) else "ST37"
+                    gusset_plates_out.append({
+                        "name": f"GUS_{_rbr4.brace.label}_{_elbl}",
+                        "story": _rbr4.story,
+                        "kind": "CORNER" if _has_c else "MID_BEAM",
+                        "t_mm": round(_tg, 1),
+                        "aw_mm": round(max(6.0, min(12.0, 0.55 * _tg)), 1),
+                        "material": _mat_g,
+                        "brace_ids": [_rbr4.brace.name],
+                        "col_id": _col_id_g,
+                        "beam_id": _bm_id_g,
+                        "p_ref": [round(_pnd[0], 2), round(_pnd[1], 2), round(_pnd[2], 2)],
+                        "points_world": _pts3d_g,
+                    })
+
+        # ── ۲) مهار جانبی بال تیرها (Fly-Brace — منوی ۸) ─────────────────────
+        if opts.include_fly_braces and beam_bracing_results:
+            for _fb in beam_bracing_results:
+                if not getattr(_fb, "bracing_needed", False):
+                    continue
+                _pos_m = getattr(_fb, "brace_positions_m", None) or []
+                if not _pos_m:
+                    continue
+                _bnm_fb = str(getattr(_fb, "beam_name", "") or "")
+                _rb_fb = _res_bms_p4.get(_bnm_fb)
+                if _rb_fb is None:
+                    continue
+
+                _paired = int(getattr(_fb, "paired_sides", 1) or 1)
+                _sides_fb = (("L", 1.0), ("R", -1.0)) if _paired >= 2 else (("L", 1.0),)
+                _dx_fb = max(250.0, float(getattr(_fb, "brace_dx_mm", 0.0) or 0.0))
+                _dy_fb = max(200.0, float(getattr(_fb, "brace_dy_mm", 0.0) or 0.0))
+                if _dx_fb < 260.0 or _dy_fb < 210.0:
+                    _ang_r = _m_p4.radians(max(25.0, min(65.0, float(getattr(_fb, "brace_angle_deg", 45.0) or 45.0))))
+                    _dy_fb = max(220.0, _rb_fb.d_mm - 2.0 * _rb_fb.tf_mm - 20.0)
+                    _dx_fb = _dy_fb / _m_p4.tan(_ang_r)
+
+                _stf_need = bool(getattr(_fb, "stiffener_needed", False))
+                _t_st = max(8.0, float(getattr(_fb, "stiffener_thickness_mm", 10.0) or 10.0))
+                _b_st = max(35.0, min(0.5 * (_rb_fb.bf_mm - _rb_fb.tw_mm) - 4.0, float(getattr(_fb, "stiffener_width_each_mm", 65.0) or 65.0)))
+                _h_st = max(60.0, _rb_fb.d_mm - 2.0 * _rb_fb.tf_mm - 4.0)
+                _emb_l = max(100.0, float(getattr(_fb, "embed_plate_l_mm", 150.0) or 150.0))
+                _emb_w = max(100.0, float(getattr(_fb, "embed_plate_w_mm", 150.0) or 150.0))
+                _emb_t = max(8.0, float(getattr(_fb, "embed_plate_t_mm", 10.0) or 10.0))
+                _prof_fb = str(getattr(_fb, "selected_profile", "L60x6") or "L60x6")
+                _aw_fb = max(5.0, float(getattr(_fb, "weld_aw_mm", 6.0) or 6.0))
+
+                for _idx_st, _s_m in enumerate(_pos_m, start=1):
+                    _s_mm = float(_s_m) * 1000.0
+                    if _s_mm < _rb_fb.end_i.cutback_mm + 80.0 or _s_mm > _rb_fb.length_cc_mm - _rb_fb.end_j.cutback_mm - 80.0:
+                        continue
+
+                    _ws_list = []
+                    if _stf_need:
+                        for _sl, _sx in (("L", 1.0), ("R", -1.0)):
+                            _x_in = _sx * (0.5 * _rb_fb.tw_mm)
+                            _x_out = _sx * (0.5 * _rb_fb.tw_mm + _b_st)
+                            _ws_pts = [
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_in, -0.5 * _h_st)],
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_out, -0.5 * _h_st)],
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_out, +0.5 * _h_st)],
+                                [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_in, +0.5 * _h_st)],
+                            ]
+                            _ws_list.append({"side": _sl, "t_mm": round(_t_st, 1), "points_world": _ws_pts})
+
+                    _legs_list = []
+                    for _sl, _sx in _sides_fb:
+                        _x_bot = _sx * (0.5 * _rb_fb.tw_mm + 0.65 * _b_st)
+                        _y_bot = -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm + 25.0
+                        _x_top = _sx * (0.5 * _rb_fb.bf_mm + _dx_fb)
+                        _y_top = 0.5 * _rb_fb.d_mm - 0.5 * _emb_t
+                        _p_bot = [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_bot, _y_bot)]
+                        _p_top = [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _x_top, _y_top)]
+
+                        _tx0, _tx1 = _sx * (0.5 * _rb_fb.tw_mm), _sx * (0.5 * _rb_fb.tw_mm + 90.0)
+                        _ty0, _ty1 = -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm, -0.5 * _rb_fb.d_mm + _rb_fb.tf_mm + 90.0
+                        _tab_pts = [
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx0, _ty0)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx1, _ty0)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx1, _ty1)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, _tx0, _ty1)],
+                        ]
+                        _emb_pts = [
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm - 0.5 * _emb_l, _x_top - 0.5 * _emb_w, _y_top)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + 0.5 * _emb_l, _x_top - 0.5 * _emb_w, _y_top)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm + 0.5 * _emb_l, _x_top + 0.5 * _emb_w, _y_top)],
+                            [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm - 0.5 * _emb_l, _x_top + 0.5 * _emb_w, _y_top)],
+                        ]
+                        _legs_list.append({
+                            "side": _sl,
+                            "profile": _prof_fb,
+                            "p_bot": _p_bot,
+                            "p_top": _p_top,
+                            "tab_t_mm": 10.0,
+                            "tab_pts_world": _tab_pts,
+                            "emb_t_mm": round(_emb_t, 1),
+                            "emb_pts_world": _emb_pts,
+                        })
+
+                    _p_st = [round(v, 2) for v in _rb_fb.point_from_end("I", _s_mm, 0.0, 0.0)]
+                    fly_braces_out.append({
+                        "beam_id": _bnm_fb,
+                        "beam_label": _rb_fb.beam.label,
+                        "story": _rb_fb.story,
+                        "station_idx": _idx_st,
+                        "p_ref": _p_st,
+                        "material": "ST37",
+                        "aw_mm": round(_aw_fb, 1),
+                        "web_stiffeners": _ws_list,
+                        "legs": _legs_list,
+                    })
+
+        # ── ۳) سخت‌کننده‌های عرضی جان تیر (منوی ۷ — Transverse Web Stiffeners) ──
+        if opts.include_web_stiffeners and stiffener_results:
+            for _sr in stiffener_results:
+                if not getattr(_sr, "need_transverse_stiffener", False):
+                    continue
+                _bnm_ws = str(getattr(_sr, "beam_name", "") or "")
+                _rb_ws = _res_bms_p4.get(_bnm_ws)
+                if _rb_ws is None:
+                    continue
+                _t_w = max(8.0, float(getattr(_sr, "stiffener_thickness_mm", 10.0) or 10.0))
+                _b_w = max(35.0, min(0.5 * (_rb_ws.bf_mm - _rb_ws.tw_mm) - 4.0, float(getattr(_sr, "stiffener_width_mm", 75.0) or 75.0)))
+                _h_w = max(60.0, _rb_ws.d_mm - 2.0 * _rb_ws.tf_mm - 4.0)
+                _n_pairs = max(1, min(14, int(getattr(_sr, "num_stiffener_pairs", 2) or 2)))
+                _s_start = _rb_ws.end_i.cutback_mm + 200.0
+                _s_end = _rb_ws.length_cc_mm - _rb_ws.end_j.cutback_mm - 200.0
+                if _s_end <= _s_start + 100.0:
+                    continue
+                _step = (_s_end - _s_start) / float(_n_pairs + 1)
+                for _pi in range(1, _n_pairs + 1):
+                    _s_pos = _s_start + _pi * _step
+                    _p_ref_w = [round(v, 2) for v in _rb_ws.point_from_end("I", _s_pos, 0.0, 0.0)]
+                    for _sl, _sx in (("L", 1.0), ("R", -1.0)):
+                        _xin = _sx * (0.5 * _rb_ws.tw_mm)
+                        _xout = _sx * (0.5 * _rb_ws.tw_mm + _b_w)
+                        _pts_ws = [
+                            [round(v, 2) for v in _rb_ws.point_from_end("I", _s_pos, _xin, -0.5 * _h_w)],
+                            [round(v, 2) for v in _rb_ws.point_from_end("I", _s_pos, _xout, -0.5 * _h_w)],
+                            [round(v, 2) for v in _rb_ws.point_from_end("I", _s_pos, _xout, +0.5 * _h_w)],
+                            [round(v, 2) for v in _rb_ws.point_from_end("I", _s_pos, _xin, +0.5 * _h_w)],
+                        ]
+                        web_stiffeners_out.append({
+                            "beam_id": _bnm_ws,
+                            "beam_label": _rb_ws.beam.label,
+                            "story": _rb_ws.story,
+                            "pair_idx": _pi,
+                            "side": _sl,
+                            "t_mm": round(_t_w, 1),
+                            "aw_mm": round(max(5.0, 0.6 * _t_w), 1),
+                            "material": "ST37",
+                            "p_ref": _p_ref_w,
+                            "points_world": _pts_ws,
+                        })
+
     continuous_conns_out: List[Dict[str, Any]] = []
     split_parent_ids_out: List[str] = []
     if opts.include_continuous_connections:
@@ -799,6 +1264,16 @@ def build_tekla_frame_payload(
                 if cep_it["beam_id"] in _split_plan:
                     cep_it["beam_id"] = _resolve_seg_id(cep_it["beam_id"], pt_xyz=cep_it.get("center"))
 
+            for _g4_it in gusset_plates_out:
+                if _g4_it.get("beam_id") in _split_plan:
+                    _g4_it["beam_id"] = _resolve_seg_id(_g4_it["beam_id"], pt_xyz=_g4_it.get("p_ref"))
+            for _fb4_it in fly_braces_out:
+                if _fb4_it.get("beam_id") in _split_plan:
+                    _fb4_it["beam_id"] = _resolve_seg_id(_fb4_it["beam_id"], pt_xyz=_fb4_it.get("p_ref"))
+            for _ws4_it in web_stiffeners_out:
+                if _ws4_it.get("beam_id") in _split_plan:
+                    _ws4_it["beam_id"] = _resolve_seg_id(_ws4_it["beam_id"], pt_xyz=_ws4_it.get("p_ref"))
+
             # ۳) ساخت لیست نهایی اتصالات پیوسته (با لحاظ حالتی که یک تیر همزمان main و cross باشد!)
             for sp in _split_plan.values():
                 ci = sp["cont_item"]
@@ -821,6 +1296,9 @@ def build_tekla_frame_payload(
         "rigid_connections": rigid_conns_out,
         "panel_zones": panel_zones_out,
         "continuous_connections": continuous_conns_out,
+        "gusset_plates": gusset_plates_out,
+        "fly_braces": fly_braces_out,
+        "web_stiffeners": web_stiffeners_out,
         "split_parent_ids": split_parent_ids_out,
         "beam_copes": beam_copes_out,
         "neighbor_flange_cuts": neighbor_flange_cuts_out,

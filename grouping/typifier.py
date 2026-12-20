@@ -150,7 +150,7 @@ class ConnectionTypifier:
             ctype = ov or self.params.conn_type_y
             duc = self.params.ductility_y
         else:
-            ctype = ov  # تیرهای مایل فقط در صورت تخصیص دستی طراحی می‌شوند
+            ctype = ov or self.params.conn_type_x  # پوشش خودکار تیرهای قاب مایل (مانند B881 و B803)
             duc = self.params.ductility_x
         return (ctype.upper() if ctype else None), duc.upper()
 
@@ -311,7 +311,7 @@ class ConnectionTypifier:
                 if bname in excluded or bm.label in excluded:
                     summary.skipped_beams.append((bname, "حذف‌شده توسط کاربر"))
                     continue
-                if bm.pin_status != "Fixed":
+                if bm.pin_status == "Pinned-Pinned":
                     continue
                 if bm.section_name.upper().strip() in ("B0", "NONE", "NULL", "DUMMY", "WALL"):
                     summary.skipped_beams.append((bname, f"عضو مجازی/غیرسازه‌ای ({bm.section_name})"))

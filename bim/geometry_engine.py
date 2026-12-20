@@ -354,6 +354,40 @@ class StructuralGeometryResolver:
             cy = 0.5 * (col.coord_i[1] + col.coord_j[1]) * 1000.0
             self._cols_all_xy.append((cx, cy, z0, z1, col))
 
+        # نمایه‌سازی ستون‌های مایل (مانند D4، D9، D11، D5 که در ETABS داخل snap.braces قرار می‌گیرند!)
+        # تا تمام اتصالات صلب و مفصلی متصل به ستون‌های مایل دقیقاً به همان ستون در طبقه فعلی گره بخورند!
+        for br in self.snap.braces.values():
+            sec_b = br.section
+            if sec_b is None or not sec_b.is_valid_geometry:
+                continue
+            dx_b = (br.coord_j[0] - br.coord_i[0]) * 1000.0
+            dy_b = (br.coord_j[1] - br.coord_i[1]) * 1000.0
+            dz_b = (br.coord_j[2] - br.coord_i[2]) * 1000.0
+            d_xy_b = math.hypot(dx_b, dy_b)
+            sn_b = (br.section_name or "").upper().strip()
+            is_col_sec = sn_b.startswith(("BOX", "IPB", "HE", "CRS", "CFT", "HSS", "COL")) or (sec_b.shape_family or "").upper() in ("BOX", "CRS")
+            if abs(dz_b) < 500.0 or not (is_col_sec and abs(dz_b) >= 1.2 * d_xy_b):
+                continue
+            p_bot_m, p_top_m = (br.coord_i, br.coord_j) if br.coord_i[2] <= br.coord_j[2] else (br.coord_j, br.coord_i)
+            st_b = br.story or "STORY1"
+            col_proxy = ColumnData(
+                name=br.name,
+                label=br.label,
+                story=st_b,
+                section_name=br.section_name,
+                coord_i=p_bot_m,
+                coord_j=p_top_m,
+                local_angle_deg=float(getattr(br, "local_angle_deg", 0.0) or 0.0),
+                section=sec_b,
+                material=br.material,
+            )
+            self._cols_by_story.setdefault(st_b, []).append(col_proxy)
+            self._cols_all_xy.append((
+                p_top_m[0] * 1000.0, p_top_m[1] * 1000.0,
+                p_bot_m[2] * 1000.0, p_top_m[2] * 1000.0,
+                col_proxy,
+            ))
+
         for bm in self.snap.beams.values():
             if bm.section is None or not bm.section.is_valid_geometry:
                 continue

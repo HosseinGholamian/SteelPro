@@ -6,46 +6,46 @@
     "model_path": "D:\\uni\\fooladProject\\autocadtest\\teklamodeltest\\New model",
     "bin_dir": "D:\\Program Files\\Tekla Structure\\2023.0\\bin",
     "story_filter": "ST1+8.1",
-    "grid_created": true,
-    "columns": 97,
-    "roof_caps": 34,
+    "grid_created": false,
+    "columns": 0,
+    "roof_caps": 0,
     "cantilever_end_plates": 0,
-    "beams": 480,
-    "braces": 24,
-    "reused_members": 0,
+    "beams": 0,
+    "braces": 0,
+    "reused_members": 601,
     "simple_connections": {
-      "total_requested": 626,
-      "built_ends": 622,
+      "total_requested": 643,
+      "built_ends": 643,
       "cope_cuts": 586,
-      "plates": 2255,
-      "angles": 965,
+      "plates": 2315,
+      "angles": 983,
       "bolt_groups": 0,
-      "welds": 3435,
-      "skipped_missing_part": 4,
+      "welds": 3529,
+      "skipped_missing_part": 0,
       "skipped_free_end": 0,
-      "replaced_old": 0,
+      "replaced_old": 2971,
       "by_family": {
-        "SIMPLE_2L": 452,
-        "SIMPLE_STIFF_SEAT": 41,
-        "SIMPLE_SKEW_TEE": 40,
+        "SIMPLE_2L": 461,
+        "SIMPLE_STIFF_SEAT": 45,
+        "SIMPLE_SKEW_TEE": 48,
         "SIMPLE_1L": 21,
         "SIMPLE_TEE": 68
       }
     },
     "rigid_and_pz": {
-      "rigid_requested": 201,
-      "rigid_built": 190,
+      "rigid_requested": 213,
+      "rigid_built": 213,
       "rbs_cuts": 0,
-      "rigid_plates": 1152,
-      "rigid_bolts": 861,
-      "rigid_welds": 570,
-      "pz_joints_built": 0,
-      "pz_plates": 0,
-      "pz_welds": 0,
-      "replaced_old": 0,
+      "rigid_plates": 1309,
+      "rigid_bolts": 972,
+      "rigid_welds": 639,
+      "pz_joints_built": 62,
+      "pz_plates": 124,
+      "pz_welds": 124,
+      "replaced_old": 1152,
       "by_type": {
-        "TREE_SPLICE": 97,
-        "BFP": 93
+        "TREE_SPLICE": 113,
+        "BFP": 100
       }
     },
     "continuous_connections": {
@@ -57,10 +57,10 @@
       "angles": 40,
       "cope_cuts": 24,
       "welds": 216,
-      "replaced_old": 0,
+      "replaced_old": 122,
       "skipped_missing_part": 0
     },
     "failed": 0,
-    "elapsed_sec": 69.67
+    "elapsed_sec": 156.49
   }
 }

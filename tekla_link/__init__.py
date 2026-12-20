@@ -72,6 +72,8 @@ class TeklaLiveBridgeController:
         stiffener_results: Optional[Sequence[Any]] = None,
         pz_results: Optional[Sequence[Any]] = None,
         continuous_summary: Optional[Any] = None,
+        gusset_results: Optional[Sequence[Any]] = None,
+        beam_bracing_results: Optional[Sequence[Any]] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
         worker_cmd: str = "send_frame",
@@ -90,6 +92,8 @@ class TeklaLiveBridgeController:
             stiffener_results=stiffener_results,
             pz_results=pz_results,
             continuous_summary=continuous_summary,
+            gusset_results=gusset_results,
+            beam_bracing_results=beam_bracing_results,
             options=opts,
             preferred_simple_mode=preferred_simple_mode,
         )
@@ -139,9 +143,11 @@ class TeklaLiveBridgeController:
                         rc_txt = f" | صلب:{rc.get('rigid_built',0)}، چشمه:{rc.get('pz_joints_built',0)} (ورق:{rc.get('rigid_plates',0)+rc.get('pz_plates',0)}، RBS:{rc.get('rbs_cuts',0)})" if rc else ""
                         cc = st.get("continuous_connections") or {}
                         cc_txt = f" | پیوسته:{cc.get('built_crossings',0)} (Alt1:{cc.get('alt1_built',0)}، Alt2:{cc.get('alt2_built',0)})" if cc else ""
+                        bf = st.get("bracing_and_flybrace") or {}
+                        bf_txt = f" | گاست:{bf.get('gussets_built',0)}، Fly-Brace:{bf.get('flybraces_built',0)}، سخت‌کننده:{bf.get('web_stiff_plates',0)}" if bf else ""
                         job_state["msg"] = (
                             f"✔ Tekla {st.get('tekla_version','')} تکمیل شد "
-                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt})"
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt}{bf_txt})"
                         )
                         self.log.info(job_state["msg"])
                     else:
@@ -172,6 +178,9 @@ class TeklaLiveBridgeController:
                 "rigid_connections": len(payload.get("rigid_connections") or []),
                 "panel_zones": len(payload.get("panel_zones") or []),
                 "continuous_connections": len(payload.get("continuous_connections") or []),
+                "gusset_plates": len(payload.get("gusset_plates") or []),
+                "fly_braces": len(payload.get("fly_braces") or []),
+                "web_stiffeners": len(payload.get("web_stiffeners") or []),
             },
         }
 

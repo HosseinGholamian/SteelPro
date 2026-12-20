@@ -709,10 +709,20 @@ def _build_tree_splice_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_
         b.add_weld(col_obj, ctab_pl, max(6.0, 0.8 * t_ctab), shop_weld=True, both_sides=True)
         b.add_weld(bm_obj, ctab_pl, max(6.0, 0.7 * t_ctab), shop_weld=True)
 
-    # ۲) وصله پیچی بال‌ها در فاصله stub
+    # ۲) بررسی حالت تک‌وصله مرکزی روی تیرهای کوتاه (جلوگیری ۱۰۰٪ از تداخل دو وصله در وسط دهانه!)
+    sp_mode = str(item.get("tree_splice_mode") or "STANDARD").upper()
+    if sp_mode == "COL_WELD_ONLY":
+        return True
+
     stub_mm = float(fc.get("stub_length_mm", 1000.0) or 1000.0)
     l_fl = max(240.0, float(fc.get("plate_total_length_mm", 520.0) or 520.0))
-    s_center = face + min(stub_mm, max(260.0, 0.36 * l_net))
+    if sp_mode == "SINGLE_CENTER":
+        s_center = face + 0.5 * l_net
+        l_fl = min(l_fl, max(260.0, l_net - 140.0))
+    else:
+        max_safe_c = max(face + 0.5 * l_fl + 40.0, face + 0.5 * l_net - 0.5 * l_fl - 120.0)
+        s_center = min(face + stub_mm, max_safe_c)
+        s_center = max(face + 0.5 * l_fl + 40.0, s_center)
     s0, s1 = s_center - 0.5 * l_fl, s_center + 0.5 * l_fl
 
     tp_out = max(8.0, float(fc.get("tp_top_mm", 20.0) or 20.0))
@@ -722,7 +732,11 @@ def _build_tree_splice_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_
     x_in_0 = 0.5 * tw_bm + 14.0
 
     db_f = max(16.0, float(fc.get("bolt_diameter_mm", 22.0) or 22.0))
-    n_rows_s = min(8, max(2, int(fc.get("rows_per_side", 4) or 4)))
+    n_rows_raw = max(2, int(fc.get("rows_per_side", 4) or 4))
+    s_fl_chk = max(2.6 * db_f, float(fc.get("spacing_s_mm", 70.0) or 70.0))
+    le_fl_chk = max(1.5 * db_f, float(fc.get("edge_le_mm", 40.0) or 40.0))
+    max_fit_rows = max(2, int((0.5 * l_fl - 2.0 * le_fl_chk - 10.0) // s_fl_chk) + 1)
+    n_rows_s = min(n_rows_raw, max_fit_rows, 8)
     s_fl = max(2.6 * db_f, float(fc.get("spacing_s_mm", 70.0) or 70.0))
     le_fl = max(1.5 * db_f, float(fc.get("edge_le_mm", 40.0) or 40.0))
     g_fl = min(w_out - 50.0, max(65.0, 0.55 * w_out))

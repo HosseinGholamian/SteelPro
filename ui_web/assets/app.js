@@ -1381,6 +1381,9 @@ window.App = (() => {
       include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
       include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
       include_panel_zones: $('ifcPz') ? $('ifcPz').checked : true,
+      include_gussets: $('ifcGusset') ? $('ifcGusset').checked : true,
+      include_fly_braces: $('ifcFlyBrace') ? $('ifcFlyBrace').checked : true,
+      include_web_stiffeners: $('ifcWebStiff') ? $('ifcWebStiff').checked : true,
     };
     const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت و اتصالات بومی جهت ارسال به Tekla...');
     if (!startRes || !startRes.started) return;
@@ -1415,8 +1418,9 @@ window.App = (() => {
             const sc = s.simple_connections || {};
             const rc = s.rigid_and_pz || {};
             const cc = s.continuous_connections || {};
+            const bf = s.bracing_and_flybrace || {};
             if (bar) bar.style.width = '100%'; if (pctEl) pctEl.textContent = '100%';
-            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | مفصلی:${sc.built_ends || 0}، صلب:${rc.rigid_built || 0}، چشمه:${rc.pz_joints_built || 0}، پیوسته:${cc.built_crossings || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
+            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | مفصلی:${sc.built_ends || 0}، صلب:${rc.rigid_built || 0}، چشمه:${rc.pz_joints_built || 0}، پیوسته:${cc.built_crossings || 0}، گاست:${bf.gussets_built || 0}، FlyBrace:${bf.flybraces_built || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
           }
         }
       } catch (e) {

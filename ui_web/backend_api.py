@@ -1925,6 +1925,7 @@ class SteelConnBridgeAPI:
                 typ_summary=self.typ_summary, pz_results=pz_arg, snap=self.snapshot,
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
+                continuous_summary=self.continuous_summary,
             )
             self.bom_report = bom
 
@@ -2150,6 +2151,8 @@ class SteelConnBridgeAPI:
                 params=self.config.design,
                 stair_package=self.stair_package,
                 simple_summary=self.simple_summary,
+                simple_bolted_summary=self.simple_bolted_summary,
+                continuous_summary=self.continuous_summary,
             )
             out_p = Path(out).resolve()
             if not out_p.exists() or out_p.stat().st_size == 0:
@@ -2381,6 +2384,9 @@ class SteelConnBridgeAPI:
                 include_rigid_connections=bool(od.get("include_rigid_connections", True)),
                 include_panel_zones=bool(od.get("include_panel_zones", True)),
                 include_continuous_connections=bool(od.get("include_continuous_connections", True)),
+                include_gussets=bool(od.get("include_gussets", True)),
+                include_fly_braces=bool(od.get("include_fly_braces", True)),
+                include_web_stiffeners=bool(od.get("include_web_stiffeners", True)),
                 align_tos=True,
             )
             # اجرای خودکار چشمه اتصال (منوی ۶) در صورت روشن بودن تیک چشمه اتصال و خالی بودن pz_results
@@ -2405,6 +2411,21 @@ class SteelConnBridgeAPI:
                     self.continuous_summary = ContinuousBeamTypifier().run(self.snapshot)
                 except Exception as _cc_exc:
                     self.log.warning(f'خطا در محاسبه خودکار اتصالات پیوسته: {_cc_exc}')
+            # محاسبه خودکار مهار جانبی تیرها (منوی ۸) و سخت‌کننده جان (منوی ۷) در صورت خالی بودن پیش از ارسال به Tekla
+            if opts.include_fly_braces and not self.beam_bracing_results:
+                try:
+                    from design.beam_bracing import design_beam_bracing_all
+                    self.beam_bracing_results = design_beam_bracing_all(self.snapshot, self.config.design)
+                except Exception as _fb_exc:
+                    self.log.warning(f'خطا در محاسبه خودکار Fly-Brace: {_fb_exc}')
+            if opts.include_web_stiffeners and not self.stiffener_results and self.typ_summary:
+                try:
+                    from design.beam_stiffeners import analyze_beam_stiffeners_all
+                    _tm_ws = {g.type_id: g.design_result for g in self.typ_summary.types}
+                    _cm_ws = {b: _tm_ws[t] for b, t in self.typ_summary.beam_to_type_id.items() if t in _tm_ws}
+                    self.stiffener_results = analyze_beam_stiffeners_all(self.snapshot, self.config.design, _cm_ws)
+                except Exception as _ws_exc:
+                    self.log.warning(f'خطا در محاسبه خودکار سخت‌کننده جان تیر: {_ws_exc}')
             res = self._tekla_bridge.start_send_frame(
                 snap=self.snapshot,
                 project_name=self.config.project_name,
@@ -2412,6 +2433,10 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 stiffener_results=self.stiffener_results or None,
+                pz_results=self.pz_results or None,
+                continuous_summary=self.continuous_summary,
+                gusset_results=self.gusset_results or None,
+                beam_bracing_results=self.beam_bracing_results or None,
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )
@@ -2531,6 +2556,7 @@ class SteelConnBridgeAPI:
                 typ_summary=self.typ_summary,
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
+                continuous_summary=self.continuous_summary,
                 pz_results=self.pz_results or None,
                 bom_report=self.bom_report,
                 beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,
@@ -2597,4 +2623,56 @@ class SteelConnBridgeAPI:
             return _ok(self.continuous_summary.to_dict())
         except Exception as exc:
             self.log.error(f"خطا در بازطراحی دستی تیپ پیوسته {type_id}: {exc}")
+            return _err(exc)
+
+    def export_continuous_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.continuous_summary is None or not self.continuous_summary.types:
+                return _err("ابتدا در زیرتب ۴ منوی ۳ دکمه «▶ تشخیص خودکار و طراحی اتصالات پیوسته» را بزنید.")
+            from reports.continuous_word import export_continuous_beam_word_docx
+            fpath = self._save_file_dialog(f"{self.config.project_name}_ContinuousBeams_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            out = export_continuous_beam_word_docx(
+                self.continuous_summary, fpath,
+                project_name=self.config.project_name,
+                embed_schematics=bool(embed_schematics),
+            )
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید دفترچه Word اتصال پیوسته: {exc}")
+            return _err(exc)
+
+    def export_continuous_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.continuous_summary is None or not self.continuous_summary.types:
+                return _err("ابتدا در زیرتب ۴ منوی ۳ دکمه «▶ تشخیص خودکار و طراحی اتصالات پیوسته» را بزنید.")
+            from reports.excel_exporter import export_continuous_beam_excel
+            fpath = self._save_file_dialog(f"{self.config.project_name}_ContinuousBeams_Report.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            out = export_continuous_beam_excel(self.continuous_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Excel اتصال پیوسته: {exc}")
+            return _err(exc)
+
+    def export_continuous_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.continuous_summary is None or not self.continuous_summary.types:
+                return _err("ابتدا در زیرتب ۴ منوی ۳ دکمه «▶ تشخیص خودکار و طراحی اتصالات پیوسته» را بزنید.")
+            from reports.dxf.sheet_continuous_beams import export_continuous_beam_dxf
+            fpath = self._save_file_dialog(f"{self.config.project_name}_ContinuousBeams_S05C.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            out_p, n_sh = export_continuous_beam_dxf(self.continuous_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out_p).resolve()), "sheets": n_sh})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید DXF اتصال پیوسته: {exc}")
             return _err(exc)
