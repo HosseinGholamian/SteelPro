@@ -282,7 +282,9 @@ const SVGDrawers = (() => {
   // 4. نقشه اجرایی چشمه اتصال (اصلاح‌شده برای ستون BOX بدون ورق بیرونی!)
   function drawPanelZone(row) {
     const cd = row.col_dims || { family: 'BOX', d_mm: 350, bf_mm: 350, tf_mm: 15, tw_mm: 12, beam_d_mm: 400 };
-    const isBox = cd.family === 'BOX';
+    const isCft = Boolean(row.is_cft || String(row.bottom_col_section || '').toUpperCase().includes('CFT'));
+    const isBox = (cd.family === 'BOX') || isCft;
+    const dPour = isCft ? Math.round(row.cft_pour_hole_diam_mm || 200) : 40;
     const tCp = row.t_continuity_max_mm || 0;
     const tDpX = row.t_doubler_each_X_mm || 0, tDpY = row.t_doubler_each_Y_mm || 0;
     const wallX = row.box_pz_wall_X_mm || 0, wallY = row.box_pz_wall_Y_mm || 0;
@@ -291,9 +293,9 @@ const SVGDrawers = (() => {
 
     const elevLabel = hasWallUp
       ? `BOX Wall -> ${Math.max(wallX, wallY)}mm`
-      : (hasWebDp ? `Web DP: ${tDpX}/${tDpY}mm` : 'Web OK');
+      : (hasWebDp ? `Web DP: ${tDpX}/${tDpY}mm` : (isCft && row.v_conc_pz_max_kN ? `CFT OK (+Vnc ${Math.round(row.v_conc_pz_max_kN)}kN)` : 'Web OK'));
     const cpLabel = tCp > 0
-      ? (isBox ? `Internal Diaphragm: 2x PL t=${tCp}mm (3×CJP + 1×ESW)` : `Continuity PL: 2x PL t=${tCp}mm`)
+      ? (isCft ? `CFT Perf. Diaphragm: 2x PL${tCp}mm (Ø${dPour} + 4×Ø25 — 10-3-5-7-4)` : (isBox ? `Internal Diaphragm: 2x PL t=${tCp}mm (3×CJP + 1×ESW)` : `Continuity PL: 2x PL t=${tCp}mm`))
       : 'No Continuity Plate';
 
     return `<svg viewBox="0 0 660 280">
@@ -316,7 +318,7 @@ const SVGDrawers = (() => {
       ${isBox
         ? `<rect x="430" y="64" width="140" height="140" fill="${hasWallUp ? '#eab308' : '#38bdf8'}" fill-opacity="0.72" stroke="${hasWallUp ? '#ca8a04' : '#0284c7'}" stroke-width="2.5"/>
            <rect x="448" y="82" width="104" height="104" fill="var(--canvas-bg)" stroke="#0284c7" stroke-width="1.5"/>
-           ${tCp > 0 ? `<rect x="450" y="84" width="100" height="100" fill="#f97316" fill-opacity="0.28" stroke="#f97316" stroke-width="2"/><circle cx="500" cy="134" r="14" fill="var(--canvas-bg)" stroke="#f97316" stroke-width="1.8" stroke-dasharray="3,2"/><text x="500" y="138" text-anchor="middle" fill="#f97316" font-size="9" font-weight="700" font-family="Consolas">Ø40</text>` : ''}
+           ${tCp > 0 ? `<rect x="450" y="84" width="100" height="100" fill="${isCft ? '#64748b' : '#f97316'}" fill-opacity="0.30" stroke="#f97316" stroke-width="2"/><circle cx="500" cy="134" r="${isCft ? 24 : 14}" fill="var(--canvas-bg)" stroke="#f97316" stroke-width="2" stroke-dasharray="4,2"/>${isCft ? '<circle cx="464" cy="98" r="4.5" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="1.4"/><circle cx="536" cy="98" r="4.5" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="1.4"/><circle cx="464" cy="170" r="4.5" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="1.4"/><circle cx="536" cy="170" r="4.5" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="1.4"/>' : ''}<text x="500" y="138" text-anchor="middle" fill="#f97316" font-size="9" font-weight="700" font-family="Consolas">Ø${dPour}</text>` : ''}
            ${hasWallUp ? `<text x="500" y="54" text-anchor="middle" fill="#eab308" font-size="10.5" font-weight="800" font-family="Consolas">افزایش ضخامت جداره باکس (بدون ورق بیرونی)</text>` : ''}`
         : `<rect x="430" y="64" width="140" height="16" fill="#38bdf8"/><rect x="430" y="188" width="140" height="16" fill="#38bdf8"/>
            <rect x="493" y="80" width="14" height="108" fill="#38bdf8"/>

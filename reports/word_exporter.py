@@ -833,6 +833,17 @@ def _add_scwb_chapter(
     # انتخاب گره‌های شاخص غیرتکراری (بر اساس طبقه، مقطع ستون پایین/بالا و وضعیت)
     detailed_joints = []
     _seen_sc = set()
+    # تضمین حضور حداقل ۲ گره CFT (در صورت وجود) در حل تشریحی SCWB
+    _cft_sc_added = 0
+    for _j in ordered:
+        if "CFT" in (_j.bottom_col_section or "").upper():
+            _sig = (_j.story, _j.bottom_col_section, _j.above_col_section, _j.overall_ok)
+            if _sig not in _seen_sc:
+                _seen_sc.add(_sig)
+                detailed_joints.append(_j)
+                _cft_sc_added += 1
+            if _cft_sc_added >= 2:
+                break
     for _j in ordered:
         _sig = (_j.story, _j.bottom_col_section, _j.above_col_section, _j.overall_ok)
         if _sig not in _seen_sc:
@@ -871,13 +882,20 @@ def _add_scwb_chapter(
                     _mr(" - ") + _mfrac(_mr(f"{d_res.mr_ortho_below_kNm:.1f}"), _mr(f"{mat_b.fy * ax_b['z_ortho']:.0f}"))
                     if (d_res.mr_ortho_below_kNm > 0.1 and ax_b["z_ortho"] > 1e-9) else _mr("")
                 )
-                steps.append((
-                    f"جهت {gdir} — ظرفیت ستون پایینی ({j.bottom_col_section})",
-                    _mv("M", f"pc,bot,{gdir}") + _mr(f" = {z_b_cm3:.0f}×{mat_b.fy_mpa:.0f}×10⁻³ × ")
-                    + _mparen(_mr("1 - ") + _mfrac(_mr(f"{d_res.pu_below_kN:.1f}"), _mr(f"{py_b:.0f}")) + mr_term)
-                    + _mr(f" = {d_res.mpc_below_kNm:.2f} kN·m"),
-                    f"Pu={d_res.pu_below_kN:.0f} kN, Py={py_b:.0f} kN", None,
-                ))
+                if getattr(d_res, "is_cft_composite", False) and "CFT" in (j.bottom_col_section or "").upper():
+                    steps.append((
+                        f"جهت {gdir} — ظرفیت خمشی مختلط CFT ستون پایینی ({j.bottom_col_section})",
+                        _mv("M", f"pcc,bot,{gdir}", "*") + _mr(f" = {d_res.mpc_below_kNm:.2f} kN·m  (اندرکنش P-M مقطع پرشده با بتن — بند ۱۰-۳-۵-۵-۱ و ۱۰-۲-۸-۱۰-۵)"),
+                        f"Pu={d_res.pu_below_kN:.0f} kN | مقایسه فولادی تنها: {getattr(d_res, 'mpc_steel_only_sum_kNm', 0.0):.0f} kN·m", None,
+                    ))
+                else:
+                    steps.append((
+                        f"جهت {gdir} — ظرفیت ستون پایینی ({j.bottom_col_section})",
+                        _mv("M", f"pc,bot,{gdir}") + _mr(f" = {z_b_cm3:.0f}×{mat_b.fy_mpa:.0f}×10⁻³ × ")
+                        + _mparen(_mr("1 - ") + _mfrac(_mr(f"{d_res.pu_below_kN:.1f}"), _mr(f"{py_b:.0f}")) + mr_term)
+                        + _mr(f" = {d_res.mpc_below_kNm:.2f} kN·m"),
+                        f"Pu={d_res.pu_below_kN:.0f} kN, Py={py_b:.0f} kN", None,
+                    ))
 
             if col_top and col_top.section and col_top.section.is_valid_geometry:
                 ax_t = get_column_axis_mapping(col_top, gdir)
@@ -888,13 +906,20 @@ def _add_scwb_chapter(
                     _mr(" - ") + _mfrac(_mr(f"{d_res.mr_ortho_above_kNm:.1f}"), _mr(f"{mat_t.fy * ax_t['z_ortho']:.0f}"))
                     if (d_res.mr_ortho_above_kNm > 0.1 and ax_t["z_ortho"] > 1e-9) else _mr("")
                 )
-                steps.append((
-                    f"جهت {gdir} — ظرفیت ستون بالایی ({j.above_col_section})",
-                    _mv("M", f"pc,top,{gdir}") + _mr(f" = {z_t_cm3:.0f}×{mat_t.fy_mpa:.0f}×10⁻³ × ")
-                    + _mparen(_mr("1 - ") + _mfrac(_mr(f"{d_res.pu_above_kN:.1f}"), _mr(f"{py_t:.0f}")) + mr_t)
-                    + _mr(f" = {d_res.mpc_above_kNm:.2f} kN·m"),
-                    f"Pu={d_res.pu_above_kN:.0f} kN", None,
-                ))
+                if getattr(d_res, "is_cft_composite", False) and "CFT" in (j.above_col_section or "").upper():
+                    steps.append((
+                        f"جهت {gdir} — ظرفیت خمشی مختلط CFT ستون بالایی ({j.above_col_section})",
+                        _mv("M", f"pcc,top,{gdir}", "*") + _mr(f" = {d_res.mpc_above_kNm:.2f} kN·m  (اندرکنش P-M مقطع CFT — بند ۱۰-۳-۵-۵-۱)"),
+                        f"Pu={d_res.pu_above_kN:.0f} kN", None,
+                    ))
+                else:
+                    steps.append((
+                        f"جهت {gdir} — ظرفیت ستون بالایی ({j.above_col_section})",
+                        _mv("M", f"pc,top,{gdir}") + _mr(f" = {z_t_cm3:.0f}×{mat_t.fy_mpa:.0f}×10⁻³ × ")
+                        + _mparen(_mr("1 - ") + _mfrac(_mr(f"{d_res.pu_above_kN:.1f}"), _mr(f"{py_t:.0f}")) + mr_t)
+                        + _mr(f" = {d_res.mpc_above_kNm:.2f} kN·m"),
+                        f"Pu={d_res.pu_above_kN:.0f} kN", None,
+                    ))
 
             if col_bot and col_top:
                 h_avg = 0.5 * (col_top.length_real + col_bot.length_real)
@@ -998,10 +1023,17 @@ def _add_panel_zone_chapter(
             dp_s = f"مضاعف: {j.max_t_doubler_x_mm:.0f}/{j.max_t_doubler_y_mm:.0f}mm"
         else:
             dp_s = "بدون نیاز"
-        cp_s = (
-            f"{'دیافراگم' if jd.get('continuity_mode') == 'INTERNAL_DIAPHRAGM' else 'پیوستگی'}: 2×PL{j.max_t_continuity_mm:.0f}"
-            if j.max_t_continuity_mm > 0 else "بدون نیاز"
-        )
+        cmode_j = jd.get('continuity_mode', 'NONE')
+        if j.max_t_continuity_mm > 0:
+            if cmode_j == 'CFT_PERFORATED_DIAPHRAGM':
+                d_pr = float(jd.get('cft_pour_hole_diam_mm', 0.0) or 0.0)
+                cp_s = f"دیافراگم سوراخ‌دار CFT: 2×PL{j.max_t_continuity_mm:.0f} (Ø{d_pr:.0f})"
+            elif cmode_j == 'INTERNAL_DIAPHRAGM':
+                cp_s = f"دیافراگم BOX: 2×PL{j.max_t_continuity_mm:.0f}"
+            else:
+                cp_s = f"پیوستگی: 2×PL{j.max_t_continuity_mm:.0f}"
+        else:
+            cp_s = "بدون نیاز"
         need_any = (dp_s != "بدون نیاز" or cp_s != "بدون نیاز")
         p_rows.append([
             j.joint_name, j.story, j.bottom_col_section,
@@ -1015,6 +1047,16 @@ def _add_panel_zone_chapter(
 
     detailed_pz = []
     _seen_pz = set()
+    _cft_pz_added = 0
+    for _j in ordered:
+        if "CFT" in (_j.bottom_col_section or "").upper():
+            _sig = (_j.story, _j.bottom_col_section, round(_j.max_t_doubler_x_mm, 0), round(_j.max_t_doubler_y_mm, 0), round(_j.max_t_continuity_mm, 0))
+            if _sig not in _seen_pz:
+                _seen_pz.add(_sig)
+                detailed_pz.append(_j)
+                _cft_pz_added += 1
+            if _cft_pz_added >= 2:
+                break
     for _j in ordered:
         _sig = (_j.story, _j.bottom_col_section, round(_j.max_t_doubler_x_mm, 0), round(_j.max_t_doubler_y_mm, 0), round(_j.max_t_continuity_mm, 0))
         if _sig not in _seen_pz:
@@ -1058,10 +1100,15 @@ def _add_panel_zone_chapter(
                     lb_mm = round(lb_est, 1)
 
             ok_pz = not d_res.doubler_plate_needed
+            v_conc_val = float(getattr(d_res, "v_conc_pz_kN", 0.0) or 0.0)
+            cft_pz_tag = (
+                f"  [شامل سهم هسته بتنی C{getattr(d_res, 'cft_fc_mpa', 35):.0f}: Vnc = 0.06Kc·Ac·√f'c = {v_conc_val:.1f} kN — بند ۱۰-۲-۸-۱۰-۴-پ]"
+                if (getattr(d_res, "is_cft", False) and v_conc_val > 1.0) else ""
+            )
             steps.append((
-                f"جهت {gdir} — برش چشمه اتصال (Vup در برابر Rn,PZ)",
+                f"جهت {gdir} — برش چشمه اتصال {'CFT ' if getattr(d_res, 'is_cft', False) else ''}(Vup در برابر Rn,PZ)",
                 _mv("V", "up") + _mr(f" = {d_res.sum_T_kN:.1f} - {d_res.col_shear_kN:.1f} = {d_res.vup_kN:.1f} kN  |  ")
-                + _mv("R", "n,PZ") + _mr(f" = {d_res.rn_panel_zone_kN:.1f} kN  (dc={dc_mm:.0f}, tw,eff={twe_mm:.0f}mm)"),
+                + _mv("R", "n,PZ") + _mr(f" = {d_res.rn_panel_zone_kN:.1f} kN  (dc={dc_mm:.0f}, tw,eff={twe_mm:.0f}mm){cft_pz_tag}"),
                 f"D/C = {d_res.pz_dcr:.3f} | {'قبول (OK)' if ok_pz else ('افزایش جداره باکس به ' + str(int(d_res.box_pz_wall_thickness_mm)) + 'mm' if d_res.doubler_mode == 'BOX_THICKER_WALL' else 'ورق مضاعف ' + str(int(d_res.t_doubler_each_mm)) + 'mm')}",
                 ok_pz,
             ))
@@ -1109,9 +1156,16 @@ def _add_panel_zone_chapter(
                 ])
 
             if d_res.continuity_plate_needed:
-                cp_lbl = "دیافراگم داخلی BOX (3×CJP + 1×ESW)" if d_res.continuity_mode == "INTERNAL_DIAPHRAGM" else "ورق پیوستگی دوطرفه"
+                if d_res.continuity_mode == "CFT_PERFORATED_DIAPHRAGM":
+                    d_pr = float(getattr(d_res, "cft_pour_hole_diam_mm", 200.0) or 200.0)
+                    d_vt = float(getattr(d_res, "cft_vent_hole_diam_mm", 25.0) or 25.0)
+                    cp_lbl = f"دیافراگم سوراخ‌دار CFT (بند ۱۰-۳-۵-۷-۴: tcp ≥ tbf | سوراخ بتن‌ریزی Ø{d_pr:.0f}mm + ۴×Ø{d_vt:.0f}mm هواگیری)"
+                elif d_res.continuity_mode == "INTERNAL_DIAPHRAGM":
+                    cp_lbl = "دیافراگم داخلی BOX (3×CJP + 1×ESW)"
+                else:
+                    cp_lbl = "ورق پیوستگی دوطرفه"
                 steps.append((
-                    f"جهت {gdir} — ضخامت نهایی ورق پیوستگی",
+                    f"جهت {gdir} — ضخامت نهایی ورق پیوستگی / دیافراگم",
                     _mv("t", "cp,req") + _mr(f" = {d_res.t_continuity_req_mm:.2f} mm  ⇒  ")
                     + _mv("t", "cp,sel") + _mr(f" = {d_res.t_continuity_selected_mm:.0f} mm  (min Rn = {d_res.min_local_rn_kN:.1f} kN)"),
                     cp_lbl, True,

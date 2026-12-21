@@ -1061,9 +1061,10 @@ window.App = (() => {
     $('scwbDetailTitle').textContent = `گره ${row.joint_name} | طبقه ${row.story} | ستون ${row.bottom_col_section}`;
     ThreeViewers.showSCWB('scwbSvgBox', row);
     const dx = row.dir_x || {}, dy = row.dir_y || {};
+    const cftTag = (d) => d.is_cft_composite ? ` <span class="pill ok" style="background:rgba(14,165,233,0.2);color:#7dd3fc;">CFT 10-3-5 (فولاد تنها: ${d.mpc_steel_only_sum_kNm || 0})</span>` : '';
     $('scwbDetailBox').innerHTML =
-      `<div><b>جهت X:</b> Pu بالا/پایین = <span class="ltr">${dx.pu_above_kN || 0} / ${dx.pu_below_kN || 0} kN</span> | ΣM*pc = <b>${dx.sum_mpc_star_kNm || 0}</b> | ΣM*pb = <b>${dx.sum_mpb_star_kNm || 0} kN·m</b> ${dx.note ? `(${dx.note})` : ''}</div>` +
-      `<div><b>جهت Y:</b> Pu بالا/پایین = <span class="ltr">${dy.pu_above_kN || 0} / ${dy.pu_below_kN || 0} kN</span> | ΣM*pc = <b>${dy.sum_mpc_star_kNm || 0}</b> | ΣM*pb = <b>${dy.sum_mpb_star_kNm || 0} kN·m</b> ${dy.note ? `(${dy.note})` : ''}</div>`;
+      `<div><b>جهت X:</b> Pu بالا/پایین = <span class="ltr">${dx.pu_above_kN || 0} / ${dx.pu_below_kN || 0} kN</span> | ΣM*pc = <b>${dx.sum_mpc_star_kNm || 0}</b> | ΣM*pb = <b>${dx.sum_mpb_star_kNm || 0} kN·m</b>${cftTag(dx)} ${dx.note ? `<span style="color:var(--muted)">(${dx.note})</span>` : ''}</div>` +
+      `<div><b>جهت Y:</b> Pu بالا/پایین = <span class="ltr">${dy.pu_above_kN || 0} / ${dy.pu_below_kN || 0} kN</span> | ΣM*pc = <b>${dy.sum_mpc_star_kNm || 0}</b> | ΣM*pb = <b>${dy.sum_mpb_star_kNm || 0} kN·m</b>${cftTag(dy)} ${dy.note ? `<span style="color:var(--muted)">(${dy.note})</span>` : ''}</div>`;
   }
 
   // ==================== منوی ۶: چشمه اتصال (Panel Zone) ====================
@@ -1101,7 +1102,8 @@ window.App = (() => {
     if (!row) return;
     document.querySelectorAll('#tblPzBody tr').forEach((tr) => tr.classList.remove('selected'));
     const el = $('tr-pz-' + jname); if (el) el.classList.add('selected');
-    $('pzDetailTitle').textContent = `چشمه اتصال گره ${row.joint_name} | ${row.bottom_col_section} (${row.story})`;
+    const cftInfoPz = row.is_cft ? ` | 🔵 CFT: Vnc=${Math.round(row.v_conc_pz_max_kN || 0)}kN، سوراخ بتن‌ریزی Ø${Math.round(row.cft_pour_hole_diam_mm || 200)}mm` : '';
+    $('pzDetailTitle').textContent = `چشمه اتصال گره ${row.joint_name} | ${row.bottom_col_section} (${row.story})${cftInfoPz}`;
     ThreeViewers.showPanelZone('pzSvgBox', row);
 
     const chks = [];

@@ -260,15 +260,24 @@ const ThreeViewers = (() => {
     return m;
   }
 
-  function _buildDiaphragmWithHole(iw, id, t, holeR, mat, yPos, edgeCol) {
+  function _buildDiaphragmWithHole(iw, id, t, holeR, mat, yPos, edgeCol, ventR = 0) {
     const sh = new THREE.Shape();
     sh.moveTo(-iw / 2, -id / 2); sh.lineTo(iw / 2, -id / 2);
     sh.lineTo(iw / 2, id / 2); sh.lineTo(-iw / 2, id / 2);
     sh.closePath();
-    if (holeR > 0 && holeR < Math.min(iw, id) * 0.4) {
+    if (holeR > 0 && holeR < Math.min(iw, id) * 0.44) {
       const h = new THREE.Path();
       h.absarc(0, 0, holeR, 0, Math.PI * 2, true);
       sh.holes.push(h);
+    }
+    if (ventR > 0 && ventR * 3.5 < Math.min(iw, id)) {
+      const vx = Math.max(holeR + ventR * 1.4, iw / 2 - ventR * 2.2);
+      const vz = Math.max(holeR + ventR * 1.4, id / 2 - ventR * 2.2);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const vh = new THREE.Path();
+        vh.absarc(sx * vx, sz * vz, ventR, 0, Math.PI * 2, true);
+        sh.holes.push(vh);
+      }
     }
     const geom = new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false, curveSegments: 24 });
     geom.rotateX(-Math.PI / 2);
@@ -550,7 +559,9 @@ const ThreeViewers = (() => {
     const labels = [];
     const cd = row.col_dims || { family: 'BOX', d_mm: 400, bf_mm: 400, tf_mm: 20, tw_mm: 20, beam_d_mm: 450 };
     const S = 0.001;
-    const isBox = cd.family === 'BOX';
+    const isCft = Boolean(row.is_cft || String(row.bottom_col_section || '').toUpperCase().includes('CFT'));
+    const fam = isCft ? 'BOX' : String(cd.family || 'BOX').toUpperCase();
+    const isBox = fam === 'BOX';
     const dc = Math.max(0.25, cd.d_mm * S);
     const bfc = Math.max(0.25, cd.bf_mm * S);
     const tfc = Math.max(0.015, cd.tf_mm * S);
@@ -562,9 +573,15 @@ const ThreeViewers = (() => {
     const tDp = Math.max(row.t_doubler_each_X_mm || 0, row.t_doubler_each_Y_mm || 0) * S;
     const wallUp = isBox && ((row.box_pz_wall_X_mm || 0) > 0 || (row.box_pz_wall_Y_mm || 0) > 0);
 
-    const fam = String(cd.family || 'BOX').toUpperCase();
     if (fam === 'BOX') {
       root.add(_buildHollowBoxMesh(dc, colH, bfc, twc, tfc, M.colGlass, M.edgeCol));
+      if (isCft) {
+        const concMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9, transparent: true, opacity: 0.24 });
+        _addBox(root, Math.max(0.06, dc - 2 * twc - 0.008), colH * 0.92, Math.max(0.06, bfc - 2 * tfc - 0.008), concMat, [0, 0, 0], null);
+        if ((row.v_conc_pz_max_kN || 0) > 0) {
+          labels.push({ pos: [0, -db * 0.85, bfc * 0.56], text: `CFT Concrete Core Shear Vnc=${Math.round(row.v_conc_pz_max_kN)} kN (10-2-8-10-4-P)`, color: '#7dd3fc' });
+        }
+      }
       if (wallUp) {
         const wMat = M.plateAmber.clone();
         wMat.transparent = true;
@@ -575,9 +592,12 @@ const ThreeViewers = (() => {
       if (tCp > 0) {
         const iw = Math.max(0.08, dc - 2 * twc);
         const id = Math.max(0.08, bfc - 2 * tfc);
-        root.add(_buildDiaphragmWithHole(iw, id, tCp, Math.min(iw, id) * 0.16, M.plateOrange, db / 2, M.edgeCol));
-        root.add(_buildDiaphragmWithHole(iw, id, tCp, Math.min(iw, id) * 0.16, M.plateOrange, -db / 2, M.edgeCol));
-        labels.push({ pos: [0, db / 2 + 0.09, 0], text: `Internal Diaphragm 2×PL${row.t_continuity_max_mm}mm (Ø40 Hole)`, color: '#fb923c' });
+        const dPourMm = isCft ? (row.cft_pour_hole_diam_mm || 200) : 40;
+        const holeR = isCft ? Math.min(Math.min(iw, id) * 0.36, (dPourMm * 0.5) * S) : (Math.min(iw, id) * 0.14);
+        const ventR = isCft ? Math.max(0.012, Math.min(iw, id) * 0.045) : 0;
+        root.add(_buildDiaphragmWithHole(iw, id, tCp, holeR, M.plateOrange, db / 2, M.edgeCol, ventR));
+        root.add(_buildDiaphragmWithHole(iw, id, tCp, holeR, M.plateOrange, -db / 2, M.edgeCol, ventR));
+        labels.push({ pos: [0, db / 2 + 0.09, 0], text: isCft ? `CFT Perf. Diaphragm 2×PL${row.t_continuity_max_mm}mm (Pour Ø${Math.round(dPourMm)} + 4×Ø25)` : `Internal Diaphragm 2×PL${row.t_continuity_max_mm}mm (Ø40 Hole)`, color: '#fb923c' });
       }
     } else if (fam === 'CRS' || fam === 'CRS_ASYM' || fam === 'CRS_GENERAL') {
       const pzSec2 = (fam === 'CRS_ASYM') ? { d: Math.max(0.18, (cd.d2_mm || cd.d_mm || 400) * S), bf: Math.max(0.14, (cd.bf2_mm || cd.bf_mm || 250) * S), tf: Math.max(0.01, (cd.tf2_mm || cd.tf_mm || 16) * S), tw: Math.max(0.008, (cd.tw2_mm || cd.tw_mm || 12) * S) } : null;

@@ -360,11 +360,25 @@ def build_panel_zone_detail_sheet(
     _draw_rect(msp, x0, y_top - w_box / 2.0, w_box, w_box, layer="S-STEEL-COL")
     _draw_rect(msp, x0 + t_box, y_top - w_box / 2.0 + t_box, w_box - 2 * t_box, w_box - 2 * t_box, layer="S-STEEL-COL")
     add_rect_hatch(msp, x0 + t_box + 8.0, y_top - w_box / 2.0 + t_box + 8.0, w_box - 2 * t_box - 16.0, w_box - 2 * t_box - 16.0, pattern="ANSI31", scale=25.0, layer="S-HATCH", color=8)
-    msp.add_circle((x0 + w_box / 2.0, y_top), radius=55.0, dxfattribs={"layer": "S-WELD-DIM"})
-    add_leader_callout(msp, (x0 + w_box / 2.0 + 40.0, y_top + 35.0), (x0 + w_box + 80.0, y_top + 180.0), 420.0, "DRAIN / CONCRETE HOLE D=40mm", text_h=28.0)
-    add_leader_callout(msp, (x0 + w_box - t_box, y_top - 40.0), (x0 + w_box + 80.0, y_top - 40.0), 420.0, "INTERNAL DIAPHRAGM (3xCJP + 1xESW)", text_h=28.0)
-    add_leader_callout(msp, (x0 + w_box, y_top - 220.0), (x0 + w_box + 80.0, y_top - 220.0), 420.0, "THICKER BOX WALL AT PANEL ZONE", text_h=26.0)
-    add_detail_title(msp, "BOX COLUMN — INTERNAL DIAPHRAGM", "Sc. 1:10", x0 + w_box * 0.65, y_top - w_box / 2.0 - 160.0, 1100.0, title_h=36.0)
+    has_cft_pz = any(bool(j.to_dict().get("is_cft", False)) for j in reinforced)
+    max_pour_mm = max((float(j.to_dict().get("cft_pour_hole_diam_mm", 0.0) or 0.0) for j in reinforced), default=0.0)
+    if has_cft_pz:
+        d_p_lbl = int(round(max_pour_mm)) if max_pour_mm >= 100.0 else 200
+        msp.add_circle((x0 + w_box / 2.0, y_top), radius=125.0, dxfattribs={"layer": "S-WELD-DIM"})
+        for _sx in (-1.0, 1.0):
+            for _sy in (-1.0, 1.0):
+                msp.add_circle((x0 + w_box / 2.0 + _sx * (w_box / 2.0 - t_box - 70.0), y_top + _sy * (w_box / 2.0 - t_box - 70.0)), radius=24.0, dxfattribs={"layer": "S-BOLT"})
+        add_leader_callout(msp, (x0 + w_box / 2.0 + 90.0, y_top + 85.0), (x0 + w_box + 80.0, y_top + 220.0), 540.0, f"CFT POURING HOLE D={d_p_lbl}mm (10-3-5-7-4)", text_h=26.0)
+        add_leader_callout(msp, (x0 + w_box - t_box - 70.0, y_top + w_box / 2.0 - t_box - 70.0), (x0 + w_box + 80.0, y_top + 60.0), 540.0, "4x CORNER AIR-VENT HOLES D=25mm", text_h=26.0)
+        add_leader_callout(msp, (x0 + w_box - t_box, y_top - 80.0), (x0 + w_box + 80.0, y_top - 100.0), 540.0, "CFT INT. DIAPHRAGM tcp>=tbf (3xCJP+1xESW)", text_h=25.0)
+        add_leader_callout(msp, (x0 + w_box, y_top - 240.0), (x0 + w_box + 80.0, y_top - 260.0), 540.0, "CONCRETE CORE SHEAR Vnc (10-2-8-10-4-P)", text_h=24.0)
+        add_detail_title(msp, "CFT / BOX — PERFORATED DIAPHRAGM", "Sc. 1:10", x0 + w_box * 0.65, y_top - w_box / 2.0 - 160.0, 1200.0, title_h=34.0)
+    else:
+        msp.add_circle((x0 + w_box / 2.0, y_top), radius=55.0, dxfattribs={"layer": "S-WELD-DIM"})
+        add_leader_callout(msp, (x0 + w_box / 2.0 + 40.0, y_top + 35.0), (x0 + w_box + 80.0, y_top + 180.0), 420.0, "DRAIN / ACCESS HOLE D=40mm", text_h=28.0)
+        add_leader_callout(msp, (x0 + w_box - t_box, y_top - 40.0), (x0 + w_box + 80.0, y_top - 40.0), 420.0, "INTERNAL DIAPHRAGM (3xCJP + 1xESW)", text_h=28.0)
+        add_leader_callout(msp, (x0 + w_box, y_top - 220.0), (x0 + w_box + 80.0, y_top - 220.0), 420.0, "THICKER BOX WALL AT PANEL ZONE", text_h=26.0)
+        add_detail_title(msp, "BOX COLUMN — INTERNAL DIAPHRAGM", "Sc. 1:10", x0 + w_box * 0.65, y_top - w_box / 2.0 - 160.0, 1100.0, title_h=36.0)
 
     y_bot = box["y_min"] + 950.0
     _draw_rect(msp, x0, y_bot + w_box / 2.0 - 45.0, w_box, 45.0, layer="S-STEEL-COL")
@@ -387,13 +401,19 @@ def build_panel_zone_detail_sheet(
             if (d.get("doubler_mode_X") == "BOX_THICKER_WALL" or d.get("doubler_mode_Y") == "BOX_THICKER_WALL")
             else f"DP:{d['t_doubler_each_X_mm']:.0f}/{d['t_doubler_each_Y_mm']:.0f}"
         )
-        cp_txt = f"2x PL{d['t_continuity_max_mm']:.0f}" if d["t_continuity_max_mm"] > 0 else "-"
-        key = (j.story, j.bottom_col_section, dp_txt, cp_txt, d.get("continuity_mode", "NONE"))
+        cmode_i = d.get("continuity_mode", "NONE")
+        d_pr_i = float(d.get("cft_pour_hole_diam_mm", 0.0) or 0.0)
+        if d["t_continuity_max_mm"] > 0:
+            cp_txt = f"2x PL{d['t_continuity_max_mm']:.0f} (D{d_pr_i:.0f})" if (cmode_i == "CFT_PERFORATED_DIAPHRAGM" and d_pr_i > 0) else f"2x PL{d['t_continuity_max_mm']:.0f}"
+        else:
+            cp_txt = "-"
+        type_txt = "CFT Perf.Diaph" if cmode_i == "CFT_PERFORATED_DIAPHRAGM" else ("Int. Diaph." if cmode_i == "INTERNAL_DIAPHRAGM" else "Cont. PL")
+        key = (j.story, j.bottom_col_section, dp_txt, cp_txt, type_txt)
         grouped[key] = grouped.get(key, 0) + 1
 
     rows = [
-        [st, sec, qty, dp, cp, "Int. Diaph." if cmode == "INTERNAL_DIAPHRAGM" else "Cont. PL"]
-        for (st, sec, dp, cp, cmode), qty in sorted(grouped.items(), key=lambda kv: (-kv[1], kv[0][0]))[:36]
+        [st, sec, qty, dp, cp, type_txt]
+        for (st, sec, dp, cp, type_txt), qty in sorted(grouped.items(), key=lambda kv: (-kv[1], kv[0][0]))[:36]
     ]
     draw_cad_table(
         msp,

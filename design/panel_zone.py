@@ -354,7 +354,7 @@ def _evaluate_panel_zone_direction(
     cft_fc_val = extract_cft_fc_mpa(col_bot.section_name, float(getattr(params, "cft_default_fc_mpa", 35.0) or 35.0)) if col_is_cft else 0.0
     v_conc_pz = 0.0
     if col_is_cft and use_cft:
-        ry_c = (mat_c.efy / mat_c.fy) if mat_c.fy > 1e-3 else 1.15
+        ry_c = (mat_col.efy / mat_col.fy) if mat_col.fy > 1e-3 else 1.15
         v_conc_pz, kc_pz, _ = compute_cft_panel_zone_concrete_shear_kN(
             d_c, bf_c, tf_c, ax["tw_col"], fy_c, ry_c, cft_fc_val,
             is_circular=(str(col_bot.section.shape_family).upper() == "PIPE"),

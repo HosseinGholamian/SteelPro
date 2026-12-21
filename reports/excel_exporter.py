@@ -214,6 +214,7 @@ def export_full_excel_report(
                 "Joint", "Story", "Roof?", "Bottom Col", "Bottom Section", "Above Section",
                 "Vup_X (kN)", "Rn_PZ_X (kN)", "Doubler_X (mm)", "ContPlate_X (mm)",
                 "Vup_Y (kN)", "Rn_PZ_Y (kN)", "Doubler_Y (mm)", "ContPlate_Y (mm)", "ContPlate_Max (mm)",
+                "CFT?", "V_conc_PZ (kN)", "Continuity Mode", "CFT Pour Hole (mm)",
             ]
             pz_rows = []
             for j in pz_results:
@@ -230,6 +231,10 @@ def export_full_excel_report(
                     j.max_t_doubler_y_mm,
                     dy.t_continuity_selected_mm if (dy and dy.has_beams) else 0,
                     j.max_t_continuity_mm,
+                    "Yes" if ((dx and getattr(dx, 'is_cft', False)) or (dy and getattr(dy, 'is_cft', False))) else "No",
+                    max(getattr(dx, 'v_conc_pz_kN', 0.0) if dx else 0.0, getattr(dy, 'v_conc_pz_kN', 0.0) if dy else 0.0),
+                    (dx.continuity_mode if (dx and dx.continuity_plate_needed) else (dy.continuity_mode if (dy and dy.continuity_plate_needed) else "NONE")),
+                    max(getattr(dx, 'cft_pour_hole_diam_mm', 0.0) if dx else 0.0, getattr(dy, 'cft_pour_hole_diam_mm', 0.0) if dy else 0.0),
                 ])
             _style_table_sheet(ws_pz, pz_headers, pz_rows, warn_gt0_cols=[9, 10, 13, 14, 15])
 
@@ -242,6 +247,7 @@ def export_full_excel_report(
                 "Joint", "Story", "Roof?", "Bottom Col", "Bottom Section", "Above Section",
                 "Mpc*_X", "Mpb*_X", "Ratio_X", "OK_X",
                 "Mpc*_Y", "Mpb*_Y", "Ratio_Y", "OK_Y", "Overall",
+                "CFT Composite?", "Mpc_SteelOnly_X", "Mpc_SteelOnly_Y", "Note",
             ]
             sc_rows = []
             for s in scwb_results:
@@ -258,6 +264,10 @@ def export_full_excel_report(
                     dy.ratio if (dy and dy.ratio is not None) else "-",
                     ("OK" if dy.is_ok else "NG") if (dy and dy.is_ok is not None) else "-",
                     "OK" if s.overall_ok else "NG",
+                    "Yes" if ((dx and getattr(dx, 'is_cft_composite', False)) or (dy and getattr(dy, 'is_cft_composite', False))) else "No",
+                    getattr(dx, 'mpc_steel_only_sum_kNm', '-') if (dx and dx.has_beams and getattr(dx, 'is_cft_composite', False)) else "-",
+                    getattr(dy, 'mpc_steel_only_sum_kNm', '-') if (dy and dy.has_beams and getattr(dy, 'is_cft_composite', False)) else "-",
+                    " | ".join(n for n in (dx.note if dx else '', dy.note if dy else '') if n),
                 ])
             _style_table_sheet(ws_sc, sc_headers, sc_rows, status_col_indices=[10, 14, 15])
 
