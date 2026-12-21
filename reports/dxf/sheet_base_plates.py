@@ -65,17 +65,15 @@ def _draw_one_base_plate_detail(msp: Any, grp: Any, cx: float, cy_plan: float, c
             _rect(msp, x0, cy_plan + yoff - tss / 2, b1s, tss, layer="S-STIFF")
             _rect(msp, cx + dcs / 2, cy_plan + yoff - tss / 2, b1s, tss, layer="S-STIFF")
 
-    nr = max(2, int(r.n_rows_along_B or 2))
-    nc = max(2, int(r.n_cols_along_D or 2))
-    xs = [(x0 + eds) + i * (Bs - 2 * eds) / max(1, nr - 1) for i in range(nr)]
-    ys = [(y0 + eds) + j * (Ds - 2 * eds) / max(1, nc - 1) for j in range(nc)]
     rad = max(12.0, 0.5 * float(r.anchor_diam_draw_mm or 20.0) * sc)
-    for i, bx in enumerate(xs):
-        for j, by in enumerate(ys):
-            if nr == 3 and i == 1 and 0 < j < nc - 1:
-                continue
-            msp.add_circle((bx, by), radius=rad, dxfattribs={"layer": "S-BOLT"})
-            msp.add_circle((bx, by), radius=rad * 1.45, dxfattribs={"layer": "S-WELD-DIM"})
+    _coords = list(getattr(r, 'anchor_coords_mm', None) or [])
+    if not _coords:
+        from design.base_plate import compute_anchor_coords_mm
+        _coords = compute_anchor_coords_mm(B, D, float(r.edge_dist_mm or 60.0), int(r.n_anchors_total or 4), getattr(r, 'anchor_layout_pattern', 'TWO_SIDED'))[0]
+    for xm, ym in _coords:
+        bx, by = cx + xm * sc, cy_plan + ym * sc
+        msp.add_circle((bx, by), radius=rad, dxfattribs={"layer": "S-BOLT"})
+        msp.add_circle((bx, by), radius=rad * 1.45, dxfattribs={"layer": "S-WELD-DIM"})
 
     if r.air_vent_hole_mm >= 40.0:
         msp.add_circle((cx, cy_plan), radius=25.0 * sc, dxfattribs={"layer": "S-WELD-DIM"})

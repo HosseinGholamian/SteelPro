@@ -1506,7 +1506,7 @@
         <div class="page-header">
           <div>
             <div class="page-title">طراحی کف‌ستون‌های سازه (Base Plate — بند ۱۰-۳-۲-۱۴ و AISC DG1)</div>
-            <div class="page-sub">روش LRFD (توزیع یکنواخت / مثلثی) + اندرکنش برش و خمش موضعی میل‌مهار + لچکی (خطوط تسلیم) + کلید برشی + ۳بعدی و Tekla</div>
+            <div class="page-sub">روش LRFD (یکنواخت / مثلثی + دوطرفه گیردار Biaxial) + ۴طرفه پیرامونی + ویرایش و بازکنترل تکی + پلان تعاملی + ۳بعدی و Tekla</div>
           </div>
           <div class="toolbar">
             <button class="btn btn-primary" id="btnRunBpDesign" onclick="BasePlateUI.runDesign()">▶ اجرای طراحی و تیپ‌بندی کف‌ستون‌ها</button>
@@ -1518,26 +1518,28 @@
 
         <div class="card">
           <div class="subtabs">
-            <button class="subtab-btn active" onclick="App.switchSubtab(this,'bp-tab-project')">۱. طراحی خودکار و تیپ‌بندی کل پروژه (BP-1 .. BP-N)</button>
-            <button class="subtab-btn" onclick="App.switchSubtab(this,'bp-tab-manual')">۲. ماشین‌حساب دستی تک‌ستون (آزمون مثال‌های فصل ۱۷ اصغری)</button>
+            <button class="subtab-btn active" id="btnBpSubtabProject" onclick="App.switchSubtab(this,'bp-tab-project')">۱. طراحی خودکار، ویرایش تکی و تیپ‌بندی پروژه</button>
+            <button class="subtab-btn" id="btnBpSubtabManual" onclick="App.switchSubtab(this,'bp-tab-manual')">۲. ماشین‌حساب دستی تک‌ستون (مثال‌های فصل ۱۷ اصغری)</button>
+            <button class="subtab-btn" id="btnBpSubtabPlan" onclick="App.switchSubtab(this,'bp-tab-plan');BasePlateUI.renderPlanSVG()">۳. پلان موقعیت کف‌ستون‌ها (Plan Locator)</button>
           </div>
 
-          <!-- تب ۱: کل پروژه -->
+          <!-- تب ۱: کل پروژه + ویرایش تکی -->
           <div id="bp-tab-project" class="subtab-pane active" style="display:block;">
             <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-              <div class="field"><label>طبقه پایه:</label><select id="bpStory" style="width:125px;"><option value="ALL">همه طبقات پایه</option></select></div>
-              <div class="field"><label>تکیه‌گاه:</label><select id="bpFixity" style="width:105px;"><option value="FIXED" selected>گیردار (FIXED)</option><option value="PINNED">مفصلی (PINNED)</option></select></div>
-              <div class="field"><label>روش تنش اتکا:</label><select id="bpMethod" style="width:130px;"><option value="UNIFORM" selected>یکنواخت (اصلی)</option><option value="TRIANGULAR">مثلثی (ضمیمه B)</option></select></div>
-              <div class="field"><label>f'c پی (MPa):</label><input type="number" id="bpFc" value="25" step="5" class="ltr" style="width:62px;"/></div>
-              <div class="field"><label>ضخامت پی (mm):</label><input type="number" id="bpPedH" value="1000" step="100" class="ltr" style="width:74px;"/></div>
-              <div class="field"><label>موقعیت:</label><select id="bpLoc" style="width:100px;"><option value="CENTER" selected>میانی</option><option value="EDGE">لبه</option><option value="CORNER">گوشه (A2=A1)</option></select></div>
-              <div class="field"><label>فاصله c (mm):</label><input type="number" id="bpClearC" value="500" step="50" class="ltr" style="width:68px;"/></div>
-              <div class="field"><label>ورق:</label><select id="bpPlateFy" style="width:92px;"><option value="240" selected>ST37 (240)</option><option value="355">ST52 (355)</option></select></div>
-              <div class="field"><label>میل‌مهار:</label><select id="bpAnchorGrade" style="width:110px;"><option value="CK45" selected>CK45 (600)</option><option value="S240">S240 ساده</option><option value="S340">S340 آجدار</option><option value="S400">S400 آجدار</option><option value="F1554-55">F1554-55</option></select></div>
-              <div class="field"><label>گروت (mm):</label><input type="number" id="bpGrout" value="50" min="40" max="80" step="5" class="ltr" style="width:58px;"/></div>
-              <div class="field"><label>سقف tp بدون لچکی:</label><input type="number" id="bpMaxTp" value="40" step="5" class="ltr" style="width:58px;"/></div>
-              <div class="field"><label>لچکی:</label><select id="bpStiffMode" style="width:92px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">همیشه</option><option value="NEVER">بدون لچکی</option></select></div>
-              <div class="field"><label>کلید برشی:</label><select id="bpSkMode" style="width:92px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">همیشه</option><option value="NEVER">بدون کلید</option></select></div>
+              <div class="field"><label>طبقه پایه:</label><select id="bpStory" style="width:120px;"><option value="ALL">همه طبقات پایه</option></select></div>
+              <div class="field"><label>تکیه‌گاه:</label><select id="bpFixity" style="width:138px;"><option value="BIAXIAL_FIXED" selected>گیردار دوطرفه (Biaxial)</option><option value="FIXED">گیردار یک‌طرفه (X)</option><option value="PINNED">مفصلی (PINNED)</option></select></div>
+              <div class="field"><label>روش تنش اتکا:</label><select id="bpMethod" style="width:128px;"><option value="UNIFORM" selected>یکنواخت (اصلی)</option><option value="TRIANGULAR">مثلثی (ضمیمه B)</option></select></div>
+              <div class="field"><label>چیدمان میل‌مهار:</label><select id="bpAncPattern" style="width:124px;"><option value="AUTO" selected>خودکار (۴طرفه/۲طرفه)</option><option value="PERIMETER_4">۴طرفه پیرامونی</option><option value="TWO_SIDED">۲طرفه (یک‌محوره)</option></select></div>
+              <div class="field"><label>f'c پی:</label><input type="number" id="bpFc" value="25" step="5" class="ltr" style="width:54px;"/></div>
+              <div class="field"><label>ضخامت پی:</label><input type="number" id="bpPedH" value="1000" step="100" class="ltr" style="width:68px;"/></div>
+              <div class="field"><label>موقعیت:</label><select id="bpLoc" style="width:94px;"><option value="CENTER" selected>میانی</option><option value="EDGE">لبه</option><option value="CORNER">گوشه (A2=A1)</option></select></div>
+              <div class="field"><label>c(mm):</label><input type="number" id="bpClearC" value="500" step="50" class="ltr" style="width:60px;"/></div>
+              <div class="field"><label>ورق:</label><select id="bpPlateFy" style="width:90px;"><option value="240" selected>ST37 (240)</option><option value="355">ST52 (355)</option></select></div>
+              <div class="field"><label>میل‌مهار:</label><select id="bpAnchorGrade" style="width:105px;"><option value="CK45" selected>CK45 (600)</option><option value="S240">S240 ساده</option><option value="S340">S340 آجدار</option><option value="S400">S400 آجدار</option><option value="F1554-55">F1554-55</option></select></div>
+              <div class="field"><label>گروت:</label><input type="number" id="bpGrout" value="50" min="40" max="80" step="5" class="ltr" style="width:52px;"/></div>
+              <div class="field"><label>سقف tp:</label><input type="number" id="bpMaxTp" value="40" step="5" class="ltr" style="width:52px;"/></div>
+              <div class="field"><label>لچکی:</label><select id="bpStiffMode" style="width:86px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">همیشه</option><option value="NEVER">بدون لچکی</option></select></div>
+              <div class="field"><label>کلید برشی:</label><select id="bpSkMode" style="width:86px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">همیشه</option><option value="NEVER">بدون کلید</option></select></div>
               <label class="chk" style="color:#38bdf8;"><input type="checkbox" id="bpSeismic" checked /> الزامات لرزه‌ای ۱۰-۳-۲-۱۴</label>
             </div>
 
@@ -1549,15 +1551,18 @@
               <div class="kpi info"><div class="k-lbl">وزن تقریبی فولاد</div><div class="k-val" id="kpiBpWeight">-</div></div>
             </div>
 
-            <!-- ردیف بالا: نمایشگر ۳بعدی/۲بعدی بزرگ + جدول کنترل‌های آیین‌نامه‌ای کنار هم -->
-            <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:12px;margin-bottom:12px;align-items:start;">
+            <!-- ردیف ۱: نمای ۳بعدی/۲بعدی بزرگ + جدول کنترل‌های آیین‌نامه‌ای کنار هم -->
+            <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:12px;margin-bottom:10px;align-items:start;">
               <div style="display:flex;flex-direction:column;gap:8px;">
-                <div id="bpDetailTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">یک تیپ کف‌ستون را از جدول پایین انتخاب کنید</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <div id="bpDetailTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">یک تیپ کف‌ستون را از جدول پایین انتخاب کنید</div>
+                  <button class="btn btn-outline" style="padding:3px 9px;font-size:11px;" onclick="BasePlateUI.locateOnPlan('','')">📍 نمایش این تیپ روی پلان</button>
+                </div>
                 <div id="bp3dBox" class="svg-box" style="height:400px;min-height:400px;">نمای سه‌بعدی و دوبعدی کف‌ستون اینجا نمایش داده می‌شود</div>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <div style="font-weight:700;font-size:12.5px;color:var(--text);">جدول کنترل‌های آیین‌نامه‌ای (LRFD — مبحث ۱۰ و فصل ۱۷ اصغری)</div>
-                <div class="table-wrap" style="max-height:320px;">
+                <div class="table-wrap" style="max-height:325px;">
                   <table>
                     <thead><tr><th>کنترل آیین‌نامه‌ای (LRFD)</th><th>بند / مرجع</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
                     <tbody id="tblBpChecks"></tbody>
@@ -1567,17 +1572,62 @@
               </div>
             </div>
 
-            <!-- ردیف پایین (زیر نما با عرض کامل ۱۰۰٪): جدول جامع تیپ‌بندی کف‌ستون‌ها -->
+            <!-- ردیف ۲: پنل حرفه‌ای ویرایش و بازکنترل تکی تیپ انتخاب‌شده (مثل اتصالات مفصلی) -->
+            <div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:12px;background:rgba(56,189,248,0.04);">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <div id="bpOvTitle" style="font-weight:700;font-size:12px;color:#fbbf24;">🔧 ویرایش و بازکنترل تکی تیپ انتخاب‌شده (تغییر دلخواه هر متغیر و کنترل فوری LRFD)</div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn btn-success" style="padding:4px 12px;font-size:11.5px;" onclick="BasePlateUI.applySingleOverride()">✔ اعمال و بازکنترل تکی این تیپ</button>
+                  <button class="btn btn-outline" style="padding:4px 10px;font-size:11.5px;" onclick="BasePlateUI.resetSingleOverride()">↺ بازگشت به طراحی خودکار</button>
+                </div>
+              </div>
+              <div class="toolbar" style="flex-wrap:wrap;gap:7px;">
+                <div class="field"><label>B(mm):</label><input type="number" id="bpOvB" value="600" step="50" class="ltr" style="width:62px;"/></div>
+                <div class="field"><label>D(mm):</label><input type="number" id="bpOvD" value="550" step="50" class="ltr" style="width:62px;"/></div>
+                <div class="field"><label>tp(mm):</label><input type="number" id="bpOvTp" value="30" step="5" class="ltr" style="width:52px;"/></div>
+                <div class="field"><label>لبه:</label><input type="number" id="bpOvEdge" value="60" step="5" class="ltr" style="width:50px;"/></div>
+                <div class="field"><label>چیدمان:</label><select id="bpOvPattern" style="width:110px;"><option value="PERIMETER_4">۴طرفه پیرامونی</option><option value="TWO_SIDED">۲طرفه</option></select></div>
+                <div class="field"><label>تعداد میل‌مهار:</label><select id="bpOvNAnc" style="width:58px;"><option value="4">4</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="16">16</option><option value="20">20</option><option value="24">24</option><option value="28">28</option><option value="32">32</option></select></div>
+                <div class="field"><label>قطرØ:</label><select id="bpOvDb" style="width:58px;"><option value="20">20</option><option value="22">22</option><option value="25">25</option><option value="28">28</option><option value="30">30</option><option value="32">32</option><option value="36">36</option><option value="40">40</option><option value="45">45</option><option value="50">50</option></select></div>
+                <div class="field"><label>رده:</label><select id="bpOvGrade" style="width:82px;"><option value="CK45">CK45</option><option value="S240">S240</option><option value="S340">S340</option><option value="S400">S400</option><option value="S500">S500</option><option value="F1554-55">F1554-55</option></select></div>
+                <div class="field"><label>ورق:</label><select id="bpOvPlateFy" style="width:76px;"><option value="240">ST37</option><option value="355">ST52</option></select></div>
+                <div class="field"><label>گروت:</label><input type="number" id="bpOvGrout" value="50" min="40" max="80" step="5" class="ltr" style="width:50px;"/></div>
+                <div class="field"><label>لچکی:</label><select id="bpOvStiffMode" style="width:70px;"><option value="ALWAYS">دارد</option><option value="NEVER">ندارد</option></select></div>
+                <div class="field"><label>ts:</label><input type="number" id="bpOvStiffTs" value="20" step="5" class="ltr" style="width:48px;"/></div>
+                <div class="field"><label>hs:</label><input type="number" id="bpOvStiffHs" value="300" step="25" class="ltr" style="width:56px;"/></div>
+                <div class="field"><label>کلید:</label><select id="bpOvSkMode" style="width:70px;"><option value="ALWAYS">دارد</option><option value="NEVER">ندارد</option></select></div>
+                <div class="field"><label>مقطع کلید:</label><input type="text" id="bpOvSkProf" value="" placeholder="خودکار" class="ltr" style="width:118px;"/></div>
+                <div class="field"><label>L کلید:</label><input type="number" id="bpOvSkLen" value="240" step="20" class="ltr" style="width:56px;"/></div>
+                <div class="field"><label>تکیه‌گاه:</label><select id="bpOvFixity" style="width:94px;"><option value="BIAXIAL_FIXED">دوطرفه گیردار</option><option value="FIXED">یک‌طرفه</option><option value="PINNED">مفصلی</option></select></div>
+                <div class="field"><label>روش:</label><select id="bpOvMethod" style="width:84px;"><option value="UNIFORM">یکنواخت</option><option value="TRIANGULAR">مثلثی</option></select></div>
+              </div>
+            </div>
+
+            <!-- ردیف ۳ (عرض کامل ۱۰۰٪ زیر نما): سوئیچر جدول تیپ‌ها / جدول اعضای این تیپ -->
             <div style="display:flex;flex-direction:column;gap:8px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <div style="font-weight:700;font-size:12.5px;color:#7dd3fc;">جدول جامع تیپ‌بندی کف‌ستون‌های پروژه (روی هر ردیف کلیک کنید تا نمای ۳بعدی و کنترل‌ها نمایش داده شود)</div>
+                <div style="display:flex;gap:6px;">
+                  <button id="btnBpTabTypes" class="btn btn-primary" style="padding:4px 12px;font-size:11.5px;" onclick="BasePlateUI.switchBottomTab('types')">📋 جدول جامع تیپ‌بندی کف‌ستون‌ها (BP-1 .. BP-N)</button>
+                  <button id="btnBpTabMembers" class="btn btn-outline" style="padding:4px 12px;font-size:11.5px;" onclick="BasePlateUI.switchBottomTab('members')">🔎 ممیزی ستون‌های عضو تیپ انتخاب‌شده</button>
+                </div>
                 <input type="text" id="bpSearch" placeholder="جستجوی تیپ (مثلاً BP-1) یا مقطع ستون..." oninput="BasePlateUI.renderTable()" style="width:280px;" />
               </div>
-              <div class="table-wrap" style="max-height:360px;">
+
+              <div id="bpBottomTypesWrap" class="table-wrap" style="max-height:360px;">
                 <table>
-                  <thead><tr><th>تیپ</th><th>مقطع ستون</th><th>تعداد</th><th>ورق کف‌ستون</th><th>میل‌مهارها</th><th>لچکی / کلید برشی</th><th>Max D/C</th><th>وضعیت</th></tr></thead>
-                  <tbody id="tblBpTypesBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای طراحی و تیپ‌بندی کف‌ستون‌ها» را بزنید.</td></tr></tbody>
+                  <thead><tr><th>تیپ</th><th>مقطع ستون</th><th>تعداد</th><th>ورق کف‌ستون</th><th>میل‌مهارها</th><th>لچکی / کلید برشی</th><th>Max D/C</th><th>وضعیت</th><th>پلان</th></tr></thead>
+                  <tbody id="tblBpTypesBody"><tr><td colspan="9" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای طراحی و تیپ‌بندی کف‌ستون‌ها» را بزنید.</td></tr></tbody>
                 </table>
+              </div>
+
+              <div id="bpBottomMembersWrap" style="display:none;">
+                <div id="bpMembersHeader" style="font-size:12px;color:#7dd3fc;margin-bottom:6px;font-weight:700;">یک تیپ را انتخاب کنید</div>
+                <div class="table-wrap" style="max-height:340px;">
+                  <table>
+                    <thead><tr><th>ستون (Label)</th><th>طبقه</th><th>مختصات پلان (m)</th><th>Pu (kN)</th><th>Mux (kNm)</th><th>Muy (kNm)</th><th>Veq (kN)</th><th>D/C</th><th>نتیجه</th><th>مکان</th></tr></thead>
+                    <tbody id="tblBpMembersBody"></tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
@@ -1586,11 +1636,13 @@
           <div id="bp-tab-manual" class="subtab-pane" style="display:none;">
             <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
               <span style="font-size:12px;color:var(--muted);">بارگذاری سریع مثال‌های فصل ۱۷ اصغری:</span>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-7')">مثال ۱۷-۷ (لنگر کوچک)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-9')">مثال ۱۷-۹ (لچکی‌دار)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-7')">مثال ۱۷-۷</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-9')">مثال ۱۷-۹ (لچکی)</button>
               <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-10')">مثال ۱۷-۱۰ (کششی)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-11')">مثال ۱۷-۱۱ (لنگر خالص + کلید برشی)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-15')">مثال ۱۷-۱۵ (روش مثلثی)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-11')">مثال ۱۷-۱۱ (کلید برشی)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-12')">مثال ۱۷-۱۲ (باکس ۴طرفه)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-15')">مثال ۱۷-۱۵ (مثلثی)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-53')">شکل ۱۷-۵۳ (کششی مثلثی)</button>
               <button class="btn btn-success" onclick="BasePlateUI.runManualCalc()">▶ محاسبه دستی</button>
             </div>
             <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
@@ -1609,6 +1661,7 @@
               <div class="field"><label>موقعیت:</label><select id="bpManLoc" style="width:82px;"><option value="CENTER" selected>میانی</option><option value="EDGE">لبه</option><option value="CORNER">گوشه</option></select></div>
               <div class="field"><label>c(mm):</label><input type="number" id="bpManC" value="1500" class="ltr" style="width:62px;"/></div>
               <div class="field"><label>میل‌مهار:</label><select id="bpManGrade" style="width:82px;"><option value="CK45" selected>CK45</option><option value="S240">S240</option><option value="S340">S340</option><option value="S400">S400</option></select></div>
+              <div class="field"><label>چیدمان:</label><select id="bpManPattern" style="width:94px;"><option value="AUTO" selected>خودکار</option><option value="PERIMETER_4">۴طرفه پیرامونی</option><option value="TWO_SIDED">۲طرفه</option></select></div>
               <div class="field"><label>روش:</label><select id="bpManMeth" style="width:92px;"><option value="UNIFORM" selected>یکنواخت</option><option value="TRIANGULAR">مثلثی</option></select></div>
               <div class="field"><label>B(0=خودکار):</label><input type="number" id="bpManB" value="0" class="ltr" style="width:64px;"/></div>
               <div class="field"><label>D(0=خودکار):</label><input type="number" id="bpManDpl" value="0" class="ltr" style="width:64px;"/></div>
@@ -1619,7 +1672,7 @@
             <div class="grid-5-7">
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <div id="bpManTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">دکمه «▶ محاسبه دستی» یا یکی از مثال‌های اصغری را بزنید</div>
-                <div class="table-wrap" style="max-height:280px;">
+                <div class="table-wrap" style="max-height:300px;">
                   <table>
                     <thead><tr><th>کنترل آیین‌نامه‌ای (LRFD)</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
                     <tbody id="tblBpManChecks"></tbody>
@@ -1629,6 +1682,19 @@
               </div>
               <div id="bpMan3dBox" class="svg-box" style="height:390px;min-height:390px;">پیش‌نمایش ۳بعدی ماشین‌حساب دستی</div>
             </div>
+          </div>
+
+          <!-- تب ۳: پلان موقعیت کف‌ستون‌ها (Plan Locator) -->
+          <div id="bp-tab-plan" class="subtab-pane" style="display:none;">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div class="field"><label>فیلتر طبقه پایه:</label><select id="bpPlanStoryFilter" onchange="BasePlateUI.renderPlanSVG()" style="width:140px;"><option value="ALL">همه طبقات پایه</option></select></div>
+                <span style="font-size:11.5px;color:var(--muted);">🟢 قبول | 🔴 رد | 🔵 تیپ انتخاب‌شده | 🟡 ستون فوکوس‌شده (برای زوم اسکرول و برای جابه‌جایی درگ کنید)</span>
+              </div>
+              <button class="btn btn-outline" onclick="BasePlateUI.openSelectedInEditor()">🔧 بازگشت به ویرایش و ۳بعدی تیپ انتخاب‌شده</button>
+            </div>
+            <div id="bpPlanSelectionInfo" style="font-size:12px;color:#7dd3fc;margin-bottom:8px;">روی هر ستون در پلان کلیک کنید تا شماره ستون، مقطع و مشخصات کف‌ستون نمایش داده شود.</div>
+            <div id="bpPlanSvgHost" class="svg-box" style="height:520px;min-height:520px;">پلان کف‌ستون‌ها اینجا نمایش داده می‌شود</div>
           </div>
         </div>
       </section>

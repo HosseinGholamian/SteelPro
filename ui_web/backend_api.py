@@ -2649,6 +2649,23 @@ class SteelConnBridgeAPI:
             self.log.error(f"✖ خطا در محاسبه دستی کف‌ستون: {exc}")
             return _err(exc)
 
+
+    def override_base_plate_type(
+        self, type_id: str, overrides: Optional[Dict[str, Any]] = None, reset_to_auto: bool = False
+    ) -> Dict[str, Any]:
+        """ویرایش و بازکنترل تکی یک تیپ کف‌ستون (BP-i) با متغیرهای دلخواه مهندس."""
+        try:
+            if self.base_plate_summary is None:
+                return _err("ابتدا طراحی کف‌ستون‌ها را اجرا کنید.")
+            from grouping.base_plate_typifier import override_base_plate_type as _ov_bp
+            grp = _ov_bp(self.base_plate_summary, type_id, overrides=overrides, reset_to_auto=bool(reset_to_auto))
+            r = grp.design_result
+            self.log.info(f"✔ بازکنترل تکی تیپ {type_id}: PL {r.B_mm:.0f}×{r.D_mm:.0f}×{r.tp_mm:.0f} | {r.n_anchors_total}Ø{r.anchor_diam_draw_mm:.0f} | Max D/C={r.max_dcr:.2f} | {'OK' if r.is_ok else 'NG'}")
+            return _ok({"updated_type": grp.to_dict(), "summary": self.base_plate_summary.to_dict()})
+        except Exception as exc:
+            self.log.error(f"✖ خطا در بازکنترل تکی کف‌ستون {type_id}: {exc}")
+            return _err(exc)
+
     def export_base_plate_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
             if self.base_plate_summary is None:

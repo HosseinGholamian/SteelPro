@@ -172,12 +172,14 @@ def apply_all_base_plates_native(
         grout = max(40.0, float(item.get("grout_mm", 50.0) or 50.0))
         end_type = str(item.get("anchor_end_type", "HOOK_90"))
 
-        xs = [(-B / 2 + edge) + i * (B - 2 * edge) / max(1, nr - 1) for i in range(nr)]
-        ys = [(-D / 2 + edge) + j * (D - 2 * edge) / max(1, nc - 1) for j in range(nc)]
-        for i, ax in enumerate(xs):
-            for j, ay in enumerate(ys):
-                if nr == 3 and i == 1 and 0 < j < nc - 1:
-                    continue
+        _anc_pts = list(item.get("anchor_coords_mm") or [])
+        if not _anc_pts:
+            xs = [(-B / 2 + edge) + i * (B - 2 * edge) / max(1, nr - 1) for i in range(nr)]
+            ys = [(-D / 2 + edge) + j * (D - 2 * edge) / max(1, nc - 1) for j in range(nc)]
+            _anc_pts = [[ax, ay] for i, ax in enumerate(xs) for j, ay in enumerate(ys) if not (nr == 3 and i == 1 and 0 < j < nc - 1)]
+        for _ap in _anc_pts:
+            ax, ay = float(_ap[0]), float(_ap[1])
+            if True:
                 p_bot = _loc(ax, ay, -tp - grout - emb)
                 p_top = _loc(ax, ay, 140.0)
                 rod = TSM.Beam(_pt(*p_bot), _pt(*p_top))

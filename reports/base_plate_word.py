@@ -74,16 +74,13 @@ def _draw_base_plate_png(r: Any, type_id: str, out_png: Path) -> Optional[Path]:
             ax1.add_patch(Rectangle((-B / 2, ys - ts / 2), b1, ts, fc="#f97316", ec="#7c2d12", lw=0.9))
             ax1.add_patch(Rectangle((dc / 2, ys - ts / 2), b1, ts, fc="#f97316", ec="#7c2d12", lw=0.9))
 
-    nr = max(2, int(r.n_rows_along_B or 2))
-    nc = max(2, int(r.n_cols_along_D or 2))
-    xs = [(-B / 2 + edge) + i * (B - 2 * edge) / max(1, nr - 1) for i in range(nr)]
-    ys = [(-D / 2 + edge) + j * (D - 2 * edge) / max(1, nc - 1) for j in range(nc)]
     rb = max(10.0, 0.5 * float(r.anchor_diam_draw_mm or 20.0))
-    for i, ax_x in enumerate(xs):
-        for j, ay_y in enumerate(ys):
-            if nr == 3 and i == 1 and 0 < j < nc - 1:
-                continue
-            ax1.add_patch(Circle((ax_x, ay_y), rb, fc="#dc2626", ec="#7f1d1d", lw=1.0))
+    _coords = list(getattr(r, 'anchor_coords_mm', None) or [])
+    if not _coords:
+        from design.base_plate import compute_anchor_coords_mm
+        _coords = compute_anchor_coords_mm(B, D, edge, int(r.n_anchors_total or 4), getattr(r, 'anchor_layout_pattern', 'TWO_SIDED'))[0]
+    for ax_x, ay_y in _coords:
+        ax1.add_patch(Circle((ax_x, ay_y), rb, fc="#dc2626", ec="#7f1d1d", lw=1.0))
 
     if r.air_vent_hole_mm >= 40.0:
         ax1.add_patch(Circle((0.0, 0.0), 25.0, fc="#ffffff", ec="#0284c7", lw=1.2, ls="--"))
