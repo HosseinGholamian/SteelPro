@@ -8,7 +8,7 @@ tekla_link/payload_builder.py
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -32,9 +32,11 @@ class TeklaTransferOptions:
     include_gussets: bool = True
     include_fly_braces: bool = True
     include_web_stiffeners: bool = True
+    include_staircase: bool = True
     include_slabs: bool = False
     slab_system: str = "COMPOSITE_DECK"
     slab_thickness_mm: float = 0.0
+    slab_params: Dict[str, Any] = field(default_factory=dict)
     align_tos: bool = True
 
 
@@ -61,6 +63,7 @@ def build_tekla_frame_payload(
     gusset_results: Optional[Sequence[Any]] = None,
     beam_bracing_results: Optional[Sequence[Any]] = None,
     stair_package: Optional[Any] = None,
+    stair_packages: Optional[Sequence[Any]] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -1520,6 +1523,21 @@ def build_tekla_frame_payload(
             slab_system=opts.slab_system,
             slab_thickness_mm=opts.slab_thickness_mm,
             stair_package=stair_package,
+            stair_packages=stair_packages,
+            rigid_connections=rigid_conns_out,
+            typ_summary=typ_summary,
+            slab_params=opts.slab_params,
+        )
+
+    staircases_out: List[Dict[str, Any]] = []
+    if opts.include_staircase and (stair_package is not None or stair_packages):
+        from tekla_link.staircase_native import build_staircases_tekla_payload
+        _all_story_elevs = resolver.get_story_elevations("ALL")
+        staircases_out = build_staircases_tekla_payload(
+            story_elevs_all=_all_story_elevs,
+            valid_stories=[s for s, _ in story_elevs],
+            stair_package=stair_package,
+            stair_packages=stair_packages,
         )
 
     return {
@@ -1541,6 +1559,8 @@ def build_tekla_frame_payload(
         "fly_braces": fly_braces_out,
         "web_stiffeners": web_stiffeners_out,
         "floor_slabs": floor_slabs_out,
+        "staircases": staircases_out,
+        "cleanup_staircases_if_empty": bool(opts.include_staircase),
         "cleanup_slabs_if_empty": True,
         "split_parent_ids": split_parent_ids_out,
         "beam_copes": beam_copes_out,

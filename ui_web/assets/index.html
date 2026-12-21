@@ -1407,13 +1407,53 @@
             <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
             <label class="chk"><input type="checkbox" id="ifcSlabs" checked /> بتن سقف و دال طبقات</label>
             <div class="field"><label>سیستم سقف:</label>
-              <select id="ifcSlabType" style="width:165px;">
-                <option value="COMPOSITE_DECK" selected>عرشه فولادی (Metal Deck)</option>
-                <option value="SOLID_SLAB">دال بتنی توپر (Solid Slab)</option>
-                <option value="CHROMITE_JOIST">تیرچه بلوک / کرومیت</option>
+              <select id="ifcSlabType" style="width:195px;" onchange="App.onSlabTypeChange()">
+                <option value="COMPOSITE_DECK" selected>عرشه فولادی (S.A.P. 75-305)</option>
+                <option value="CHROMITE_JOIST">تیرچه کرومیت + یونولیت</option>
+                <option value="CONCRETE_JOIST">تیرچه بلوک بتنی پاشنه‌دار</option>
                 <option value="WAFFLE_SLAB">دال مجوف دوطرفه (وافل)</option>
+                <option value="SOLID_SLAB">دال بتنی توپر (Solid Slab)</option>
               </select>
             </div>
+          </div>
+          <div id="slabParamBar" class="toolbar" style="gap:8px;flex-wrap:wrap;padding:6px 10px;border:1px solid rgba(56,189,248,0.28);border-radius:8px;background:rgba(15,23,42,0.45);margin-top:4px;">
+            <span style="font-size:11.5px;color:#7dd3fc;font-weight:700;">⚙ پارامترهای سقف Tekla:</span>
+            <div class="field" data-slabsys="COMPOSITE_DECK,CHROMITE_JOIST,CONCRETE_JOIST,WAFFLE_SLAB,SOLID_SLAB">
+              <label>بتن رویه/دال (mm):</label><input type="number" id="spToppingMm" value="60" min="45" max="350" step="5" style="width:62px;" />
+            </div>
+            <div class="field" data-slabsys="COMPOSITE_DECK">
+              <label>قطر گل‌میخ:</label>
+              <select id="spStudDiam" style="width:68px;"><option value="16">Ø16</option><option value="19" selected>Ø19</option><option value="22">Ø22</option></select>
+            </div>
+            <div class="field" data-slabsys="COMPOSITE_DECK">
+              <label>فاصله گل‌میخ (mm):</label><input type="number" id="spStudSpace" value="305" min="150" max="1220" step="5" style="width:68px;" />
+            </div>
+            <div class="field" data-slabsys="COMPOSITE_DECK">
+              <label>طول گل‌میخ (mm):</label><input type="number" id="spStudLen" value="105" min="80" max="150" step="5" style="width:64px;" />
+            </div>
+            <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
+              <label>گام تیرچه (mm):</label><input type="number" id="spJoistPitch" value="500" min="400" max="850" step="25" style="width:68px;" />
+            </div>
+            <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
+              <label>ارتفاع تیرچه (mm):</label><input type="number" id="spJoistH" value="200" min="150" max="350" step="10" style="width:68px;" />
+            </div>
+            <div class="field" data-slabsys="CONCRETE_JOIST" style="display:none;">
+              <label>میلگرد بالا/پایین:</label>
+              <select id="spJoistTopBar" style="width:68px;"><option value="10">Ø10</option><option value="12" selected>Ø12</option><option value="14">Ø14</option><option value="16">Ø16</option></select>
+            </div>
+            <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
+              <label>زیگزاگ:</label>
+              <select id="spJoistZzBar" style="width:64px;"><option value="8" selected>Ø8</option><option value="10">Ø10</option><option value="12">Ø12</option></select>
+            </div>
+            <div class="field" data-slabsys="WAFFLE_SLAB" style="display:none;">
+              <label>گام وافل (mm):</label><input type="number" id="spWafflePitch" value="800" min="600" max="1000" step="50" style="width:68px;" />
+            </div>
+            <div class="field" data-slabsys="WAFFLE_SLAB" style="display:none;">
+              <label>عرض/ارتفاع عصب:</label>
+              <input type="number" id="spWaffleW" value="150" min="100" max="220" step="10" style="width:56px;" />×
+              <input type="number" id="spWaffleH" value="220" min="160" max="380" step="10" style="width:56px;" />
+            </div>
+            <button class="btn btn-info" style="padding:4px 10px;font-size:11.5px;" onclick="App.updateSlabsOnlyTekla()">🔄 فقط آپدیت سریع سقف در Tekla</button>
           </div>
           <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
             <button class="btn btn-info" id="btnExportIfc4" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>

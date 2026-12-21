@@ -25,6 +25,7 @@ from tekla_link.conn_rigid_native import apply_all_rigid_and_panel_zones_native
 from tekla_link.conn_continuous_native import apply_all_continuous_connections_native
 from tekla_link.bracing_flybrace_native import apply_all_bracing_flybrace_stiffeners_native
 from tekla_link.slab_deck_native import apply_all_floor_slabs_native
+from tekla_link.staircase_native import apply_all_staircases_native
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -588,6 +589,18 @@ def execute_send_frame(
         )
         slab_stats_dict = sl_st.to_dict()
 
+    stair_items = payload.get("staircases") or []
+    stair_stats_dict: Dict[str, Any] = {}
+    if stair_items or payload.get("cleanup_staircases_if_empty", False):
+        if stair_items:
+            _prog(96, f"ساخت بومی دستگاه‌های راهپله فولادی ({len(stair_items)} طبقه/دستگاه با برش فارسی و نرده)...")
+        rt.model.CommitChanges()
+        st_res = apply_all_staircases_native(
+            rt, stair_items, replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=96, pct_end=99,
+        )
+        stair_stats_dict = st_res.to_dict()
+
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
     elapsed = round(time.perf_counter() - t0, 2)
@@ -610,6 +623,7 @@ def execute_send_frame(
         "continuous_connections": cc_stats_dict,
         "bracing_and_flybrace": bf_stats_dict,
         "floor_slabs": slab_stats_dict,
+        "staircases": stair_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }

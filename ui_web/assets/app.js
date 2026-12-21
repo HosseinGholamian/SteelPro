@@ -1374,7 +1374,47 @@ window.App = (() => {
   }
 
   let _teklaPollTimer = null;
-  async function sendToTeklaLive() {
+
+  function onSlabTypeChange() {
+    const sys = $('ifcSlabType') ? $('ifcSlabType').value : 'COMPOSITE_DECK';
+    const bar = $('slabParamBar');
+    if (bar) {
+      bar.querySelectorAll('[data-slabsys]').forEach((el) => {
+        const list = (el.getAttribute('data-slabsys') || '').split(',');
+        el.style.display = list.includes(sys) ? '' : 'none';
+      });
+    }
+    if ($('spToppingMm')) {
+      const defTop = { COMPOSITE_DECK: 60, CHROMITE_JOIST: 60, CONCRETE_JOIST: 50, WAFFLE_SLAB: 70, SOLID_SLAB: 150 };
+      $('spToppingMm').value = defTop[sys] || 60;
+    }
+    if ($('spJoistPitch')) $('spJoistPitch').value = (sys === 'CHROMITE_JOIST') ? 700 : 500;
+    if ($('spJoistH')) $('spJoistH').value = (sys === 'CHROMITE_JOIST') ? 180 : 200;
+    if ($('spJoistZzBar')) $('spJoistZzBar').value = (sys === 'CHROMITE_JOIST') ? '10' : '8';
+  }
+
+  function _readSlabParams() {
+    return {
+      topping_mm: Number($('spToppingMm') ? $('spToppingMm').value : 0) || 0,
+      stud_diam_mm: Number($('spStudDiam') ? $('spStudDiam').value : 19) || 19,
+      stud_spacing_mm: Number($('spStudSpace') ? $('spStudSpace').value : 305) || 305,
+      stud_len_mm: Number($('spStudLen') ? $('spStudLen').value : 105) || 105,
+      joist_pitch_mm: Number($('spJoistPitch') ? $('spJoistPitch').value : 500) || 500,
+      joist_height_mm: Number($('spJoistH') ? $('spJoistH').value : 200) || 200,
+      joist_top_bar_mm: Number($('spJoistTopBar') ? $('spJoistTopBar').value : 12) || 12,
+      joist_bot_bar_mm: Number($('spJoistTopBar') ? $('spJoistTopBar').value : 12) || 12,
+      joist_zz_bar_mm: Number($('spJoistZzBar') ? $('spJoistZzBar').value : 8) || 8,
+      waffle_pitch_mm: Number($('spWafflePitch') ? $('spWafflePitch').value : 800) || 800,
+      waffle_rib_w_mm: Number($('spWaffleW') ? $('spWaffleW').value : 150) || 150,
+      waffle_rib_h_mm: Number($('spWaffleH') ? $('spWaffleH').value : 220) || 220,
+    };
+  }
+
+  async function updateSlabsOnlyTekla() {
+    await sendToTeklaLive(true);
+  }
+
+  async function sendToTeklaLive(slabsOnly = false) {
     if (!window.pywebview || !window.pywebview.api) return;
     if (_teklaPollTimer) { toast('ارسال به Tekla هم‌اکنون در حال اجرا است...', 'warn'); return; }
     const opts = {
@@ -1386,6 +1426,11 @@ window.App = (() => {
       include_gussets: $('ifcGusset') ? $('ifcGusset').checked : true,
       include_fly_braces: $('ifcFlyBrace') ? $('ifcFlyBrace').checked : true,
       include_web_stiffeners: $('ifcWebStiff') ? $('ifcWebStiff').checked : true,
+      include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
+      include_slabs: $('ifcSlabs') ? $('ifcSlabs').checked : true,
+      slab_system: $('ifcSlabType') ? $('ifcSlabType').value : 'COMPOSITE_DECK',
+      slab_params: _readSlabParams(),
+      slabs_only: Boolean(slabsOnly),
     };
     const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت و اتصالات بومی جهت ارسال به Tekla...');
     if (!startRes || !startRes.started) return;
@@ -1396,7 +1441,7 @@ window.App = (() => {
     if (pctEl) pctEl.textContent = '3%';
     if (txt) {
       const cnts = startRes.counts || {};
-      txt.textContent = `شروع ارسال به Tekla (ستون:${cnts.columns || 0}، تیر:${cnts.beams || 0}، اتصال مفصلی:${cnts.simple_connections || 0})...`;
+      txt.textContent = `شروع ارسال به Tekla (ستون:${cnts.columns || 0}، تیر:${cnts.beams || 0}، اتصال مفصلی:${cnts.simple_connections || 0}، سقف:${cnts.floor_slabs || 0})...`;
     }
     setBusy(true, 'در حال ارسال بومی به Tekla Structures...');
 
@@ -1422,8 +1467,9 @@ window.App = (() => {
             const cc = s.continuous_connections || {};
             const bf = s.bracing_and_flybrace || {};
             const sl = s.floor_slabs || {};
+            const stc = s.staircases || {};
             if (bar) bar.style.width = '100%'; if (pctEl) pctEl.textContent = '100%';
-            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | مفصلی:${sc.built_ends || 0}، صلب:${rc.rigid_built || 0}، چشمه:${rc.pz_joints_built || 0}، پیوسته:${cc.built_crossings || 0}، گاست:${bf.gussets_built || 0}، FlyBrace:${bf.flybraces_built || 0}، سقف:${sl.concrete_plates || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
+            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | مفصلی:${sc.built_ends || 0}، صلب:${rc.rigid_built || 0}، چشمه:${rc.pz_joints_built || 0}، پیوسته:${cc.built_crossings || 0}، گاست:${bf.gussets_built || 0}، FlyBrace:${bf.flybraces_built || 0}، سقف:${sl.concrete_plates || 0}، راهپله:${stc.story_flights_built || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
           }
         }
       } catch (e) {
@@ -1479,6 +1525,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive
+    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
   };
 })();

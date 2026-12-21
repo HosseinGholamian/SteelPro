@@ -2373,23 +2373,26 @@ class SteelConnBridgeAPI:
                 return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
             from tekla_link import TeklaTransferOptions
             od = opts_dict or {}
+            slabs_only = bool(od.get("slabs_only", False))
             opts = TeklaTransferOptions(
                 story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
-                include_grid=bool(od.get("include_grid", True)),
-                include_columns=True,
-                include_beams=True,
-                include_braces=True,
-                include_roof_caps=True,
-                include_simple_connections=bool(od.get("include_simple_connections", True)),
-                include_rigid_connections=bool(od.get("include_rigid_connections", True)),
-                include_panel_zones=bool(od.get("include_panel_zones", True)),
-                include_continuous_connections=bool(od.get("include_continuous_connections", True)),
-                include_gussets=bool(od.get("include_gussets", True)),
-                include_fly_braces=bool(od.get("include_fly_braces", True)),
-                include_web_stiffeners=bool(od.get("include_web_stiffeners", True)),
-                include_slabs=bool(od.get("include_slabs", False)),
+                include_grid=False if slabs_only else bool(od.get("include_grid", True)),
+                include_columns=not slabs_only,
+                include_beams=not slabs_only,
+                include_braces=not slabs_only,
+                include_roof_caps=not slabs_only,
+                include_simple_connections=False if slabs_only else bool(od.get("include_simple_connections", True)),
+                include_rigid_connections=False if slabs_only else bool(od.get("include_rigid_connections", True)),
+                include_panel_zones=False if slabs_only else bool(od.get("include_panel_zones", True)),
+                include_continuous_connections=False if slabs_only else bool(od.get("include_continuous_connections", True)),
+                include_gussets=False if slabs_only else bool(od.get("include_gussets", True)),
+                include_fly_braces=False if slabs_only else bool(od.get("include_fly_braces", True)),
+                include_web_stiffeners=False if slabs_only else bool(od.get("include_web_stiffeners", True)),
+                include_staircase=False if slabs_only else bool(od.get("include_staircase", True)),
+                include_slabs=True if slabs_only else bool(od.get("include_slabs", False)),
                 slab_system=str(od.get("slab_system", "COMPOSITE_DECK") or "COMPOSITE_DECK"),
                 slab_thickness_mm=float(od.get("slab_thickness_mm", 0.0) or 0.0),
+                slab_params=dict(od.get("slab_params") or {}),
                 align_tos=True,
             )
             # اجرای خودکار چشمه اتصال (منوی ۶) در صورت روشن بودن تیک چشمه اتصال و خالی بودن pz_results
@@ -2441,6 +2444,7 @@ class SteelConnBridgeAPI:
                 gusset_results=self.gusset_results or None,
                 beam_bracing_results=self.beam_bracing_results or None,
                 stair_package=self.stair_package,
+                stair_packages=self._collect_all_ready_staircases(),
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )

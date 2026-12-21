@@ -75,6 +75,7 @@ class TeklaLiveBridgeController:
         gusset_results: Optional[Sequence[Any]] = None,
         beam_bracing_results: Optional[Sequence[Any]] = None,
         stair_package: Optional[Any] = None,
+        stair_packages: Optional[Sequence[Any]] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
         worker_cmd: str = "send_frame",
@@ -96,6 +97,7 @@ class TeklaLiveBridgeController:
             gusset_results=gusset_results,
             beam_bracing_results=beam_bracing_results,
             stair_package=stair_package,
+            stair_packages=stair_packages,
             options=opts,
             preferred_simple_mode=preferred_simple_mode,
         )
@@ -149,9 +151,11 @@ class TeklaLiveBridgeController:
                         bf_txt = f" | گاست:{bf.get('gussets_built',0)}، Fly-Brace:{bf.get('flybraces_built',0)}، سخت‌کننده:{bf.get('web_stiff_plates',0)}" if bf else ""
                         sl = st.get("floor_slabs") or {}
                         sl_txt = f" | سقف({sl.get('slab_system','')}):{sl.get('concrete_plates',0)} پنل" if sl.get("concrete_plates", 0) > 0 else ""
+                        str_s = st.get("staircases") or {}
+                        str_txt = f" | راهپله:{str_s.get('story_flights_built',0)} طبقه (شمشیری:{str_s.get('stringer_segments',0)}، پله:{str_s.get('slabs_and_steps',0)})" if str_s.get("story_flights_built", 0) > 0 else ""
                         job_state["msg"] = (
                             f"✔ Tekla {st.get('tekla_version','')} تکمیل شد "
-                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt}{bf_txt}{sl_txt})"
+                            f"(ستون:{st.get('columns',0)}، تیر:{st.get('beams',0)}، مهاربند:{st.get('braces',0)}{re_txt}{sc_txt}{rc_txt}{cc_txt}{bf_txt}{sl_txt}{str_txt})"
                         )
                         self.log.info(job_state["msg"])
                     else:
@@ -186,6 +190,7 @@ class TeklaLiveBridgeController:
                 "fly_braces": len(payload.get("fly_braces") or []),
                 "web_stiffeners": len(payload.get("web_stiffeners") or []),
                 "floor_slabs": len(payload.get("floor_slabs") or []),
+                "staircases": len(payload.get("staircases") or []),
             },
         }
 
