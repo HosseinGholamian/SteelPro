@@ -421,6 +421,39 @@ def _insert_beam_or_brace(rt: TeklaRuntimeHandle, item: Dict[str, Any], is_brace
     return bm
 
 
+
+def _fit_tekla_views_to_z_range(rt: TeklaRuntimeHandle, payload: Dict[str, Any]) -> None:
+    """تنظیم خودکار WorkArea و عمق دید پایین نمای فعال Tekla برای نمایش کامل کف‌ستون‌های عمیق."""
+    try:
+        zs = []
+        for c in (payload.get("columns") or []):
+            zs.extend([float(c["start"][2]), float(c["end"][2])])
+        for bp in (payload.get("base_plates") or []):
+            zs.append(float(bp.get("z_bot_mm", 0.0)) - 1500.0)
+        if not zs:
+            return
+        z_min = min(zs) - 2000.0
+        z_max = max(zs) + 3000.0
+        import Tekla.Structures.Model.UI as TSUI  # type: ignore
+        en = TSUI.ViewHandler.GetVisibleViews()
+        while en.MoveNext():
+            v = en.Current
+            if v is None:
+                continue
+            try:
+                wa = v.WorkArea
+                if wa is not None:
+                    wa.MinPoint.Z = min(float(wa.MinPoint.Z), z_min)
+                    wa.MaxPoint.Z = max(float(wa.MaxPoint.Z), z_max)
+                    v.WorkArea = wa
+                v.ViewDepthDown = max(float(getattr(v, "ViewDepthDown", 5000.0) or 5000.0), abs(z_min) + 5000.0)
+                v.ViewDepthUp = max(float(getattr(v, "ViewDepthUp", 5000.0) or 5000.0), abs(z_max) + 5000.0)
+                v.Modify()
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 def execute_send_frame(
     payload: Dict[str, Any],
     rt: TeklaRuntimeHandle,
@@ -616,6 +649,7 @@ def execute_send_frame(
 
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
+    _fit_tekla_views_to_z_range(rt, payload)
     elapsed = round(time.perf_counter() - t0, 2)
 
     stats = {

@@ -1529,11 +1529,17 @@ def design_single_base_plate(
         warnings=warnings,
     )
 
-
-def find_base_columns(snap: StructuralModelSnapshot, story_filter: str = "ALL") -> List[ColumnData]:
+def find_base_columns(
+    snap: StructuralModelSnapshot,
+    story_filter: str = "ALL",
+    foundation_z_band_m: float = 6.0,
+) -> List[ColumnData]:
     """
-    شناسایی دقیق ستون‌های متکی بر پی (یا ترازهای بدون ستون زیرین) در مدل ETABS.
-    اگر فیلتر طبقه انتخاب شده باشد، فقط ستون‌های پایه آن طبقه برمی‌گردند.
+    شناسایی دقیق ستون‌های واقعی متکی بر پی در مدل ETABS:
+      1) زیر پای ستون، ستون دیگری وجود نداشته باشد.
+      2) زیر پای ستون، تیر فولادی عبور نکند (حذف ستون‌های کاشته‌شده روی تیر انتقالی — Planted Columns).
+      3) در حالت ALL، پای ستون در بازه تراز پی (تا foundation_z_band_m بالاتر از کمترین Z مدل) باشد
+         تا ستونچه‌های پشت‌بام/هلی‌پد (مثل Ridge+102.2 و Heliport) اشتباهاً کف‌ستون نگیرند.
     """
     xy_tol, z_tol = 0.25, 0.25
     tops: List[Tuple[float, float, float]] = []
@@ -1554,17 +1560,50 @@ def find_base_columns(snap: StructuralModelSnapshot, story_filter: str = "ALL") 
         tops.append((tx, ty, tz))
         bots.append((col, bx, by, bz))
 
+    if not bots:
+        return []
+
+    z_min_global = min(bz for _, _, _, bz in bots)
+
+    # پیش‌ساخت لیست تیرهای واقعی برای تشخیص ستون‌های کاشته‌شده روی تیر (Planted Columns)
+    beam_segs: List[Tuple[float, float, float, float, float, float]] = []
+    for bm in snap.beams.values():
+        x1, y1, z1 = bm.coord_i
+        x2, y2, z2 = bm.coord_j
+        if ((x2 - x1) ** 2 + (y2 - y1) ** 2) > 1e-4:
+            beam_segs.append((x1, y1, x2, y2, min(z1, z2), max(z1, z2)))
+
+    def _is_planted_on_beam(cx: float, cy: float, cz: float) -> bool:
+        for x1, y1, x2, y2, zb_lo, zb_hi in beam_segs:
+            if cz < zb_lo - 0.60 or cz > zb_hi + 0.60:
+                continue
+            dx, dy = x2 - x1, y2 - y1
+            t = max(0.0, min(1.0, ((cx - x1) * dx + (cy - y1) * dy) / (dx * dx + dy * dy)))
+            px, py = x1 + t * dx, y1 + t * dy
+            if (cx - px) ** 2 + (cy - py) ** 2 <= 0.45 ** 2:
+                return True
+        return False
+
     sf = str(story_filter or "ALL").strip().upper()
     out: List[ColumnData] = []
     for col, bx, by, bz in bots:
-        if sf not in ("", "ALL") and (col.story or "").upper() != sf:
-            continue
+        if sf not in ("", "ALL"):
+            if (col.story or "").upper() != sf:
+                continue
+        else:
+            # حذف ستون‌های طبقات بالا / پشت‌بام (خارج از بازه تراز پی پله‌ای)
+            if bz > z_min_global + foundation_z_band_m:
+                continue
+
         has_below = any(
             abs(bx - tx) <= xy_tol and abs(by - ty) <= xy_tol and abs(bz - tz) <= z_tol
             for tx, ty, tz in tops
         )
-        if not has_below:
-            out.append(col)
+        if has_below:
+            continue
+        if _is_planted_on_beam(bx, by, bz):
+            continue
+        out.append(col)
 
     out.sort(key=lambda c: (round(min(c.coord_i[2], c.coord_j[2]), 2), c.story, c.label))
     return out

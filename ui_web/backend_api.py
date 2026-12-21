@@ -1321,6 +1321,116 @@ class SteelConnBridgeAPI:
     # ==========================================================================
     # ۵. منوی ۴: نقشه پلان تعاملی طبقات از ETABS (Floor Plan Type Map)
     # ==========================================================================
+
+    def get_full_3d_model(self) -> Dict[str, Any]:
+        """استخراج فشرده و سریع هندسه کل اسکلت سازه (تیر، ستون، مهاربند و تیپ‌ها) برای نمایشگر ۳بعدی InstancedMesh."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
+            snap = self.snapshot
+            z_by_story: Dict[str, List[float]] = {}
+            for bm in snap.beams.values():
+                if bm.story:
+                    z_by_story.setdefault(bm.story, []).append(0.5 * (bm.coord_i[2] + bm.coord_j[2]))
+            for col in snap.columns.values():
+                if col.story:
+                    z_by_story.setdefault(col.story, []).append(max(col.coord_i[2], col.coord_j[2]))
+            for j in snap.joints.values():
+                if j.story:
+                    z_by_story.setdefault(j.story, []).append(j.coord[2])
+
+            stories = sorted(
+                [{"name": st, "z_m": round(sum(zs) / max(1, len(zs)), 3)} for st, zs in z_by_story.items()],
+                key=lambda x: x["z_m"],
+                reverse=True,
+            )
+            st_idx = {s["name"]: i for i, s in enumerate(stories)}
+
+            typ_map = self.typ_summary.beam_results if self.typ_summary else {}
+            simp_end_map = self.simple_summary.beam_to_end_types if self.simple_summary else {}
+            simp_grp_map = {g.type_id: g for g in self.simple_summary.types} if self.simple_summary else {}
+            bolted_end_map = self.simple_bolted_summary.beam_to_end_types if self.simple_bolted_summary else {}
+            bolted_grp_map = {g.type_id: g for g in self.simple_bolted_summary.types} if self.simple_bolted_summary else {}
+            bp_map = self.base_plate_summary.col_to_type_id if getattr(self, "base_plate_summary", None) else {}
+
+            xs: List[float] = []
+            ys: List[float] = []
+            zs: List[float] = []
+
+            cols_out = []
+            for c in snap.columns.values():
+                x1, y1, z1 = c.coord_i
+                x2, y2, z2 = c.coord_j
+                xs.extend([x1, x2]); ys.extend([y1, y2]); zs.extend([z1, z2])
+                sec = c.section
+                d_m = round(float(sec.d if (sec and sec.d > 0) else 0.40), 3)
+                bf_m = round(float(sec.bf if (sec and sec.bf > 0) else d_m), 3)
+                is_box = 1 if (sec and str(sec.shape_family).upper() in ("BOX", "CFT", "HSS")) else 0
+                cols_out.append([
+                    round(x1, 3), round(y1, 3), round(z1, 3),
+                    round(x2, 3), round(y2, 3), round(z2, 3),
+                    d_m, bf_m, is_box, st_idx.get(c.story, -1),
+                    c.name, c.label, c.section_name, bp_map.get(c.name, ""),
+                ])
+
+            beams_out = []
+            for bm in snap.beams.values():
+                x1, y1, z1 = bm.coord_i
+                x2, y2, z2 = bm.coord_j
+                xs.extend([x1, x2]); ys.extend([y1, y2]); zs.extend([z1, z2])
+                sec = bm.section
+                d_m = round(float(sec.d if (sec and sec.d > 0) else 0.35), 3)
+                bf_m = round(float(sec.bf if (sec and sec.bf > 0) else 0.18), 3)
+                pin_flag = 1 if str(bm.pin_status or "").upper() == "PINNED" else 0
+                cr = typ_map.get(bm.name)
+                rt = cr.type_id if cr else ""
+                se = simp_end_map.get(bm.name, {})
+                be = bolted_end_map.get(bm.name, {})
+                st_lbl = se.get("I") or se.get("J") or be.get("I") or be.get("J") or ""
+                ok_flag = 0
+                if cr is not None:
+                    ok_flag = 1 if cr.all_checks_ok else -1
+                elif st_lbl:
+                    sg = simp_grp_map.get(st_lbl) or bolted_grp_map.get(st_lbl)
+                    if sg and sg.design_result:
+                        ok_flag = 1 if sg.design_result.all_checks_ok else -1
+                beams_out.append([
+                    round(x1, 3), round(y1, 3), round(z1, 3),
+                    round(x2, 3), round(y2, 3), round(z2, 3),
+                    d_m, bf_m, pin_flag, st_idx.get(bm.story, -1),
+                    bm.name, bm.label, bm.section_name, rt, st_lbl, ok_flag,
+                ])
+
+            braces_out = []
+            for br in snap.braces.values():
+                x1, y1, z1 = br.coord_i
+                x2, y2, z2 = br.coord_j
+                xs.extend([x1, x2]); ys.extend([y1, y2]); zs.extend([z1, z2])
+                sec = br.section
+                d_m = round(float(sec.d if (sec and sec.d > 0) else 0.25), 3)
+                braces_out.append([
+                    round(x1, 3), round(y1, 3), round(z1, 3),
+                    round(x2, 3), round(y2, 3), round(z2, 3),
+                    d_m, st_idx.get(br.story, -1), br.name, br.label, br.section_name,
+                ])
+
+            if not xs:
+                xs, ys, zs = [0.0, 10.0], [0.0, 10.0], [0.0, 4.0]
+            return _ok({
+                "stories": stories,
+                "bounds": {
+                    "min_x": round(min(xs), 3), "max_x": round(max(xs), 3),
+                    "min_y": round(min(ys), 3), "max_y": round(max(ys), 3),
+                    "min_z": round(min(zs), 3), "max_z": round(max(zs), 3),
+                },
+                "columns": cols_out,
+                "beams": beams_out,
+                "braces": braces_out,
+            })
+        except Exception as exc:
+            self.log.error(f"✖ خطا در ساخت مدل ۳بعدی کل سازه: {exc}")
+            return _err(exc)
+
     def get_floor_plan(self, story: Optional[str] = None) -> Dict[str, Any]:
         try:
             if self.snapshot is None:

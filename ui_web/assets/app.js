@@ -94,6 +94,7 @@ window.App = (() => {
         if (key === 'staircase' && window.StairUI) StairUI.onPageOpen();
         if (key === 'composite' && window.CompositeUI) CompositeUI.onPageOpen();
         if (key === 'baseplate' && window.BasePlateUI) BasePlateUI.onPageOpen();
+        if (window.CadWorkbench) CadWorkbench.syncNavUI(key);
       });
     });
   }
@@ -110,7 +111,7 @@ window.App = (() => {
     }
   }
 
-  function toggleTheme() { document.body.classList.toggle('light'); }
+  function toggleTheme() { document.body.classList.toggle('light'); if (window.Building3D) Building3D.syncTheme(); }
   function toggleLogDock() { $('logDock').classList.toggle('collapsed'); }
 
   async function pollLogs() {
@@ -212,6 +213,7 @@ window.App = (() => {
     _populateIfcStories(summary.stories);
     _updateTashdidBadge(summary);
     state.planData = null;
+    if (window.CadWorkbench) CadWorkbench.onModelLoaded(summary);
   }
 
   function applyLoadsPayload(lp) {
@@ -825,6 +827,7 @@ window.App = (() => {
       _populateIfcStories(d.stories);
     }
     renderFloorPlan();
+    if (window.Building3D) Building3D.syncActiveStory(d.story, state.planHighlight);
   }
 
   function _getHighlightedBeamsOnStory() {
@@ -982,6 +985,7 @@ window.App = (() => {
   function clearPlanHighlight() {
     state.planHighlight = null;
     renderFloorPlan(false);
+    if (window.Building3D && state.planData) Building3D.syncActiveStory(state.planData.story, null);
   }
 
   function refreshFloorPlanIfLoaded() {

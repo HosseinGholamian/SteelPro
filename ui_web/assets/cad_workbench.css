@@ -1,0 +1,806 @@
+/* ui_web/assets/cad_workbench.css — پوسته حرفه‌ای مهندسی (الگوبرداری دقیق از Tekla Structures 2023 & Autodesk Revit) */
+
+/* === تم تیره حرفه‌ای (Revit / AutoCAD Industrial Graphite — بدون رنگ‌های نئونی پنل ادمین!) === */
+:root {
+  --bg: #1c1f24;
+  --bg-elev: #23272e;
+  --ribbon-tab-bg: #1e2228;
+  --ribbon-deck-bg: #272c34;
+  --card: #22262d;
+  --card-2: #2a2f38;
+  --border: #363c47;
+  --border-hi: #4b5565;
+  --text: #e4e8ef;
+  --muted: #929eae;
+  --accent: #38a3f1;
+  --accent-solid: #0063b1;
+  --accent-bg: rgba(56, 163, 241, 0.14);
+  --primary: #0063b1;
+  --primary-h: #0078d4;
+  --canvas-bg: #14171c;
+  --canvas-grid: #252a33;
+  --icon-stroke: #d4dce7;
+  --icon-acc: #38a3f1;
+}
+
+/* === تم روشن مهندسی (دقیقاً منطبق بر رنگ‌بندی Tekla Structures 2023!) === */
+body.light {
+  --bg: #dde3ea;
+  --bg-elev: #edf1f5;
+  --ribbon-tab-bg: #e4e9ef;
+  --ribbon-deck-bg: #f8fafc;
+  --card: #ffffff;
+  --card-2: #eef2f6;
+  --border: #c5ced9;
+  --border-hi: #8fa1b5;
+  --text: #141a22;
+  --muted: #526071;
+  --accent: #005f9e;
+  --accent-solid: #005f9e;
+  --accent-bg: rgba(0, 95, 158, 0.11);
+  --primary: #005f9e;
+  --primary-h: #0078d4;
+  --canvas-bg: #f9fbfd;
+  --canvas-grid: #dde4ed;
+  --icon-stroke: #1f2937;
+  --icon-acc: #0072c6;
+}
+
+/* === Vector Technical CAD SVG Icons === */
+.cad-svg, .cad-svg-sm, .cad-svg-rail {
+  fill: none;
+  stroke: var(--icon-stroke);
+  stroke-width: 1.55;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.cad-svg { width: 26px; height: 26px; }
+.cad-svg-sm { width: 15px; height: 15px; stroke-width: 1.7; }
+.cad-svg-rail { width: 18px; height: 18px; stroke-width: 1.65; }
+.cad-svg .ic-acc, .cad-svg-sm .ic-acc, .cad-svg-rail .ic-acc {
+  stroke: var(--icon-acc);
+}
+
+/* ==================== Desktop CAD Shell ==================== */
+.app-shell {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100vh !important;
+  width: 100vw !important;
+  overflow: hidden !important;
+  background: var(--bg);
+}
+
+/* ==================== 3-Tier Tekla / Revit Ribbon ==================== */
+.cad-ribbon {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  background: var(--ribbon-tab-bg);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  z-index: 50;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+
+/* Tier 1: Quick Access Titlebar (28px — Tekla top strip + Quick Launch!) */
+.cad-qabar {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  gap: 10px;
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+
+.cad-qa-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cad-qa-left { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.cad-logo-mark {
+  width: 18px; height: 18px; border-radius: 2px;
+  background: var(--accent-solid);
+  color: #ffffff; font-family: var(--mono); font-weight: 900; font-size: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  letter-spacing: -0.5px;
+}
+.cad-win-title {
+  font-size: 11.5px; font-weight: 700; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.cad-qa-sep { width: 1px; height: 14px; background: var(--border); margin: 0 2px; }
+
+.cad-qa-iconbtn {
+  width: 22px; height: 22px; border: 1px solid transparent; border-radius: 2px;
+  background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; transition: 0.1s;
+}
+.cad-qa-iconbtn:hover { background: var(--card-2); border-color: var(--border-hi); }
+
+/* Compact Model Status Indicator in Titlebar */
+.cad-ribbon .model-badge {
+  display: inline-flex !important; align-items: center; gap: 6px;
+  padding: 1px 8px !important; height: 20px; border-radius: 2px !important;
+  font-size: 10.5px !important; line-height: 1 !important;
+  background: var(--card); border: 1px solid var(--border);
+  max-width: 360px; overflow: hidden; white-space: nowrap;
+}
+.cad-ribbon .model-badge.ready { border-color: rgba(16, 185, 129, 0.55); background: rgba(16, 185, 129, 0.10); }
+.cad-ribbon .model-badge .badge-dot { width: 7px; height: 7px; margin: 0 !important; flex-shrink: 0; }
+.cad-ribbon .model-badge #badgeTitle { font-family: var(--mono); font-size: 10.5px; color: var(--text); font-weight: 700; }
+.cad-ribbon .model-badge #badgeMeta { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* Tekla Quick Launch Search Box */
+.cad-qlaunch-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.cad-qlaunch-wrap .cad-svg-sm {
+  position: absolute;
+  left: 6px;
+  pointer-events: none;
+  opacity: 0.65;
+}
+.cad-qlaunch-input {
+  width: 195px;
+  height: 21px;
+  padding: 0 8px 0 24px !important;
+  border-radius: 2px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--card) !important;
+  color: var(--text) !important;
+  font-size: 10.5px !important;
+  outline: none;
+  transition: width 0.15s, border-color 0.15s;
+}
+.cad-qlaunch-input:focus {
+  width: 245px;
+  border-color: var(--accent) !important;
+}
+.cad-qlaunch-drop {
+  position: absolute;
+  top: 24px;
+  left: 0;
+  width: 280px;
+  max-height: 300px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  display: none;
+  flex-direction: column;
+  z-index: 200;
+}
+.cad-qlaunch-drop.open { display: flex; }
+.cad-ql-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; border: none; border-bottom: 1px solid var(--border);
+  background: transparent; color: var(--text); font-family: var(--font);
+  font-size: 11.5px; cursor: pointer; text-align: right;
+}
+.cad-ql-item:last-child { border-bottom: none; }
+.cad-ql-item:hover { background: var(--accent-bg); color: var(--accent); }
+.cad-ql-tag { font-family: var(--mono); font-size: 9.5px; color: var(--muted); }
+
+/* Theme Segmented Toggle (Tekla Light / AutoCAD Dark) */
+.cad-theme-seg {
+  display: inline-flex; height: 20px; border: 1px solid var(--border); border-radius: 2px; overflow: hidden;
+  background: var(--card);
+}
+.cad-theme-seg button {
+  border: none; background: transparent; color: var(--muted);
+  font-family: var(--font); font-size: 10px; font-weight: 700;
+  padding: 0 7px; cursor: pointer; line-height: 18px;
+}
+.cad-theme-seg button.active { background: var(--accent-solid); color: #ffffff; }
+
+/* Tier 2: Ribbon Category Tab Strip (28px — Tekla Blue File button + clean flat tabs) */
+.cad-tabbar {
+  height: 28px;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  padding: 0 0 0 8px;
+  background: var(--ribbon-tab-bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.cad-file-wrap { position: relative; display: flex; align-items: stretch; }
+.cad-file-btn {
+  border: none;
+  background: var(--accent-solid);
+  color: #ffffff;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 0 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: 0.1s;
+}
+.cad-file-btn:hover { background: var(--primary-h); }
+.cad-file-btn .cad-svg-sm { stroke: #ffffff; }
+
+.cad-file-menu {
+  position: absolute;
+  top: 28px;
+  right: 0;
+  width: 235px;
+  background: var(--card);
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+  display: none;
+  flex-direction: column;
+  padding: 4px 0;
+  z-index: 220;
+}
+.cad-file-menu.open { display: flex; }
+.cad-file-item {
+  border: none; background: transparent; color: var(--text);
+  font-family: var(--font); font-size: 11.5px; font-weight: 600;
+  padding: 7px 12px; cursor: pointer; text-align: right;
+  display: flex; align-items: center; gap: 9px;
+}
+.cad-file-item:hover { background: var(--accent-bg); color: var(--accent); }
+.cad-file-sep { height: 1px; background: var(--border); margin: 4px 8px; }
+
+.cad-rtabs {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  flex: 1;
+  padding-right: 6px;
+  overflow-x: auto;
+}
+.cad-rtab {
+  border: none;
+  border-top: 2px solid transparent;
+  border-right: 1px solid transparent;
+  border-left: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 0 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  position: relative;
+  transition: 0.1s;
+}
+.cad-rtab:hover { color: var(--text); background: rgba(128, 145, 168, 0.10); }
+.cad-rtab.active {
+  color: var(--accent);
+  background: var(--ribbon-deck-bg);
+  border-top-color: var(--accent);
+  border-right-color: var(--border);
+  border-left-color: var(--border);
+  margin-bottom: -1px;
+  padding-bottom: 1px;
+}
+
+.cad-tabbar-tools { display: flex; align-items: center; gap: 4px; }
+.cad-collapse-btn {
+  width: 24px; height: 22px; border: 1px solid transparent; border-radius: 2px;
+  background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+.cad-collapse-btn:hover { background: var(--card-2); border-color: var(--border); }
+.cad-ribbon.ribbon-folded .cad-cmddeck { display: none !important; }
+.cad-ribbon.ribbon-folded .cad-collapse-btn svg { transform: rotate(180deg); }
+
+/* Tier 3: True Tall Tekla/Revit Command Deck (78px) */
+.cad-cmddeck {
+  height: 78px;
+  background: var(--ribbon-deck-bg);
+  display: flex;
+  align-items: stretch;
+  padding: 4px 8px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.cad-rpanel {
+  display: none;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+}
+.cad-rpanel.active { display: flex; }
+
+.cad-rgroup {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0 8px 1px;
+  border-left: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.cad-rgroup:last-child { border-left: none; }
+.cad-rgroup-btns {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  flex: 1;
+}
+.cad-rgroup-cap {
+  font-size: 9.5px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.1;
+  padding-top: 2px;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+
+/* Large Tekla / Revit Stacked Ribbon Tool Button (Icon on Top + Label Below) */
+.cad-ribbon .nav-btn,
+.cad-big-btn {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  min-width: 68px;
+  max-width: 96px;
+  height: 58px !important;
+  width: auto !important;
+  padding: 4px 7px !important;
+  border-radius: 3px !important;
+  border: 1px solid transparent !important;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  text-align: center !important;
+  cursor: pointer;
+  white-space: normal !important;
+  transition: background 0.1s, border-color 0.1s;
+}
+.cad-ribbon .nav-btn:hover,
+.cad-big-btn:hover {
+  background: var(--accent-bg) !important;
+  border-color: rgba(56, 163, 241, 0.45) !important;
+}
+.cad-ribbon .nav-btn.active {
+  background: var(--accent-bg) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+body.light .cad-ribbon .nav-btn.active {
+  background: rgba(0, 95, 158, 0.12) !important;
+  border-color: #005f9e !important;
+  color: #005f9e !important;
+}
+
+/* Stacked 2-Row Compact Tool Column inside Ribbon (Exact Tekla/Revit pattern!) */
+.cad-stack-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0 2px;
+}
+.cad-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: right;
+}
+.cad-mini-btn:hover {
+  background: var(--accent-bg);
+  border-color: rgba(56, 163, 241, 0.45);
+  color: var(--accent);
+}
+
+/* ==================== Workspace Body: Tekla Side Rail + Docked Pane + Main ==================== */
+.cad-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+/* Tekla-Style Narrow Vertical Icon Rail on Right Edge (36px) */
+.cad-side-rail {
+  width: 36px;
+  min-width: 36px;
+  background: var(--ribbon-tab-bg);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0;
+  gap: 4px;
+  flex-shrink: 0;
+  z-index: 30;
+}
+.cad-rail-btn {
+  width: 28px; height: 28px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  transition: 0.1s;
+}
+.cad-rail-btn:hover { background: var(--card-2); border-color: var(--border-hi); }
+.cad-rail-btn.active {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+.cad-rail-btn.active svg, .cad-rail-btn.active svg .ic-acc { stroke: #ffffff !important; }
+.cad-rail-spacer { flex: 1; }
+
+/* Docked Side Pane (Model Explorer / Stories — Tekla Applications & Components style) */
+.cad-explorer {
+  width: 228px;
+  min-width: 228px;
+  background: var(--bg-elev);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: width 0.16s ease, min-width 0.16s ease;
+  flex-shrink: 0;
+}
+.cad-explorer.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+  border-left: none !important;
+}
+
+.cad-exp-head {
+  height: 28px;
+  padding: 0 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: var(--ribbon-tab-bg);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+}
+.cad-exp-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cad-tree-sec > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 4px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 2px;
+  user-select: none;
+}
+.cad-tree-sec > summary::-webkit-details-marker { display: none; }
+.cad-tree-sec > summary:hover { background: var(--card-2); color: var(--text); }
+.cad-tree-sec > summary::after { content: '▾'; font-size: 10px; opacity: 0.7; }
+.cad-tree-sec:not([open]) > summary::after { content: '◂'; }
+
+.cad-tree-items {
+  margin-right: 9px;
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+  padding-bottom: 4px;
+}
+.cad-tree-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 2px;
+  cursor: pointer;
+  text-align: right;
+}
+.cad-tree-btn:hover { background: var(--card-2); }
+.cad-tree-btn.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.cad-tree-badge {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--border);
+  padding: 0 4px;
+  border-radius: 2px;
+}
+
+.cad-story-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cad-story-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 3px 6px; border-radius: 2px; border: 1px solid transparent;
+  background: transparent; color: var(--text); font-family: var(--mono);
+  font-size: 10.5px; cursor: pointer; text-align: left; direction: ltr;
+}
+.cad-story-item:hover { background: var(--card-2); }
+.cad-story-item.active {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* ==================== Crisp Desktop CAD Surfaces ==================== */
+.main-col {
+  flex: 1 !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+.page-host {
+  flex: 1 !important;
+  overflow-y: auto !important;
+  padding: 8px 10px !important;
+}
+.page { gap: 8px !important; }
+.page-header {
+  padding: 2px 0 6px;
+  border-bottom: 1px solid var(--border);
+}
+.page-title { font-size: 13.5px !important; font-weight: 800; }
+.page-sub { font-size: 10.5px !important; }
+
+.card { border-radius: 3px !important; padding: 9px 11px !important; }
+.kpi { border-radius: 3px !important; padding: 6px 9px !important; }
+.kpi .k-val { font-size: 15px !important; }
+.btn { border-radius: 3px !important; padding: 4px 10px !important; font-size: 11px !important; }
+.btn-sm { padding: 3px 7px !important; font-size: 10.5px !important; }
+input[type="text"], input[type="number"], select {
+  border-radius: 2px !important; padding: 4px 7px !important; font-size: 11.5px !important;
+}
+.subtabs { padding-bottom: 5px !important; margin-bottom: 8px !important; }
+.subtab-btn { border-radius: 2px !important; padding: 4px 10px !important; font-size: 11px !important; }
+.table-wrap { border-radius: 2px !important; }
+th, td { padding: 5px 7px !important; font-size: 11px !important; }
+.svg-box { border-radius: 2px !important; }
+.pill { border-radius: 2px !important; }
+
+/* ==================== Flat Tekla Bottom Status Bar & Collapsible Output Log ==================== */
+.log-dock {
+  height: 150px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--ribbon-tab-bg);
+}
+.log-dock.collapsed { height: 26px !important; }
+.log-bar {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  font-size: 10.5px !important;
+  background: var(--ribbon-tab-bg);
+}
+.log-bar .btn {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: var(--muted) !important;
+  padding: 1px 7px !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  border-radius: 2px !important;
+}
+.log-bar .btn:hover {
+  background: var(--card-2) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+.cad-status-meta {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  direction: ltr;
+}
+
+/* ==================== ETABS Split 2D + 3D Workspace (Page 4) ==================== */
+.etabs-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: calc(100vh - 178px);
+  min-height: 500px;
+}
+.etabs-topbar {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 5px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.etabs-seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--bg-elev);
+}
+.etabs-seg button {
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.etabs-seg button:last-child { border-left: none; }
+.etabs-seg button.active { background: var(--accent-solid); color: #ffffff; }
+.etabs-seg button:hover:not(.active) { background: var(--card-2); color: var(--text); }
+
+.etabs-split-host {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 6px;
+}
+.etabs-split-host.mode-2d { grid-template-columns: 1fr; }
+.etabs-split-host.mode-2d #etabsPane3D { display: none !important; }
+.etabs-split-host.mode-3d { grid-template-columns: 1fr; }
+.etabs-split-host.mode-3d #etabsPane2D { display: none !important; }
+
+.etabs-pane {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+.etabs-pane-head {
+  height: 25px;
+  padding: 0 8px;
+  background: var(--ribbon-tab-bg);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.etabs-pane-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.etabs-pane-body .floor-box,
+.etabs-pane-body .b3d-stage {
+  flex: 1 !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
+.b3d-hud {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 12;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  background: rgba(20, 23, 28, 0.82);
+  backdrop-filter: blur(5px);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 2px 4px;
+}
+body.light .b3d-hud { background: rgba(255, 255, 255, 0.92); }
+.b3d-hud button {
+  border: 1px solid transparent; background: transparent; color: var(--text);
+  font-family: var(--mono); font-size: 10px; font-weight: 700;
+  padding: 2px 6px; border-radius: 2px; cursor: pointer;
+}
+.b3d-hud button:hover { background: var(--accent-bg); color: var(--accent); }
+
+.b3d-stats-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  z-index: 10;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  background: rgba(20, 23, 28, 0.76);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 2px 7px;
+  pointer-events: none;
+  direction: ltr;
+}
+body.light .b3d-stats-badge { background: rgba(255, 255, 255, 0.88); }
+
+.etabs-propbar {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 5px 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.etabs-prop-kv {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: var(--bg-elev); border: 1px solid var(--border);
+  border-radius: 2px; padding: 2px 6px; font-size: 10.5px;
+}
+.etabs-prop-kv b { color: var(--accent); font-family: var(--mono); }

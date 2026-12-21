@@ -1,60 +1,6 @@
 {
-  "running": false,
-  "done": true,
-  "pct": 100,
-  "msg": "ارسال به Tekla با موفقیت تکمیل شد.",
-  "stats": {
-    "tekla_version": "2023 Service Pack 8",
-    "model_name": "New model.db1",
-    "model_path": "D:\\uni\\fooladProject\\autocadtest\\teklamodeltest\\New model",
-    "bin_dir": "D:\\Program Files\\Tekla Structure\\2023.0\\bin",
-    "story_filter": "ALL",
-    "grid_created": false,
-    "columns": 2140,
-    "roof_caps": 441,
-    "cantilever_end_plates": 11,
-    "beams": 11286,
-    "braces": 395,
-    "reused_members": 601,
-    "simple_connections": {},
-    "rigid_and_pz": {},
-    "continuous_connections": {
-      "total_requested": 40,
-      "built_crossings": 40,
-      "alt1_built": 34,
-      "alt2_built": 6,
-      "plates": 500,
-      "angles": 160,
-      "cope_cuts": 92,
-      "welds": 886,
-      "replaced_old": 160,
-      "skipped_missing_part": 0
-    },
-    "bracing_and_flybrace": {},
-    "floor_slabs": {
-      "slab_system": "COMPOSITE_DECK",
-      "source": "AUTO_BAY",
-      "concrete_material_used": "C25/30",
-      "bays_requested": 0,
-      "concrete_plates": 0,
-      "deck_sheets": 0,
-      "deck_notched_for_rigid": 0,
-      "joists_or_ribs": 0,
-      "blocks_or_studs": 0,
-      "replaced_old": 5661
-    },
-    "staircases": {},
-    "base_plates": {
-      "requested": 108,
-      "built": 108,
-      "plates": 2176,
-      "anchors": 1548,
-      "stiffeners": 526,
-      "shear_keys": 89,
-      "welds": 2714,
-      "replaced_old": 0
-    },
-    "failed": 0,
-    "elapsed_sec": 795.69
-  }
+  "running": true,
+  "done": false,
+  "pct": 91,
+  "msg": "پاکسازی ورق‌های گاست، Fly-Brace و سخت‌کننده‌های جان قبلی..."
 }
