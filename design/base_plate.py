@@ -73,6 +73,7 @@ SHEAR_KEY_PROFILES: Tuple[Tuple[str, float, float, float, float, float], ...] = 
     ("CROSS-600x50", 600.0, 600.0, 50.0, 50.0, 18_000_000.0),
     ("CROSS-750x60-ST52", 750.0, 750.0, 60.0, 60.0, 32_000_000.0),
     ("BOX-SK-800x60-ST52", 800.0, 800.0, 120.0, 60.0, 58_000_000.0),
+    ("BOX-SK-1000x80-ST52", 1000.0, 900.0, 160.0, 80.0, 115_000_000.0),
 )
 
 
@@ -646,16 +647,17 @@ def design_shear_key(
 
     if best is not None:
         return best
-    # fallback سنگین‌ترین پروفیل
+    # fallback سنگین‌ترین پروفیل با طول واقعی max_l و مصالح واقعی کلید برشی
     prof_name, d_mm, bf_mm, tw_mm, tf_mm, zx_mm3 = SHEAR_KEY_PROFILES[-1]
-    l_mm = max(250.0, min(450.0, max_l))
+    fy_sk = 355.0 if ("ST52" in prof_name or "CROSS" in prof_name or "BUILTUP" in prof_name) else fy_mpa
+    l_mm = max(250.0, float(int(max_l // 20) * 20))
     Al = 2.0 * bf_mm * max(20.0, l_mm - G)
     return {
         "ok": False, "profile": prof_name, "length_mm": l_mm,
         "d_mm": d_mm, "bf_mm": bf_mm, "tw_mm": tw_mm, "tf_mm": tf_mm,
         "dcr_bearing": Vu / max(1e-3, 0.65 * 1.2 * fc_mpa * Al * 1e-3),
-        "dcr_shear": Vu / max(1e-3, 0.6 * fy_mpa * d_mm * tw_mm * 1e-3),
-        "dcr_flexure": (0.5 * Vu * (l_mm + G) * 1e-3) / max(1e-3, 0.90 * zx_mm3 * fy_mpa * 1e-6),
+        "dcr_shear": Vu / max(1e-3, 0.6 * fy_sk * d_mm * tw_mm * 1e-3),
+        "dcr_flexure": (0.5 * Vu * (l_mm + G) * 1e-3) / max(1e-3, 0.90 * zx_mm3 * fy_sk * 1e-6),
     }
 
 
@@ -686,8 +688,13 @@ def design_stiffened_base_plate(
     """
     fam = str(shape_family or "I").upper()
     is_box = fam in ("BOX", "CFT", "HSS")
-    ns_crit = 2 if is_box else 3  # دو سخت‌کننده در امتداد جداره‌های باکس (مثال ۱۷-۱۲) یا ۳ سخت‌کننده در امتداد ۲ بال + جان (مثال ۱۷-۹)
-    ns_total = 8 if is_box else 6
+    # PERIMETER_RIM_MULTI: برای ستون‌های عریض (bf >= 550mm) از ۳ یا ۴ تیغه سخت‌کننده استفاده می‌شود
+    if is_box:
+        ns_crit = 4 if col_bf_mm >= 800.0 else (3 if col_bf_mm >= 550.0 else 2)
+        ns_total = 4 + 2 * ns_crit
+    else:
+        ns_crit = 3
+        ns_total = 6
 
     b1 = max(35.0, 0.5 * (B_mm - col_d_mm))
     b2 = max(20.0, b1 - edge_dist_mm)
@@ -722,9 +729,16 @@ def design_stiffened_base_plate(
             k1 = 0.5
         mu1 = k1 * (a_s ** 2) * fup * 1e-3  # kN·mm/mm
 
-        # چشمه ۲ (سه لبه مقید — یک لبه آزاد، روابط ۱۷-۴۲ و ۱۷-۴۳)
-        a2 = max(25.0, (col_bf_mm - ts_mm) / (1.0 if is_box else 2.0))
-        if a2 <= 2.0 * b_p:
+        # چشمه ۲ (سه لبه مقید — با تقسیم عرض بین تیغه‌های سخت‌کننده)
+        n_bays = max(1, ns_crit - 1)
+        a2 = max(25.0, (col_bf_mm - (ns_crit - 1) * ts_mm) / float(n_bays))
+        if is_box:
+            # باکس با سخت‌کننده پیرامونی (مثال ۱۷-۱۲ صفحه ۵۸۱ — چشمه چهارطرف مقید رابطه ۱۷-۴۷)
+            a_p1, b_p1 = (a1, b_p) if a1 <= b_p else (b_p, a1)
+            mu1 = ((3.0 * b_p1 - a_p1) / (24.0 * (b_p1 + a_p1))) * (a_p1 ** 2) * fup * 1e-3
+            a_p2, b_p2 = (a2, b_p) if a2 <= b_p else (b_p, a2)
+            mu2 = ((3.0 * b_p2 - a_p2) / (24.0 * (b_p2 + a_p2))) * (a_p2 ** 2) * fup * 1e-3
+        elif a2 <= 2.0 * b_p:
             mu2 = ((6.0 * b_p - a2) / (48.0 * (2.0 * b_p + a2))) * (a2 ** 2) * fup * 1e-3
         else:
             mu2 = ((3.0 * a2 - 2.0 * b_p) / (6.0 * (a2 + 6.0 * b_p))) * (b_p ** 2) * fup * 1e-3
@@ -763,7 +777,8 @@ def design_stiffened_base_plate(
             mu_max = _panel_yield_mu(ts)
             mn_pl = 0.25 * (tp ** 2) * fy_mpa * 1e-3
             dcr_pl = mu_max / max(1e-3, 0.90 * mn_pl)
-            if dcr_pl > 1.0 + 1e-6:
+            # هرگز حلقه را پیش از ثبت best_sol رد نکن تا هیچ‌گاه عدد ساختگی 1.50 نمایش داده نشود!
+            if dcr_pl > 1.0 + 1e-6 and best_sol is not None:
                 continue
             for hs in hs_cands:
                 # مشخصات هندسی مقطع مرکب T (شکل ۱۷-۳۴ و صفحه ۵۴۹-۵۵۰)
@@ -1079,7 +1094,9 @@ def design_single_base_plate(
             f_mm = max(50.0, 0.5 * B_mm - edge_min)
             eq = solve_base_plate_equilibrium(Pu_kN, m_eq, B_mm, D_mm, f_mm, phi_Fp, method=meth)
             if eq["feasible"] and (eq["fup_mpa"] <= phi_Fp + 1e-6):
-                break
+                # کنترل بخش ۱۷-۶-۶ اصغری: جلوگیری از Y > 0.65*B در لنگرهای بزرگ (کاهش شدید کشش میل‌مهار Tu)
+                if (eq["regime"] != "LARGE_ECC") or (eq["Y_mm"] <= 0.65 * B_mm) or (B_mm >= col_d_mm + 900.0):
+                    break
             B_mm += 50.0
             D_mm += 50.0
 

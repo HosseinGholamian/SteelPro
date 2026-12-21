@@ -1562,7 +1562,8 @@ def build_tekla_frame_payload(
                 if _bp_sf not in ("", "ALL") and (_col.story or "").upper() != _bp_sf:
                     continue
                 _bx, _by, _bz = _col.coord_i if _col.coord_i[2] <= _col.coord_j[2] else _col.coord_j
-                _rx = column_ref_x(_col.local_angle_deg)
+                _ang_bp = math.radians(float(getattr(_col, 'local_angle_deg', 0.0) or 0.0))
+                _rx = (math.cos(_ang_bp), math.sin(_ang_bp), 0.0)
                 _ly = (-_rx[1], _rx[0], 0.0)
                 base_plates_out.append({
                     "col_id": _col.name, "type_id": _grp.type_id, "story": _col.story or "BASE",
