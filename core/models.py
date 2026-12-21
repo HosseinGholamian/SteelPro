@@ -240,6 +240,57 @@ class StationForces:
         arr = comp_map.get(component.upper(), [])
         return self._values_at_position(arr, position)
 
+    def get_compression_tension_p(self, position: str = "mid") -> Tuple[float, float]:
+        """
+        برگشت (max_compression_kN, max_tension_kN) هر دو با علامت مثبت.
+        قرارداد علامت ETABS: P < 0 فشار (Compression) و P > 0 کشش (Tension).
+        """
+        if not self.p or not self.stations:
+            return 0.0, 0.0
+        n = min(len(self.p), len(self.stations))
+        if position == "max":
+            vals = self.p[:n]
+        else:
+            s_min, s_max = min(self.stations[:n]), max(self.stations[:n])
+            s_mid = 0.5 * (s_min + s_max)
+            tol = max(1e-3, 0.02 * (s_max - s_min))
+            target = s_min if position == "start" else (s_max if position == "end" else s_mid)
+            vals = [self.p[i] for i in range(n) if abs(self.stations[i] - target) <= tol]
+            if not vals:
+                ci = min(range(n), key=lambda i: abs(self.stations[i] - target))
+                vals = [self.p[ci]]
+        comp = max((max(0.0, -float(v)) for v in vals), default=0.0)
+        tens = max((max(0.0, float(v)) for v in vals), default=0.0)
+        return comp, tens
+
+    def get_records_at_position(self, position: str = "start") -> List[Dict[str, Any]]:
+        """برگشت رکوردهای هم‌زمان (P, V2, V3, T, M2, M3) در ایستگاه شروع یا انتهای عضو (مخصوص بیس‌پلیت!)."""
+        if not self.stations:
+            return []
+        n = min(len(self.stations), len(self.p), len(self.v2), len(self.v3), len(self.m2), len(self.m3))
+        if n <= 0:
+            return []
+        s_min, s_max = min(self.stations[:n]), max(self.stations[:n])
+        tol = max(1e-3, 0.02 * (s_max - s_min))
+        target = s_min if position == "start" else s_max
+        idxs = [i for i in range(n) if abs(self.stations[i] - target) <= tol]
+        if not idxs:
+            idxs = [min(range(n), key=lambda i: abs(self.stations[i] - target))]
+        out: List[Dict[str, Any]] = []
+        for i in idxs:
+            st_lbl = str(self.step_types[i]) if i < len(self.step_types) else ""
+            t_val = float(self.t[i]) if i < len(self.t) else 0.0
+            out.append({
+                "step": st_lbl,
+                "P": round(float(self.p[i]), 3),
+                "V2": round(float(self.v2[i]), 3),
+                "V3": round(float(self.v3[i]), 3),
+                "T": round(t_val, 3),
+                "M2": round(float(self.m2[i]), 3),
+                "M3": round(float(self.m3[i]), 3),
+            })
+        return out
+
 
 @dataclass
 class BeamData:
@@ -301,9 +352,28 @@ class ColumnData:
     # نیروهای محوری تشدیدیافته (چه از همین مدل، چه از فایل تشدید جداگانه)
     pu_tashdid_x: Dict[str, float] = field(default_factory=lambda: {"start": 0.0, "mid": 0.0, "end": 0.0})
     pu_tashdid_y: Dict[str, float] = field(default_factory=lambda: {"start": 0.0, "mid": 0.0, "end": 0.0})
+    # مقادیر علامت‌دار مجزای فشار و کشش تشدیدیافته (هر دو مقدار مثبت برحسب kN؛ قرارداد ETABS: P<0 فشار، P>0 کشش)
+    pu_tashdid_comp_x: Dict[str, float] = field(default_factory=lambda: {"start": 0.0, "mid": 0.0, "end": 0.0})
+    pu_tashdid_comp_y: Dict[str, float] = field(default_factory=lambda: {"start": 0.0, "mid": 0.0, "end": 0.0})
+    pu_tashdid_tens_x: Dict[str, float] = field(default_factory=lambda: {"start": 0.0, "mid": 0.0, "end": 0.0})
+    pu_tashdid_tens_y: Dict[str, float] = field(default_factory=lambda: {"start": 0.0, "mid": 0.0, "end": 0.0})
+    # رکوردهای کامل نیروهای هم‌زمان پای ستون‌های متکی بر پی برای طراحی کف‌ستون (بند ۱۰-۳-۲-۱۴)
+    is_base_column: bool = False
+    tashdid_base_records: List[Dict[str, Any]] = field(default_factory=list)
 
     section: Optional[SectionGeometry] = None
     material: Optional[MaterialProps] = None
+
+    def get_scwb_pu(self, global_dir: str, position: str = "mid") -> float:
+        """برگشت نیروی محوری فشاری تشدیدیافته (kN، غیرمنفی) برای روابط SCWB و چشمه اتصال (سازگار با Snapshotهای قدیمی)."""
+        is_x = (str(global_dir).upper() == "X")
+        comp_d = self.pu_tashdid_comp_x if is_x else self.pu_tashdid_comp_y
+        tens_d = self.pu_tashdid_tens_x if is_x else self.pu_tashdid_tens_y
+        leg_d = self.pu_tashdid_x if is_x else self.pu_tashdid_y
+        has_signed = any(float(v or 0.0) > 0.0 for v in comp_d.values()) or any(float(v or 0.0) > 0.0 for v in tens_d.values())
+        if has_signed:
+            return max(0.0, float(comp_d.get(position, 0.0) or 0.0))
+        return max(0.0, float(leg_d.get(position, 0.0) or 0.0))
 
 
 @dataclass
@@ -452,6 +522,7 @@ class StructuralModelSnapshot:
     joints: Dict[str, JointData] = field(default_factory=dict)
     beam_crossings: List[BeamCrossingData] = field(default_factory=list)
     slabs: Dict[str, SlabData] = field(default_factory=dict)
+    tashdid_source_info: Dict[str, Any] = field(default_factory=dict)
     diagnostics: List[Dict[str, Any]] = field(default_factory=list)
 
     def detect_beam_crossings(self, alt2_depth_tol_mm: float = 35.0) -> List[BeamCrossingData]:
@@ -593,6 +664,7 @@ class StructuralModelSnapshot:
             available_load_cases=data.get("available_load_cases", []),
             available_load_combos=data.get("available_load_combos", []),
             load_mapping=LoadMapping(**data.get("load_mapping", {})),
+            tashdid_source_info=data.get("tashdid_source_info", {}),
             diagnostics=data.get("diagnostics", []),
         )
         for k, v in data.get("materials", {}).items():
@@ -613,7 +685,7 @@ class StructuralModelSnapshot:
             v["coord_i"] = tuple(v.get("coord_i", (0.0, 0.0, 0.0)))
             v["coord_j"] = tuple(v.get("coord_j", (0.0, 0.0, 0.0)))
             fc_raw = v.pop("forces_by_combo", {})
-            col_obj = ColumnData(**v)
+            col_obj = ColumnData(**{ck_f: cv_f for ck_f, cv_f in v.items() if ck_f in ColumnData.__dataclass_fields__})
             col_obj.forces_by_combo = {ck: StationForces(**cv) for ck, cv in fc_raw.items()}
             snap.columns[k] = col_obj
         for k, v in data.get("braces", {}).items():

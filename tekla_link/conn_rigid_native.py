@@ -49,6 +49,7 @@ class TeklaRigidAndPZStats:
     rigid_requested: int = 0
     rigid_built: int = 0
     rbs_cuts: int = 0
+    weld_access_cuts: int = 0
     rigid_plates: int = 0
     rigid_bolts: int = 0
     rigid_welds: int = 0
@@ -63,6 +64,7 @@ class TeklaRigidAndPZStats:
             "rigid_requested": self.rigid_requested,
             "rigid_built": self.rigid_built,
             "rbs_cuts": self.rbs_cuts,
+            "weld_access_cuts": self.weld_access_cuts,
             "rigid_plates": self.rigid_plates,
             "rigid_bolts": self.rigid_bolts,
             "rigid_welds": self.rigid_welds,
@@ -138,7 +140,7 @@ def cleanup_previous_rigid_and_pz_objects(rt: TeklaRuntimeHandle, story_filter: 
                     to_delete.append(bo)
         except Exception:
             pass
-        for k in ("SCP_RBS_I", "SCP_RBS_J"):
+        for k in ("SCP_RBS_I", "SCP_RBS_J", "SCP_WAH_I", "SCP_WAH_J"):
             try:
                 bm.SetUserProperty(k, "")
             except Exception:
@@ -454,6 +456,105 @@ class _RigidNativeBuilder:
             _safe_set_uda(beam_obj, uda_k, "YES")
         return cuts_done
 
+    def apply_weld_access_hole_cuts(
+        self,
+        beam_obj: Any,
+        item: Dict[str, Any],
+    ) -> int:
+        """
+        برش سه‌بعدی واقعی سوراخ دسترسی جوشکاری (Weld Access Hole — بند ۱۰-۲-۹-۱-۴ و ۱۰-۳-۲-۱۱-۵)
+        در بالا و پایین جان انتهای تیر (RBS و TREE_SPLICE) با TSM.BooleanPart(BOOLEAN_CUT):
+          - کاملاً منطبق با دیواره مایل یا قائم ستون (_face_s) و دارای قوس نرم ۵نقطه‌ای R >= 10mm!
+        """
+        if beam_obj is None:
+            return 0
+        ct = str(item.get("conn_type", "")).upper()
+        if ct not in ("RBS", "TREE_SPLICE", "WUF-W", "WUF_W"):
+            return 0
+        et = item["end_tag"]
+        uda_k = f"SCP_WAH_{et}"
+        if _safe_get_uda_str(beam_obj, uda_k) == "YES":
+            return 0
+
+        d_bm = float(item["d_mm"])
+        tf_bm = float(item["tf_mm"])
+        tw_bm = float(item["tw_mm"])
+        h_clear = max(60.0, d_bm - 2.0 * tf_bm)
+
+        gr = item.get("geometry") or {}
+        wah = gr.get("weld_access_hole") or {}
+        if wah and wah.get("required"):
+            l_mm = max(35.0, float(wah.get("l_mm", 45.0) or 45.0))
+            l2_mm = max(8.0, min(l_mm - 15.0, float(wah.get("l2_mm", 14.0) or 14.0)))
+            h_mm = max(18.0, min(0.32 * h_clear, float(wah.get("h_mm", 25.0) or 25.0)))
+            r_mm = max(8.0, min(0.6 * h_mm, float(wah.get("R_mm", 10.0) or 10.0)))
+        else:
+            # فال‌بک ایمن برای Snapshot طراحی‌شده پیش از زیرگام ۱-۲
+            if ct == "TREE_SPLICE":
+                l_mm = max(45.0, round(3.0 * tf_bm / 5.0) * 5.0)
+                l2_mm = max(12.0, min(l_mm - 18.0, tf_bm))
+                h_mm = min(0.32 * h_clear, min(tf_bm + 6.0, max(20.0, 0.85 * tf_bm)))
+            else:
+                l_mm = max(40.0, math.ceil(1.5 * tw_bm / 5.0) * 5.0)
+                l2_mm = max(10.0, 0.30 * l_mm)
+                h_mm = min(50.0, min(0.28 * h_clear, max(20.0, tw_bm + 5.0)))
+            r_mm = 10.0
+
+        cut_thick = max(24.0, round(tw_bm + 24.0, 0))
+        cuts_done = 0
+
+        for lbl, sgn_y in (("T", 1.0), ("B", -1.0)):
+            y_in = sgn_y * (0.5 * d_bm - tf_bm)
+            y_deep = y_in - sgn_y * h_mm
+            s_face = _face_s(item, y_in)
+            s_back = s_face - 14.0
+            s_arc_c = s_face + l_mm - r_mm
+            y_arc_c = y_deep + sgn_y * r_mm
+
+            # پروفیل ساده و نرم سوراخ دسترسی: خط افقی روی ریشه بال (l2) -> شیب ملایم -> قوس ۵ نقطه‌ای R -> بازگشت افقی
+            poly_pts: List[Vec3] = [
+                _pt_local(item, s_back, 0.0, y_in),
+                _pt_local(item, s_face + l2_mm, 0.0, y_in),
+            ]
+            # قوس نرم از زاویه 0° (لبه جلویی سوراخ) تا 90° (کف سوراخ)
+            for k in range(5):
+                ang = (0.5 * math.pi) * (k / 4.0)
+                s_p = s_arc_c + r_mm * math.cos(ang)
+                y_p = y_arc_c - sgn_y * r_mm * math.sin(ang)
+                poly_pts.append(_pt_local(item, s_p, 0.0, y_p))
+            poly_pts.append(_pt_local(item, s_back, 0.0, y_deep))
+
+            op = self.TSM.ContourPlate()
+            op.Name = f"WAH_CUT_{et}_{lbl}"
+            op.Profile.ProfileString = f"PL{int(round(cut_thick))}"
+            op.Material.MaterialString = "ANTIMATERIAL"
+            op.Class = getattr(self.TSM.BooleanPart, "BooleanOperativeClassName", "0")
+            op.Position.Depth = self.TSM.Position.DepthEnum.MIDDLE
+            for pv in poly_pts:
+                op.AddContourPoint(self.TSM.ContourPoint(self._pt3(pv), None))
+
+            if op.Insert():
+                try:
+                    bp = self.TSM.BooleanPart()
+                    bp.Father = beam_obj
+                    bp.SetOperativePart(op)
+                    bp.Type = self.TSM.BooleanPart.BooleanTypeEnum.BOOLEAN_CUT
+                    if bp.Insert():
+                        _safe_set_uda(bp, "SCP_ROLE", "RIGID_CONN")
+                        _safe_set_uda(bp, "SCP_SUBROLE", "WELD_ACCESS_HOLE")
+                        _safe_set_uda(bp, "SCP_STORY", item["story"])
+                        cuts_done += 1
+                        self.stats.weld_access_cuts += 1
+                finally:
+                    try:
+                        op.Delete()
+                    except Exception:
+                        pass
+
+        if cuts_done > 0:
+            _safe_set_uda(beam_obj, uda_k, "YES")
+        return cuts_done
+
 
 # ==============================================================================
 # سازنده‌های بومی هر ۴ خانواده اتصال صلب (WFP / BFP / RBS / TREE_SPLICE)
@@ -761,6 +862,7 @@ def _build_rbs_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     c_mm = float(gr.get("c_mm", fc.get("cut_c_mm", 0.22 * bf_bm)) or (0.22 * bf_bm))
     r_mm = float(gr.get("R_mm", fc.get("cut_R_mm", 0.0)) or 0.0)
     b.apply_rbs_dogbone_cuts(bm_obj, item, a_mm, b_mm, c_mm, r_mm)
+    b.apply_weld_access_hole_cuts(bm_obj, item)
 
     # ۲) جوش شیاری نفوذ کامل CJP تیر به ستون + تسمه‌های پشت‌بند (Backing Bars) زیر بال بالا و پایین
     b.add_weld(col_obj, bm_obj, max(8.0, tf_bm), shop_weld=False, is_cjp=True)
@@ -777,7 +879,8 @@ def _build_rbs_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
             b.add_weld(col_obj, bb_pl, 5.0, shop_weld=True)
 
     # ۳) ورق تکی برشی جان + پیچ‌های جان (۱ یا ۲ ستونه)
-    hw_p = min(d_bm - 2.0 * tf_bm - 24.0, max(100.0, float(wc.get("plate_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
+    _wah_h_rbs = float((gr.get("weld_access_hole") or {}).get("h_mm", 25.0) or 25.0)
+    hw_p = min(d_bm - 2.0 * tf_bm - 2.0 * _wah_h_rbs - 12.0, max(100.0, float(wc.get("plate_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
     bw_p = max(75.0, float(wc.get("plate_width_mm", 110.0) or 110.0))
     tw_p = max(8.0, float(wc.get("plate_thickness_mm", 10.0) or 10.0))
     x_wp = 0.5 * tw_bm + 0.5 * tw_p
@@ -819,8 +922,10 @@ def _build_tree_splice_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_
     u_in, vx_in, vy_up = tuple(item["u_in"]), tuple(item["vx_in"]), tuple(item["vy_up"])
 
     # ۱) جوش CJP دستک به ستون + ورق برشی جان بر ستون
+    b.apply_weld_access_hole_cuts(bm_obj, item)
     b.add_weld(col_obj, bm_obj, max(8.0, tf_bm), shop_weld=True, is_cjp=True)
-    h_ctab = min(d_bm - 2.0 * tf_bm - 24.0, max(100.0, float(wc.get("col_shear_tab_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
+    _wah_h_tr = float(((item.get("geometry") or {}).get("weld_access_hole") or {}).get("h_mm", 25.0) or 25.0)
+    h_ctab = min(d_bm - 2.0 * tf_bm - 2.0 * _wah_h_tr - 12.0, max(100.0, float(wc.get("col_shear_tab_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
     t_ctab = max(8.0, float(wc.get("col_shear_tab_thickness_mm", 10.0) or 10.0))
     x_ct = 0.5 * tw_bm + 0.5 * t_ctab
     _apply_inclined_col_end_fitting(b, bm_obj, item, gap_mm=0.0)

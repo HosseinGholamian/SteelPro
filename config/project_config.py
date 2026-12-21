@@ -39,8 +39,10 @@ class DesignParameters:
     direction_angle_tol_deg: float = 10.0 # تولرانس تشخیص تیرهای در راستای X یا Y (به جای 1e-4 شکننده!)
 
     # منبع نیروهای تشدیدیافته (Ω0)
-    tashdid_source_mode: str = "SAME_MODEL_COMBO"  # "SAME_MODEL_COMBO" | "SEPARATE_EDB"
+    tashdid_source_mode: str = "SAME_MODEL_COMBO"  # "SAME_MODEL_COMBO" | "ACTIVE_INSTANCE" | "SEPARATE_EDB"
     tashdid_edb_path: str = ""
+    primary_etabs_pid: int = 0
+    tashdid_pid: int = 0
 
     # محدودیت‌های موجودی بازار و کارگاه (قابل انتخاب در GUI)
     allowed_bolts: List[str] = field(

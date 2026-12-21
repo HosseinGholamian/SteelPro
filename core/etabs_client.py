@@ -46,6 +46,7 @@ class EtabsClient:
         self.version_str: str = ""
         self.version_num: float = 0.0
         self.owns_instance: bool = False  # اگر خودمان نمونه جدید باز کرده باشیم True است
+        self.connected_pid: int = 0
 
         # کش‌های سبک برای جلوگیری از فراخوانی‌های تکراری COM
         self._bulk_section_cache: Optional[Dict[str, Dict[str, Any]]] = None
@@ -58,8 +59,229 @@ class EtabsClient:
     # ==========================================================================
     # اتصال به ETABS باز یا باز کردن فایل جدید (مثلاً مدل تشدید)
     # ==========================================================================
-    def connect_active(self, enforce_kn_m: bool = True) -> str:
-        """اتصال مستقل از نسخه به پنجره در حال اجرای ETABS."""
+    @staticmethod
+    def _create_etabs_helper() -> Any:
+        import comtypes.client
+
+        last_err: Optional[Exception] = None
+        for prog_id in ("ETABSv1.Helper", "ETABSv2.Helper"):
+            try:
+                helper = comtypes.client.CreateObject(prog_id)
+                try:
+                    import comtypes.gen
+                    gen_mod = getattr(comtypes.gen, prog_id.split(".")[0], None)
+                    if gen_mod is not None and hasattr(gen_mod, "cHelper"):
+                        helper = helper.QueryInterface(gen_mod.cHelper)
+                except Exception:
+                    pass
+                return helper
+            except Exception as exc:
+                last_err = exc
+        raise EtabsAPIError(
+            "ایجاد شیء ETABSv1.Helper ناموفق بود. مطمئن شوید ETABS نصب است و comtypes صحیح اجرا می‌شود.",
+            context=f"_create_etabs_helper ({last_err})",
+        )
+
+    @staticmethod
+    def _list_etabs_pids_windows() -> List[Tuple[int, str]]:
+        """یافتن لیست تمام پروسه‌های باز ETABS.exe همراه با عنوان پنجره (فقط با کتابخانه‌های استاندارد پایتون)."""
+        import csv
+        import io
+        import subprocess
+        import sys
+
+        found: Dict[int, str] = {}
+        if sys.platform != "win32":
+            return []
+
+        # روش ۱: Windows EnumWindows + QueryFullProcessImageNameW (دقیق، بدون برش عنوان پنجره فارسی/انگلیسی)
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+            enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+            def _cb(hwnd, _lparam):
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                p_val = int(pid.value)
+                if p_val <= 0:
+                    return True
+                h_proc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, p_val)
+                if not h_proc:
+                    return True
+                try:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    sz = wintypes.DWORD(len(buf))
+                    if kernel32.QueryFullProcessImageNameW(h_proc, 0, buf, ctypes.byref(sz)):
+                        exe_name = Path(buf.value).name.lower()
+                        if exe_name == "etabs.exe":
+                            t_len = user32.GetWindowTextLengthW(hwnd)
+                            title = ""
+                            if t_len > 0:
+                                t_buf = ctypes.create_unicode_buffer(t_len + 2)
+                                user32.GetWindowTextW(hwnd, t_buf, t_len + 1)
+                                title = t_buf.value.strip()
+                            prev = found.get(p_val, "")
+                            if not prev or len(title) > len(prev):
+                                found[p_val] = title
+                finally:
+                    kernel32.CloseHandle(h_proc)
+                return True
+
+            user32.EnumWindows(enum_proc(_cb), 0)
+        except Exception:
+            pass
+
+        # روش ۲ (پشتیبان): tasklist استاندارد ویندوز برای یافتن هر ETABS.exe بدون پنجره قابل‌مشاهده
+        try:
+            res = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq ETABS.exe", "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=5,
+                creationflags=0x08000000,
+            )
+            for row in csv.reader(io.StringIO(res.stdout or "")):
+                if len(row) >= 2 and "etabs.exe" in row[0].lower():
+                    try:
+                        p_int = int(row[1].strip())
+                        found.setdefault(p_int, "")
+                    except ValueError:
+                        continue
+        except Exception:
+            pass
+
+        return sorted(found.items(), key=lambda kv: kv[0])
+
+    @classmethod
+    def list_open_etabs_instances(cls) -> List[Dict[str, Any]]:
+        """
+        فهرست تمام پنجره‌های در حال اجرای ETABS با نام دقیق فایل .edb، PID، نسخه و وضعیت قفل تحلیل.
+        از cHelper.GetObjectProcess (ETABS 20.2+) استفاده می‌کند و هیچ پنجره‌ای را نمی‌بندد.
+        """
+        pids = cls._list_etabs_pids_windows()
+        items: List[Dict[str, Any]] = []
+        helper = None
+        if pids:
+            try:
+                helper = cls._create_etabs_helper()
+            except Exception:
+                helper = None
+
+        for pid, win_title in pids:
+            info: Dict[str, Any] = {
+                "pid": int(pid),
+                "filename": "",
+                "full_path": "",
+                "window_title": win_title or f"ETABS (PID {pid})",
+                "version": "",
+                "locked": False,
+                "api_ready": False,
+            }
+            if helper is not None and hasattr(helper, "GetObjectProcess"):
+                try:
+                    obj = helper.GetObjectProcess("CSI.ETABS.API.ETABSObject", int(pid))
+                    if obj is not None and getattr(obj, "SapModel", None) is not None:
+                        sm = obj.SapModel
+                        info["api_ready"] = True
+                        try:
+                            fp = str(sm.GetModelFilename() or "")
+                            info["full_path"] = fp
+                            info["filename"] = Path(fp).name if fp else "(مدل ذخیره‌نشده)"
+                        except Exception:
+                            info["filename"] = "(نامشخص)"
+                        try:
+                            info["locked"] = bool(sm.GetModelIsLocked())
+                        except Exception:
+                            pass
+                        try:
+                            vr = sm.GetVersion()
+                            info["version"] = str(vr[0]) if isinstance(vr, (list, tuple)) else str(vr)
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
+            if not info["filename"]:
+                info["filename"] = win_title or f"ETABS (PID {pid})"
+            st_lbl = "تحلیل‌شده" if info["locked"] else ("باز" if info["api_ready"] else "فقط پنجره")
+            info["display"] = f"PID {info['pid']} | {info['filename']} ({st_lbl})"
+            items.append(info)
+
+        # فال‌بک: اگر GetObjectProcess/EnumWindows موردی نیافت (ETABS قدیمی)، اتصال عادی GetObject تست شود
+        if not items:
+            try:
+                cl_tmp = cls()
+                fp = cl_tmp.connect_active(enforce_kn_m=False)
+                locked = cl_tmp.is_model_locked()
+                ver = cl_tmp.version_str
+                cl_tmp.close(save=False)
+                fn = Path(fp).name if fp else "(مدل فعال)"
+                items.append({
+                    "pid": 0,
+                    "filename": fn,
+                    "full_path": fp,
+                    "window_title": fn,
+                    "version": ver,
+                    "locked": locked,
+                    "api_ready": True,
+                    "display": f"فعال (Auto) | {fn} ({'تحلیل‌شده' if locked else 'تحلیل‌نشده'})",
+                })
+            except Exception:
+                pass
+        return items
+
+    def connect_to_pid(self, pid: int, enforce_kn_m: bool = True) -> str:
+        """اتصال دقیق به یک پنجره خاص ETABS از طریق Process ID (بدون تداخل با سایر پنجره‌های باز!)."""
+        target_pid = int(pid)
+        if target_pid <= 0:
+            return self.connect_active(enforce_kn_m=enforce_kn_m)
+
+        helper = self._create_etabs_helper()
+        if not hasattr(helper, "GetObjectProcess"):
+            raise EtabsAPIError(
+                "نسخه ETABS یا Interface فعلی از GetObjectProcess پشتیبانی نمی‌کند (نیازمند ETABS 20.2+).",
+                context=f"connect_to_pid({target_pid})",
+            )
+        try:
+            obj = helper.GetObjectProcess("CSI.ETABS.API.ETABSObject", target_pid)
+        except Exception as exc:
+            raise EtabsAPIError(
+                f"اتصال به پنجره ETABS با PID={target_pid} ناموفق بود. مطمئن شوید پنجره باز است و سطح دسترسی Admin یکسان است.",
+                context=f"connect_to_pid ({exc})",
+            ) from exc
+
+        if obj is None or getattr(obj, "SapModel", None) is None:
+            raise EtabsAPIError(
+                f"پنجره ETABS با PID={target_pid} پاسخگو نبود (ممکن است بسته شده یا هنوز در حال بارگذاری باشد).",
+                context=f"connect_to_pid({target_pid})",
+            )
+
+        self.etabs_object = obj
+        self.sap_model = obj.SapModel
+        self.owns_instance = False
+        self.connected_pid = target_pid
+        self._bulk_section_cache = None
+        self._selected_output_key = None
+
+        self._detect_version()
+        if enforce_kn_m:
+            self.set_units(UNIT_KN_M_C)
+
+        fname = self.get_model_filename()
+        self.log.info(
+            f"اتصال دقیق به PID={target_pid} برقرار شد | ETABS {self.version_str} | واحد: {self.get_units_name()} | فایل: {fname}"
+        )
+        return fname
+
+    def connect_active(self, enforce_kn_m: bool = True, target_pid: Optional[int] = None) -> str:
+        """اتصال مستقل از نسخه به پنجره در حال اجرای ETABS (پشتیبانی از انتخاب PID مشخص)."""
+        if target_pid is not None and int(target_pid) > 0:
+            return self.connect_to_pid(int(target_pid), enforce_kn_m=enforce_kn_m)
         try:
             import comtypes.client
         except ImportError as exc:
@@ -107,6 +329,7 @@ class EtabsClient:
 
         self.sap_model = self.etabs_object.SapModel
         self.owns_instance = False
+        self.connected_pid = 0
         self._bulk_section_cache = None
         self._selected_output_key = None
 

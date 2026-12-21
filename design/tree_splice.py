@@ -29,6 +29,7 @@ from design.base import (
     round_up_mm,
     select_fillet_weld_size,
     select_plate_thickness_capped,
+    design_weld_access_hole,
 )
 
 
@@ -545,6 +546,12 @@ def design_tree_splice(
     checks.extend(wb_checks)
     warnings.extend(wb_warns)
 
+    # ۵) طراحی و کنترل سوراخ دسترسی جوشکاری دستک به ستون (بند ۱۰-۳-۲-۱۱-۵ — شکل ۱۰-۳-۲-۱)
+    wah = design_weld_access_hole(sec, "TREE_SPLICE", ductility=duc)
+    checks.append(CheckItem("سوراخ دسترسی جوش دستک (شکل ۱۰-۳-۲-۱)", wah["clause"], wah["alpha_deg"], 25.0, "deg", wah["summary_text"], passed=wah["is_ok"]))
+    if wah.get("heavy_section_gt40mm"):
+        warnings.append("بند ۱۰-۲-۹-۱-۴ / ۱۰-۳-۲-۱۱-۵: ضخامت ورق دستک بیش از ۴۰mm است — سنگ‌زنی لبه‌های سوراخ دسترسی (ناهمواری ≤ 13µm) الزامی است.")
+
     return ConnectionDesignResult(
         beam_name=beam.name,
         beam_label=beam.label,
@@ -572,6 +579,7 @@ def design_tree_splice(
             "Lh_m": round(demands.lh, 3),
             "sh_mm": 0.0,
             "stub_length_cm": flange_dict["stub_length_cm"],
+            "weld_access_hole": wah,
         },
         flange_connection=flange_dict,
         web_connection=web_dict,

@@ -130,8 +130,9 @@ def auto_map_loads(client: EtabsClient, existing: Optional[LoadMapping] = None) 
             if max_fx <= 1e-4 and max_fy <= 1e-4:
                 continue
 
-            is_tashdid = any(k in up_cb for k in ("TASH", "OMEGA", "OM_", "AMP", "OVER")) or (
-                max(max_fx, max_fy) >= 1.7
+            is_tashdid = (
+                bool(re.search(r"(^|[^A-Z])(TASH|TASHDID|OMEGA|OM0|OM_|AMP|AMPL|OVER|OVS|EMH|E_MH)([^A-Z]|$|\d)", up_cb))
+                or max(max_fx, max_fy) >= 1.7
             )
 
             if max_fx >= max_fy and max_fx > 0.0:
@@ -633,6 +634,8 @@ class ModelExtractor:
         auto_map: bool = True,
         extract_forces: bool = True,
         tashdid_edb_path: Optional[str] = None,
+        tashdid_source_mode: Optional[str] = None,
+        tashdid_pid: int = 0,
     ) -> StructuralModelSnapshot:
         """
         نقطه ورود اصلی فاز ۱:
@@ -740,13 +743,16 @@ class ModelExtractor:
                 self._extract_beam_gravity_forces(snap)
                 self._extract_column_forces(snap)
 
-            # پشتیبانی اختیاری از فایل تشدید جداگانه (در صورت انتخاب کاربر)
-            t_path = tashdid_edb_path or (
-                self.config.design.tashdid_edb_path
-                if self.config.design.tashdid_source_mode == "SEPARATE_EDB"
-                else ""
-            )
-            if t_path:
+            # پشتیبانی از ۳ منبع تشدیدیافته (پنجره دوم باز ETABS / فایل edb جداگانه / ترکیب داخل همین مدل)
+            t_mode = str(tashdid_source_mode or self.config.design.tashdid_source_mode or "SAME_MODEL_COMBO").upper()
+            t_pid = int(tashdid_pid or getattr(self.config.design, "tashdid_pid", 0) or 0)
+            t_path = tashdid_edb_path or (self.config.design.tashdid_edb_path if t_mode == "SEPARATE_EDB" else "")
+            if t_mode == "ACTIVE_INSTANCE" and t_pid > 0:
+                if t_pid == int(getattr(self.client, "connected_pid", 0) or 0):
+                    self.diag.warn("Extractor.Tashdid", "SamePID", "پنجره اصلی و تشدید یکسان انتخاب شده بودند؛ از ترکیب‌های همین مدل استفاده شد.")
+                else:
+                    self.extract_tashdid_from_active_instance(snap, t_pid)
+            elif t_mode == "SEPARATE_EDB" and t_path:
                 self.extract_tashdid_from_separate_edb(snap, t_path)
 
         self._extract_slabs_and_openings(snap)
@@ -997,60 +1003,274 @@ class ModelExtractor:
             # محاسبه پوش نیروی محوری تشدیدیافته از همین مدل (در صورت وجود ترکیب تشدید)
             self._populate_tashdid_envelopes(snap)
 
+    @staticmethod
+    def _detect_base_column_names(snap: StructuralModelSnapshot, xy_tol: float = 0.25, z_tol: float = 0.25) -> set:
+        """
+        تشخیص خودکار ستون‌های تکیه‌گاهی (متکی بر پی) در تمام ترازها — حتی پی‌های پله‌ای و زیرزمین‌های چندتراز.
+        هر ستونی که نقطه تحتانی آن (z_min) با سرِ هیچ ستون دیگری همپوشانی نداشته باشد، Base Column است.
+        """
+        tops: List[Tuple[float, float, float]] = []
+        bots: List[Tuple[str, float, float, float]] = []
+        for cname, col in snap.columns.items():
+            if col.coord_i[2] <= col.coord_j[2]:
+                bx, by, bz = col.coord_i
+                tx, ty, tz = col.coord_j
+            else:
+                bx, by, bz = col.coord_j
+                tx, ty, tz = col.coord_i
+            tops.append((tx, ty, tz))
+            bots.append((cname, bx, by, bz))
+
+        base_names = set()
+        for cname, bx, by, bz in bots:
+            has_below = any(
+                abs(bx - tx) <= xy_tol and abs(by - ty) <= xy_tol and abs(bz - tz) <= z_tol
+                for tx, ty, tz in tops
+            )
+            if not has_below:
+                base_names.add(cname)
+
+        for cname, col in snap.columns.items():
+            col.is_base_column = (cname in base_names)
+        return base_names
+
+    @staticmethod
+    def _reset_column_tashdid(snap: StructuralModelSnapshot) -> None:
+        for col in snap.columns.values():
+            col.pu_tashdid_x = {"start": 0.0, "mid": 0.0, "end": 0.0}
+            col.pu_tashdid_y = {"start": 0.0, "mid": 0.0, "end": 0.0}
+            col.pu_tashdid_comp_x = {"start": 0.0, "mid": 0.0, "end": 0.0}
+            col.pu_tashdid_comp_y = {"start": 0.0, "mid": 0.0, "end": 0.0}
+            col.pu_tashdid_tens_x = {"start": 0.0, "mid": 0.0, "end": 0.0}
+            col.pu_tashdid_tens_y = {"start": 0.0, "mid": 0.0, "end": 0.0}
+            col.tashdid_base_records = []
+
+    @staticmethod
+    def _update_col_tashdid_from_sf(
+        col: ColumnData,
+        sf: StationForces,
+        combo_name: str,
+        global_dir: str,
+        is_base_col: bool,
+        seen_base_keys: Optional[set] = None,
+    ) -> None:
+        """ثبت علامت‌دار فشار/کشش (ETABS: P<0 فشار، P>0 کشش) و رکورد هم‌زمان پای ستون‌های پی."""
+        is_x = (global_dir == "X")
+        comp_d = col.pu_tashdid_comp_x if is_x else col.pu_tashdid_comp_y
+        tens_d = col.pu_tashdid_tens_x if is_x else col.pu_tashdid_tens_y
+        leg_d = col.pu_tashdid_x if is_x else col.pu_tashdid_y
+        for pos in ("start", "mid", "end"):
+            comp_v, tens_v = sf.get_compression_tension_p(pos)
+            comp_d[pos] = max(comp_d[pos], round(comp_v, 3))
+            tens_d[pos] = max(tens_d[pos], round(tens_v, 3))
+            leg_d[pos] = comp_d[pos]
+
+        if is_base_col:
+            # ایستگاه واقعی کف ستون (حتی اگر محور محلی ستون برعکس رسم شده باشد!)
+            bot_pos = "start" if col.coord_i[2] <= col.coord_j[2] else "end"
+            for rec in sf.get_records_at_position(bot_pos):
+                rk = (col.name, combo_name, rec.get("step", ""))
+                if seen_base_keys is not None:
+                    if rk in seen_base_keys:
+                        continue
+                    seen_base_keys.add(rk)
+                entry = {"combo": combo_name, "dir": global_dir}
+                entry.update(rec)
+                col.tashdid_base_records.append(entry)
+
     def _populate_tashdid_envelopes(self, snap: StructuralModelSnapshot) -> None:
         lm = snap.load_mapping
         tx_list = lm.tashdid_x_combos or lm.quake_x_combos
         ty_list = lm.tashdid_y_combos or lm.quake_y_combos
+        used_fallback = (not lm.tashdid_x_combos and bool(lm.quake_x_combos)) or (not lm.tashdid_y_combos and bool(lm.quake_y_combos))
 
         if not lm.tashdid_x_combos and lm.quake_x_combos:
             self.diag.warn(
                 "Extractor.Tashdid", "Tashdid_X",
-                "ترکیب‌بار تشدیدیافته X یافت نشد؛ موقتاً پوش ترکیب لرزه‌ای عادی X ذخیره شد.",
-                hint="یا ترکیب‌بار تشدید (Ω0) را در مدل بسازید یا مسیر فایل tashdid.edb را در تنظیمات بدهید.",
+                "ترکیب‌بار تشدیدیافته X یافت نشد؛ موقتاً پوش ترکیب لرزه‌ای عادی X (با حفظ علامت فشار/کشش) ذخیره شد.",
+                hint="یا ترکیب‌بار تشدید (Ω0) را در مدل بسازید، یا پنجره دوم ETABS تشدید را انتخاب کنید، یا مسیر tashdid.edb را بدهید.",
+            )
+        if not lm.tashdid_y_combos and lm.quake_y_combos:
+            self.diag.warn(
+                "Extractor.Tashdid", "Tashdid_Y",
+                "ترکیب‌بار تشدیدیافته Y یافت نشد؛ موقتاً پوش ترکیب لرزه‌ای عادی Y (با حفظ علامت فشار/کشش) ذخیره شد.",
+                hint="یا ترکیب‌بار تشدید (Ω0) را در مدل بسازید، یا پنجره دوم ETABS تشدید را انتخاب کنید، یا مسیر tashdid.edb را بدهید.",
             )
 
-        for col in snap.columns.values():
-            for pos in ("start", "mid", "end"):
-                vals_x = [col.forces_by_combo[cb].get_abs("P", pos) for cb in tx_list if cb in col.forces_by_combo]
-                vals_y = [col.forces_by_combo[cb].get_abs("P", pos) for cb in ty_list if cb in col.forces_by_combo]
-                col.pu_tashdid_x[pos] = round(max(vals_x), 3) if vals_x else 0.0
-                col.pu_tashdid_y[pos] = round(max(vals_y), 3) if vals_y else 0.0
+        base_cols = self._detect_base_column_names(snap)
+        self._reset_column_tashdid(snap)
+        seen_keys: set = set()
+        for cname, col in snap.columns.items():
+            is_bc = cname in base_cols
+            for cb in tx_list:
+                sf = col.forces_by_combo.get(cb)
+                if sf is not None:
+                    self._update_col_tashdid_from_sf(col, sf, cb, "X", is_bc, seen_keys)
+            for cb in ty_list:
+                sf = col.forces_by_combo.get(cb)
+                if sf is not None:
+                    self._update_col_tashdid_from_sf(col, sf, cb, "Y", is_bc, seen_keys)
 
-    def extract_tashdid_from_separate_edb(self, snap: StructuralModelSnapshot, edb_path: str) -> None:
-        """
-        خواندن خودکار Pu تشدیدیافته از یک فایل .edb جداگانه در پس‌زمینه
-        (جایگزین اجرای دستی get_tashdid.py و بستن/باز کردن مدل!).
-        """
-        with debug_step(f"استخراج Pu تشدید از فایل جداگانه: {edb_path}", "Extractor.Tashdid"):
+        snap.tashdid_source_info = {
+            "mode": "SAME_MODEL_COMBO",
+            "source_file": snap.model_filename,
+            "pid": int(getattr(self.client, "connected_pid", 0) or 0),
+            "tx_combos": list(tx_list),
+            "ty_combos": list(ty_list),
+            "is_fallback_normal_quake": used_fallback,
+            "base_columns_count": len(base_cols),
+            "base_records_count": sum(len(c.tashdid_base_records) for c in snap.columns.values()),
+            "sign_convention": "ETABS: P<0 Compression, P>0 Tension",
+        }
+
+    def _extract_tashdid_from_client(
+        self,
+        snap: StructuralModelSnapshot,
+        t_client: EtabsClient,
+        source_mode: str,
+        source_label: str,
+        target_pid: int = 0,
+    ) -> Dict[str, Any]:
+        """استخراج مشترک و کامل نیروهای علامت‌دار تشدیدیافته و رکوردهای هم‌زمان پای ستون از هر کلاینت ETABS."""
+        if not t_client.is_model_locked():
+            self.diag.warn(
+                "Extractor.Tashdid", source_label,
+                f"مدل تشدید ({source_label}) قفل/تحلیل نیست؛ استخراج نیروهای تشدید رد شد.",
+                hint="ابتدا Run Analysis را روی مدل تشدیدیافته اجرا کنید.",
+            )
+            return {"ok": False, "reason": "unlocked"}
+
+        bg_map = auto_map_loads(t_client)
+        tx_combos = bg_map.tashdid_x_combos or bg_map.quake_x_combos or snap.load_mapping.quake_x_combos
+        ty_combos = bg_map.tashdid_y_combos or bg_map.quake_y_combos or snap.load_mapping.quake_y_combos
+        used_fallback = (not bg_map.tashdid_x_combos and bool(bg_map.quake_x_combos)) or (not bg_map.tashdid_y_combos and bool(bg_map.quake_y_combos))
+
+        base_cols = self._detect_base_column_names(snap)
+        self._reset_column_tashdid(snap)
+        seen_keys: set = set()
+        matched_set = set()
+
+        for g_dir, cb_list in (("X", tx_combos), ("Y", ty_combos)):
+            for cb in cb_list:
+                if not t_client.select_output_case_or_combo(cb, is_combo=True):
+                    continue
+                for cname, col in snap.columns.items():
+                    sf = t_client.get_frame_forces(cname, cb, is_combo=True)
+                    if sf is None:
+                        continue
+                    matched_set.add(cname)
+                    self._update_col_tashdid_from_sf(col, sf, cb, g_dir, cname in base_cols, seen_keys)
+
+        matched_cols = len(matched_set)
+        info = {
+            "mode": source_mode,
+            "source_file": t_client.get_model_filename() or source_label,
+            "pid": int(target_pid or getattr(t_client, "connected_pid", 0) or 0),
+            "tx_combos": list(tx_combos),
+            "ty_combos": list(ty_combos),
+            "is_fallback_normal_quake": used_fallback,
+            "matched_columns": matched_cols,
+            "base_columns_count": len(base_cols),
+            "base_records_count": sum(len(c.tashdid_base_records) for c in snap.columns.values()),
+            "sign_convention": "ETABS: P<0 Compression, P>0 Tension",
+        }
+        snap.tashdid_source_info = info
+        self.log.info(
+            f"تشدیدیافته ({source_mode}) ثبت شد | ستون‌ها: {matched_cols}/{len(snap.columns)} | "
+            f"ستون‌های پی: {len(base_cols)} ({info['base_records_count']} رکورد هم‌زمان) | "
+            f"TX={len(tx_combos)}, TY={len(ty_combos)}"
+        )
+        return info
+
+    def extract_tashdid_from_active_instance(self, snap: StructuralModelSnapshot, target_pid: int) -> Dict[str, Any]:
+        """خواندن نیروهای تشدیدیافته از پنجره دومِ هم‌اکنون باز ETABS (از طریق PID — بدون بستن پنجره!)."""
+        with debug_step(f"استخراج نیروهای تشدید از پنجره باز ETABS (PID={target_pid})", "Extractor.Tashdid"):
+            t_client = EtabsClient()
+            try:
+                t_client.connect_to_pid(int(target_pid), enforce_kn_m=True)
+                return self._extract_tashdid_from_client(
+                    snap, t_client, "ACTIVE_INSTANCE", f"PID:{target_pid}", target_pid=int(target_pid),
+                )
+            finally:
+                # owns_instance=False است؛ فقط ارجاع COM آزاد می‌شود و پنجره کاربر باز می‌ماند!
+                t_client.close(save=False)
+
+    def extract_tashdid_from_separate_edb(self, snap: StructuralModelSnapshot, edb_path: str) -> Dict[str, Any]:
+        """خواندن خودکار نیروهای علامت‌دار تشدیدیافته و رکوردهای پای ستون از یک فایل .edb جداگانه در پس‌زمینه."""
+        with debug_step(f"استخراج نیروهای تشدید از فایل جداگانه: {edb_path}", "Extractor.Tashdid"):
             bg_client = EtabsClient()
             try:
                 bg_client.open_file_in_background(edb_path, visible=False)
-                bg_map = auto_map_loads(bg_client)
-                tx_combos = bg_map.tashdid_x_combos or bg_map.quake_x_combos or snap.load_mapping.quake_x_combos
-                ty_combos = bg_map.tashdid_y_combos or bg_map.quake_y_combos or snap.load_mapping.quake_y_combos
-
-                for col in snap.columns.values():
-                    col.pu_tashdid_x = {"start": 0.0, "mid": 0.0, "end": 0.0}
-                    col.pu_tashdid_y = {"start": 0.0, "mid": 0.0, "end": 0.0}
-
-                for cb in tx_combos:
-                    if not bg_client.select_output_case_or_combo(cb, is_combo=True):
-                        continue
-                    for cname, col in snap.columns.items():
-                        sf = bg_client.get_frame_forces(cname, cb, is_combo=True)
-                        if sf is None:
-                            continue
-                        for pos in ("start", "mid", "end"):
-                            col.pu_tashdid_x[pos] = max(col.pu_tashdid_x[pos], round(sf.get_abs("P", pos), 3))
-
-                for cb in ty_combos:
-                    if not bg_client.select_output_case_or_combo(cb, is_combo=True):
-                        continue
-                    for cname, col in snap.columns.items():
-                        sf = bg_client.get_frame_forces(cname, cb, is_combo=True)
-                        if sf is None:
-                            continue
-                        for pos in ("start", "mid", "end"):
-                            col.pu_tashdid_y[pos] = max(col.pu_tashdid_y[pos], round(sf.get_abs("P", pos), 3))
+                return self._extract_tashdid_from_client(
+                    snap, bg_client, "SEPARATE_EDB", str(edb_path), target_pid=0,
+                )
             finally:
                 bg_client.close(save=False)
+    @staticmethod
+    def merge_tashdid_from_snapshot_json(snap: StructuralModelSnapshot, tashdid_json_path: str) -> Dict[str, Any]:
+        """
+        حالت کاملاً آفلاین (SEPARATE_SNAPSHOT): ادغام نیروهای علامت‌دار تشدیدیافته و رکوردهای پای ستون
+        از یک فایل Snapshot JSON دوم (مربوط به مدل تشدید) به داخل Snapshot اصلی بدون نیاز به باز بودن ETABS!
+        """
+        from pathlib import Path as _Path
+        p = _Path(tashdid_json_path)
+        if not p.exists():
+            raise FileNotFoundError(f"فایل Snapshot تشدید یافت نشد: {p}")
+
+        t_snap = StructuralModelSnapshot.load_json(p)
+        t_lm = t_snap.load_mapping
+        tx_combos = t_lm.tashdid_x_combos or t_lm.quake_x_combos or snap.load_mapping.tashdid_x_combos or snap.load_mapping.quake_x_combos
+        ty_combos = t_lm.tashdid_y_combos or t_lm.quake_y_combos or snap.load_mapping.tashdid_y_combos or snap.load_mapping.quake_y_combos
+        used_fallback = (not t_lm.tashdid_x_combos and bool(t_lm.quake_x_combos)) or (not t_lm.tashdid_y_combos and bool(t_lm.quake_y_combos))
+
+        base_cols = ModelExtractor._detect_base_column_names(snap)
+        ModelExtractor._reset_column_tashdid(snap)
+        seen_keys: set = set()
+        matched_set = set()
+
+        for cname, col in snap.columns.items():
+            t_col = t_snap.columns.get(cname)
+            if t_col is None:
+                continue
+            is_bc = cname in base_cols
+            had_sf = False
+            for g_dir, cb_list in (("X", tx_combos), ("Y", ty_combos)):
+                for cb in cb_list:
+                    sf = t_col.forces_by_combo.get(cb)
+                    if sf is not None:
+                        had_sf = True
+                        matched_set.add(cname)
+                        ModelExtractor._update_col_tashdid_from_sf(col, sf, cb, g_dir, is_bc, seen_keys)
+
+            # فال‌بک: اگر در Snapshot تشدید فقط پوش‌های آماده ذخیره شده بودند (بدون forces_by_combo)
+            if not had_sf:
+                has_pre = any(
+                    float(v or 0.0) > 0.0
+                    for d in (t_col.pu_tashdid_comp_x, t_col.pu_tashdid_comp_y, t_col.pu_tashdid_x, t_col.pu_tashdid_y)
+                    for v in d.values()
+                )
+                if has_pre:
+                    matched_set.add(cname)
+                    col.pu_tashdid_x = dict(t_col.pu_tashdid_x)
+                    col.pu_tashdid_y = dict(t_col.pu_tashdid_y)
+                    col.pu_tashdid_comp_x = dict(t_col.pu_tashdid_comp_x)
+                    col.pu_tashdid_comp_y = dict(t_col.pu_tashdid_comp_y)
+                    col.pu_tashdid_tens_x = dict(t_col.pu_tashdid_tens_x)
+                    col.pu_tashdid_tens_y = dict(t_col.pu_tashdid_tens_y)
+                    if is_bc and t_col.tashdid_base_records:
+                        col.tashdid_base_records = [dict(r) for r in t_col.tashdid_base_records]
+
+        info = {
+            "mode": "SEPARATE_SNAPSHOT",
+            "source_file": str(p),
+            "pid": 0,
+            "tx_combos": list(tx_combos),
+            "ty_combos": list(ty_combos),
+            "is_fallback_normal_quake": used_fallback,
+            "matched_columns": len(matched_set),
+            "base_columns_count": len(base_cols),
+            "base_records_count": sum(len(c.tashdid_base_records) for c in snap.columns.values()),
+            "sign_convention": "ETABS: P<0 Compression, P>0 Tension",
+        }
+        snap.tashdid_source_info = info
+        return info

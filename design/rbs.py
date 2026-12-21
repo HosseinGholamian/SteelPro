@@ -32,6 +32,7 @@ from design.base import (
     round_up_mm,
     select_fillet_weld_size,
     snap_plate_thickness_m,
+    design_weld_access_hole,
     get_allowed_bolts,
 )
 
@@ -322,6 +323,12 @@ def design_rbs(beam: BeamData, params: DesignParameters, ductility: Optional[str
     checks.extend(web_checks)
     warnings.extend(web_warns)
 
+    # ۶) طراحی و کنترل سوراخ دسترسی جوشکاری بال به ستون (بند ۱۰-۳-۷-۲-۱ (۶) ← بند ۱۰-۲-۹-۱-۴)
+    wah = design_weld_access_hole(sec, "RBS", ductility=duc)
+    checks.append(CheckItem("سوراخ دسترسی جوشکاری (شکل ۱۰-۲-۹-۷)", wah["clause"], wah["l_mm"], max(40.0, 1.5 * tw * 1000.0), "mm", wah["summary_text"], passed=wah["is_ok"]))
+    if wah.get("heavy_section_gt40mm"):
+        warnings.append("بند ۱۰-۲-۹-۱-۴: ضخامت ورق بیش از ۴۰mm است — سنگ‌زنی لبه‌های برش حرارتی سوراخ دسترسی تا فلز صاف و براق الزامی است.")
+
     return ConnectionDesignResult(
         beam_name=beam.name,
         beam_label=beam.label,
@@ -351,6 +358,7 @@ def design_rbs(beam: BeamData, params: DesignParameters, ductility: Optional[str
             "sh_mm": round(sh * 1000.0, 1),
             "Lh_m": round(demands.lh, 3),
             "dims_in_range": dims_ok,
+            "weld_access_hole": wah,
         },
         flange_connection={
             "flange_weld_to_column": "CJP (جوش شیاری با نفوذ کامل)",

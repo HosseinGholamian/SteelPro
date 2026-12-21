@@ -165,6 +165,12 @@ const SVGDrawers = (() => {
       parts += _dimH(a, a + b, -d / 2 - fs * 1.2, `b=${b}`, fs * 0.85);
       parts += _dimH(0, sh, -d / 2 - fs * 2.6, `sh=${sh.toFixed(0)} mm`, fs * 0.9, '#f97316');
       parts += _leader(sh, -d / 2 + tf * 0.7, sh + d * 0.25, -d / 2 - fs * 3.8, sh + d * 0.45, `RBS Cut: c=${c}mm, R=${R}mm (CJP Flange)`, fs * 0.85, '#ef4444');
+      const wahR = (r.geometry && r.geometry.weld_access_hole) || null;
+      if (wahR && wahR.required) {
+        const wl = wahR.l_mm || 45, wh = wahR.h_mm || 25, wl2 = wahR.l2_mm || 14;
+        parts += `<path d="M 0 ${-d / 2 + tf} L ${wl2} ${-d / 2 + tf} Q ${wl} ${-d / 2 + tf + wh * 0.4} ${wl - 8} ${-d / 2 + tf + wh} L 0 ${-d / 2 + tf + wh} Z" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="2"/>`;
+        parts += `<path d="M 0 ${d / 2 - tf} L ${wl2} ${d / 2 - tf} Q ${wl} ${d / 2 - tf - wh * 0.4} ${wl - 8} ${d / 2 - tf - wh} L 0 ${d / 2 - tf - wh} Z" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="2"/>`;
+      }
 
       const hwp = wb.plate_height_mm || d * 0.72, wwp = wb.plate_width_mm || 120;
       parts += `<rect x="0" y="${-hwp / 2}" width="${wwp}" height="${hwp}" fill="#10b981" fill-opacity="0.82" stroke="#ecfdf5" stroke-width="2"/>`;
@@ -210,6 +216,12 @@ const SVGDrawers = (() => {
       // TREE_SPLICE
       const stub = fl.stub_length_mm || d * 1.4, lsp = fl.plate_total_length_mm || 520;
       const tpt = fl.tp_top_mm || 20, tpb = fl.tp_bottom_mm || 20;
+      const wahT = (r.geometry && r.geometry.weld_access_hole) || null;
+      if (wahT && wahT.required) {
+        const wl = wahT.l_mm || 60, wh = wahT.h_mm || 25, wl2 = wahT.l2_mm || 20;
+        parts += `<path d="M 0 ${-d / 2 + tf} L ${wl2} ${-d / 2 + tf} Q ${wl} ${-d / 2 + tf + wh * 0.4} ${wl - 8} ${-d / 2 + tf + wh} L 0 ${-d / 2 + tf + wh} Z" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="2"/>`;
+        parts += `<path d="M 0 ${d / 2 - tf} L ${wl2} ${d / 2 - tf} Q ${wl} ${d / 2 - tf - wh * 0.4} ${wl - 8} ${d / 2 - tf - wh} L 0 ${d / 2 - tf - wh} Z" fill="var(--canvas-bg)" stroke="#facc15" stroke-width="2"/>`;
+      }
       parts += `<line x1="${stub}" y1="${-d / 2}" x2="${stub}" y2="${d / 2}" stroke="var(--canvas-bg)" stroke-width="${Math.max(8, d * 0.015)}"/>`;
       parts += `<line x1="${stub}" y1="${-d / 2}" x2="${stub}" y2="${d / 2}" stroke="#94a3b8" stroke-dasharray="10,7" stroke-width="2"/>`;
       const xsp = stub - lsp / 2;

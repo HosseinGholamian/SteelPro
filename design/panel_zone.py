@@ -306,7 +306,7 @@ def _evaluate_panel_zone_direction(
     q_combos = lm.quake_x_combos if global_dir == "X" else lm.quake_y_combos
     pu_col = get_column_envelope_component(col_bot, q_combos, "P", "end")
     if pu_col <= 1e-6:
-        pu_col = col_bot.pu_tashdid_x["end"] if global_dir == "X" else col_bot.pu_tashdid_y["end"]
+        pu_col = col_bot.get_scwb_pu(global_dir, "end")
 
     py_col = col_bot.section.area * fy_c if col_bot.section.area > 0 else 1.0
     mr_ortho = 0.0

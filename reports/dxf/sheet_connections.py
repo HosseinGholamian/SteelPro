@@ -130,6 +130,12 @@ def _draw_2d_plan_and_elev(
         for dx in (-110.0, -50.0, 50.0, 110.0):
             for dy in (-110.0, -37.0, 37.0, 110.0):
                 space.add_blockref("BLK_BOLT", (xs + dx, y_elev + dy), dxfattribs={"xscale": 24.0, "yscale": 24.0, "layer": "S-BOLT"})
+        # سوراخ‌های دسترسی جوشکاری دستک به ستون (بند ۱۰-۳-۲-۱۱-۵ — شکل ۱۰-۳-۲-۱)
+        for _sy in (1.0, -1.0):
+            _yi = y_elev + _sy * (bd / 2.0 - btf)
+            _pts_wah = [(bx0, _yi), (bx0 + 24.0, _yi), (bx0 + 62.0, _yi - _sy * 26.0), (bx0 + 52.0, _yi - _sy * 36.0), (bx0, _yi - _sy * 36.0)]
+            space.add_lwpolyline(_pts_wah, close=True, dxfattribs={"layer": "S-WELD-DIM"})
+        add_leader_callout(space, (bx0 + 42.0, y_elev + bd / 2.0 - btf - 20.0), (bx0 + 170.0, y_elev + bd / 2.0 + 165.0), 320.0, "WELD ACCESS HOLE (10-3-2-11-5)", text_h=20.0)
         add_linear_dim(space, (bx0, y_elev - bd / 2.0 - 24.0), (xs, y_elev - bd / 2.0 - 24.0), distance=-120.0, angle=0.0, dimstyle="DIM_1_10", override_text="L_stub")
     elif conn_type in ("BFP", "WFP"):
         lp = 620.0
@@ -145,9 +151,15 @@ def _draw_2d_plan_and_elev(
         else:
             add_fillet_weld_symbol(space, (bx0 + lp * 0.5, y_elev + bd / 2.0), dir_x=1.0, dir_y=1.0, aw_mm=10.0, scale=0.85)
     else:  # RBS
-        _draw_rect(space, bx0, y_elev - bd * 0.35, 145.0, bd * 0.70, layer="S-STEEL-SEC")
-        for dy in (-115.0, -38.0, 38.0, 115.0):
+        _draw_rect(space, bx0, y_elev - bd * 0.31, 145.0, bd * 0.62, layer="S-STEEL-SEC")
+        for dy in (-100.0, -34.0, 34.0, 100.0):
             space.add_blockref("BLK_BOLT", (bx0 + 85.0, y_elev + dy), dxfattribs={"xscale": 24.0, "yscale": 24.0, "layer": "S-BOLT"})
+        # سوراخ‌های دسترسی جوشکاری بال به ستون (بند ۱۰-۲-۹-۱-۴ — شکل ۱۰-۲-۹-۷)
+        for _sy in (1.0, -1.0):
+            _yi = y_elev + _sy * (bd / 2.0 - btf)
+            _pts_wah = [(bx0, _yi), (bx0 + 18.0, _yi), (bx0 + 48.0, _yi - _sy * 22.0), (bx0 + 38.0, _yi - _sy * 32.0), (bx0, _yi - _sy * 32.0)]
+            space.add_lwpolyline(_pts_wah, close=True, dxfattribs={"layer": "S-WELD-DIM"})
+        add_leader_callout(space, (bx0 + 35.0, y_elev + bd / 2.0 - btf - 18.0), (bx0 + 165.0, y_elev + bd / 2.0 + 165.0), 320.0, "WELD ACCESS HOLE (10-2-9-1-4)", text_h=20.0)
 
     add_detail_title(space, "SIDE VIEW (ELEVATION)", "Sc. 1:10", x0 + (cw + blen) * 0.45, y_elev - col_h / 2.0 - 140.0, 740.0, title_h=34.0)
 
@@ -250,8 +262,8 @@ def _build_schedule_rows_for_conn_type(
     rows: List[List[Any]] = []
 
     if ctype == "RBS":
-        headers = ["TYPE ID", "BEAM SEC", "QTY", "a(mm)", "b(mm)", "c(mm)", "R(mm)", "sh(mm)", "WEB PLATE", "WEB BOLTS", "WELD"]
-        widths = [520, 620, 290, 340, 340, 320, 410, 380, 560, 560, 460]
+        headers = ["TYPE ID", "BEAM SEC", "QTY", "a(mm)", "b(mm)", "c(mm)", "R(mm)", "sh(mm)", "WEB PL", "WEB BOLTS", "WELD", "ACCESS HOLE"]
+        widths = [480, 560, 250, 310, 310, 290, 360, 340, 480, 480, 380, 560]
         for g in grp_list:
             r = g.design_result
             gm, wb = r.geometry, r.web_connection
@@ -262,11 +274,12 @@ def _build_schedule_rows_for_conn_type(
                 f"PL{wb.get('plate_height_mm', 0):.0f}x{wb.get('plate_thickness_mm', 0):.0f}",
                 f"{wb.get('bolt_count', 0)}x{wb.get('bolt_type', '')}",
                 "CJP" if wb.get("web_mode") == "CJP_WELDED_WEB" else f"2x{wb.get('weld_aw_mm', 0):.0f}",
+                (lambda _w: f"{_w.get('l_mm',0):.0f}x{_w.get('h_mm',0):.0f} R{_w.get('R_mm',10):.0f}" if _w.get("required") else "-")(gm.get("weld_access_hole") or {}),
             ])
 
     elif ctype == "TREE_SPLICE":
-        headers = ["TYPE ID", "BEAM SEC", "QTY", "STUB(cm)", "L_SP(mm)", "OUT/IN PL", "STEEL", "FL BOLTS/S", "WEB PL", "WEB BOLTS/S"]
-        widths = [540, 600, 290, 430, 450, 520, 400, 520, 520, 530]
+        headers = ["TYPE ID", "BEAM SEC", "QTY", "STUB(cm)", "L_SP(mm)", "OUT/IN PL", "STEEL", "FL BOLTS/S", "WEB PL", "WEB BOLTS/S", "ACCESS HOLE"]
+        widths = [480, 540, 250, 370, 390, 460, 340, 460, 440, 490, 580]
         for g in grp_list:
             r = g.design_result
             fl, wb = r.flange_connection, r.web_connection
@@ -280,6 +293,7 @@ def _build_schedule_rows_for_conn_type(
                 f"{fl.get('n_bolts_per_side', 0)}x{fl.get('bolt_type', '')}",
                 f"2xPL{wb.get('splice_plate_thickness_mm', 0):.0f}",
                 f"{wb.get('bolt_rows_per_side', 0)}x{wb.get('bolt_cols_per_side', 0)} {wb.get('bolt_type', '')}",
+                (lambda _w: f"{_w.get('l_mm',0):.0f}x{_w.get('h_mm',0):.0f} R{_w.get('R_mm',10):.0f}" if _w.get("required") else "-")((r.geometry or {}).get("weld_access_hole") or {}),
             ])
 
     elif ctype == "BFP":

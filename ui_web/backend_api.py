@@ -240,6 +240,9 @@ class SteelConnBridgeAPI:
             "sections_total": len(s.sections),
             "sections_valid": valid_sec,
             "stories": stories,
+            "base_columns_total": sum(1 for c in s.columns.values() if getattr(c, "is_base_column", False)),
+            "tashdid_records_total": sum(len(getattr(c, "tashdid_base_records", []) or []) for c in s.columns.values()),
+            "tashdid_source_info": dict(getattr(s, "tashdid_source_info", None) or {}),
         }
 
     def _get_sorted_stories(self) -> List[str]:
@@ -283,11 +286,73 @@ class SteelConnBridgeAPI:
     # ==========================================================================
     # ۲. منوی ۱: اتصال به ETABS، Snapshot آفلاین و نگاشت تعاملی بارها
     # ==========================================================================
-    def connect_etabs_and_inspect(self) -> Dict[str, Any]:
+    def list_open_etabs_instances(self) -> Dict[str, Any]:
+        """فهرست زنده تمام پنجره‌های باز ETABS (با PID، نام فایل .edb و وضعیت تحلیل)."""
         try:
             with _ComContext():
+                items = EtabsClient.list_open_etabs_instances()
+            return _ok({"instances": items})
+        except Exception as exc:
+            self.log.error(f"خطا در شناسایی پنجره‌های باز ETABS: {exc}")
+            return _err(exc)
+
+    def import_tashdid_into_loaded_snapshot(
+        self,
+        mode: str = "ACTIVE_INSTANCE",
+        pid: int = 0,
+        edb_path: str = "",
+    ) -> Dict[str, Any]:
+        """وارد کردن مستقیم نیروهای علامت‌دار تشدید و رکوردهای پای ستون به Snapshot فعلی بدون استخراج مجدد کل مدل."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل را استخراج یا یک Snapshot آفلاین بارگذاری کنید.")
+            t_mode = str(mode or "ACTIVE_INSTANCE").upper().strip()
+            t_pid = int(pid or 0)
+            t_path = str(edb_path or "").strip()
+
+            with _ComContext():
+                ext = ModelExtractor(EtabsClient(), config=self.config)
+                if t_mode == "ACTIVE_INSTANCE":
+                    if t_pid <= 0:
+                        return _err("لطفاً پنجره دوم باز ETABS (مدل تشدید) را از لیست انتخاب کنید.")
+                    info = ext.extract_tashdid_from_active_instance(self.snapshot, t_pid)
+                elif t_mode == "SEPARATE_EDB":
+                    if not t_path:
+                        return _err("لطفاً مسیر فایل .edb مدل تشدید را انتخاب کنید.")
+                    info = ext.extract_tashdid_from_separate_edb(self.snapshot, t_path)
+                elif t_mode == "SEPARATE_SNAPSHOT":
+                    if not t_path:
+                        return _err("لطفاً مسیر فایل Snapshot تشدید (.json) را انتخاب کنید.")
+                    info = ModelExtractor.merge_tashdid_from_snapshot_json(self.snapshot, t_path)
+                elif t_mode == "SAME_MODEL_COMBO":
+                    ext._populate_tashdid_envelopes(self.snapshot)
+                    info = dict(self.snapshot.tashdid_source_info)
+                else:
+                    return _err(f"منبع تشدید نامعتبر است: {t_mode}")
+
+            if info.get("ok") is False:
+                return _err("مدل تشدید قفل/تحلیل نیست؛ ابتدا Run Analysis را در ETABS تشدید انجام دهید.")
+            self.config.design.tashdid_source_mode = t_mode
+            self.config.design.tashdid_pid = t_pid
+            if t_path:
+                self.config.design.tashdid_edb_path = t_path
+            return _ok({
+                "tashdid_info": info,
+                "snapshot_summary": self._get_snapshot_summary(),
+                "loads_payload": self._build_loads_payload(),
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در وارد کردن نیروهای تشدید: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def connect_etabs_and_inspect(self, target_pid: Optional[int] = None) -> Dict[str, Any]:
+        try:
+            with _ComContext():
+                open_insts = EtabsClient.list_open_etabs_instances()
                 cl = EtabsClient()
-                fname = cl.connect_active(enforce_kn_m=True)
+                pid_use = int(target_pid or 0)
+                fname = cl.connect_active(enforce_kn_m=True, target_pid=pid_use if pid_use > 0 else None)
                 patterns = cl.get_load_patterns()
                 cases = cl.get_load_cases()
                 combos = cl.get_load_combos()
@@ -301,13 +366,16 @@ class SteelConnBridgeAPI:
                 "filename": Path(fname).name if fname else "",
                 "full_path": fname,
                 "locked": locked,
+                "pid": int(getattr(cl, "connected_pid", 0) or 0),
             }
+            self.config.design.primary_etabs_pid = int(self._etabs_info["pid"])
             self._available_patterns = patterns
             self._available_cases = cases
             self._available_combos = combos
             self.config.load_mapping = lm
             return _ok({
                 "etabs_info": self._etabs_info,
+                "open_instances": open_insts,
                 "loads_payload": self._build_loads_payload(),
             })
         except Exception as exc:
@@ -355,7 +423,20 @@ class SteelConnBridgeAPI:
             },
             "tashdid_mode": self.config.design.tashdid_source_mode,
             "tashdid_edb_path": self.config.design.tashdid_edb_path,
+            "tashdid_pid": int(getattr(self.config.design, "tashdid_pid", 0) or 0),
+            "primary_etabs_pid": int(getattr(self.config.design, "primary_etabs_pid", 0) or 0),
         }
+
+    def browse_tashdid_snapshot(self) -> Dict[str, Any]:
+        try:
+            fpath = self._open_file_dialog("انتخاب فایل Snapshot تشدید (JSON آفلاین)", ("JSON Snapshot (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            self.config.design.tashdid_edb_path = fpath
+            self.config.design.tashdid_source_mode = "SEPARATE_SNAPSHOT"
+            return _ok({"path": fpath})
+        except Exception as exc:
+            return _err(exc)
 
     def browse_tashdid_edb(self) -> Dict[str, Any]:
         try:
@@ -404,6 +485,9 @@ class SteelConnBridgeAPI:
             self.config.load_mapping = lm
             self.config.design.tashdid_source_mode = str(payload.get("tashdid_mode", "SAME_MODEL_COMBO"))
             self.config.design.tashdid_edb_path = str(payload.get("tashdid_edb_path", "")).strip()
+            self.config.design.tashdid_pid = int(payload.get("tashdid_pid", 0) or 0)
+            if payload.get("primary_etabs_pid") is not None:
+                self.config.design.primary_etabs_pid = int(payload.get("primary_etabs_pid", 0) or 0)
             if self.snapshot is not None:
                 self.snapshot.load_mapping = lm
 
@@ -415,23 +499,25 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
-    def extract_full_from_etabs(self, extract_forces: bool = True) -> Dict[str, Any]:
+    def extract_full_from_etabs(self, extract_forces: bool = True, primary_pid: Optional[int] = None) -> Dict[str, Any]:
         try:
-            tash_path = (
-                self.config.design.tashdid_edb_path
-                if self.config.design.tashdid_source_mode == "SEPARATE_EDB"
-                and self.config.design.tashdid_edb_path
-                else None
-            )
+            t_mode = str(self.config.design.tashdid_source_mode or "SAME_MODEL_COMBO").upper()
+            t_pid = int(getattr(self.config.design, "tashdid_pid", 0) or 0)
+            t_path = self.config.design.tashdid_edb_path if (t_mode == "SEPARATE_EDB" and self.config.design.tashdid_edb_path) else None
+            p_pid = int(primary_pid or getattr(self.config.design, "primary_etabs_pid", 0) or self._etabs_info.get("pid", 0) or 0)
+            if t_mode == "ACTIVE_INSTANCE" and t_pid > 0 and p_pid > 0 and t_pid == p_pid:
+                return _err("پنجره اصلی ETABS و پنجره تشدیدیافته نباید یکی باشند! لطفاً دو پنجره متفاوت انتخاب کنید.")
             with _ComContext():
                 cl = EtabsClient()
-                cl.connect_active(enforce_kn_m=True)
+                cl.connect_active(enforce_kn_m=True, target_pid=p_pid if p_pid > 0 else None)
                 ext = ModelExtractor(cl, config=self.config)
                 use_auto = not bool(self._available_cases)
                 snap = ext.extract_full_snapshot(
                     auto_map=use_auto,
                     extract_forces=bool(extract_forces),
-                    tashdid_edb_path=tash_path,
+                    tashdid_edb_path=t_path,
+                    tashdid_source_mode=t_mode,
+                    tashdid_pid=t_pid,
                 )
 
             self._set_loaded_snapshot(snap)

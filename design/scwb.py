@@ -112,7 +112,7 @@ def _check_scwb_direction(
     # ۱) استخراج نیروی محوری تشدیدیافته Pu و لنگر عمود بر صفحه Mr (رفع باگ M_EX در جهت Y!)
     lm = snap.load_mapping
     q_combos = lm.quake_x_combos if global_dir == "X" else lm.quake_y_combos
-    pu_bot = col_bot.pu_tashdid_x["mid"] if global_dir == "X" else col_bot.pu_tashdid_y["mid"]
+    pu_bot = col_bot.get_scwb_pu(global_dir, "mid")
 
     mr_bot = 0.0
     red_bot = pu_bot / py_bot
@@ -128,7 +128,7 @@ def _check_scwb_direction(
         ax_top = get_column_axis_mapping(col_top, global_dir)
         mat_top = get_column_material(col_top, params)
         py_top = col_top.section.area * mat_top.fy if col_top.section.area > 0 else 1.0
-        pu_top = col_top.pu_tashdid_x["mid"] if global_dir == "X" else col_top.pu_tashdid_y["mid"]
+        pu_top = col_top.get_scwb_pu(global_dir, "mid")
         red_top = pu_top / py_top
         if ortho_beams and ax_top["z_ortho"] > 1e-9:
             mr_top = get_column_envelope_component(col_top, q_combos, ax_top["ortho_m_comp"], "start")

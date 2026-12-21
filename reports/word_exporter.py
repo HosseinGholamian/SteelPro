@@ -598,6 +598,16 @@ def _build_connection_mathcad_sections(
                 f"{wb.get('bolt_rows_per_side', 0)}×{wb.get('bolt_cols_per_side', 0)} {wb.get('bolt_type', '')}/side", None,
             ),
         ])
+        wah_t = r.geometry.get("weld_access_hole") or {}
+        if wah_t.get("required"):
+            d_steps.append((
+                f"سوراخ دسترسی جوشکاری دستک به ستون ({wah_t.get('detail_fig', 'شکل ۱۰-۳-۲-۱')})",
+                _mv("l") + _mr(f" = {wah_t.get('l_mm', 0):.0f} mm ,  ")
+                + _mv("l", "2") + _mr(f" = {wah_t.get('l2_mm', 0):.0f} mm ,  ")
+                + _mv("h", "2") + _mr(f" = {wah_t.get('h_mm', 0):.0f} mm ,  R = {wah_t.get('R_mm', 0):.0f} mm ,  α = {wah_t.get('alpha_deg', 0):.1f}° ≤ 25°"),
+                f"بند {wah_t.get('clause', '10-3-2-11-5')} | Ra≤{wah_t.get('roughness_max_um', 13):.0f}µm",
+                bool(wah_t.get("is_ok", True)),
+            ))
 
     elif r.conn_type == "RBS":
         d_steps.append((
@@ -606,6 +616,16 @@ def _build_connection_mathcad_sections(
                 f"{wb.get('bolt_count', 0)}×{wb.get('bolt_type', '')}  |  Weld aw={wb.get('weld_aw_mm', 0):.0f} mm"),
             f"Vf = {vf:.1f} kN", None,
         ))
+        wah_r = r.geometry.get("weld_access_hole") or {}
+        if wah_r.get("required"):
+            d_steps.append((
+                f"سوراخ دسترسی جوشکاری بال به ستون ({wah_r.get('detail_fig', 'شکل ۱۰-۲-۹-۷')})",
+                _mv("l", "1") + _mr(f" = {wah_r.get('l_mm', 0):.0f} mm ,  ")
+                + _mv("h", "1") + _mr(f" = {wah_r.get('h_mm', 0):.0f} mm ,  R = {wah_r.get('R_mm', 0):.0f} mm")
+                + _mr("  |  سنگ‌زنی لبه‌ها (t>40mm) الزامی" if wah_r.get("heavy_section_gt40mm") else ""),
+                f"بند {wah_r.get('clause', '10-2-9-1-4')}",
+                bool(wah_r.get("is_ok", True)),
+            ))
 
     if d_steps:
         b.add_mathcad_block(d_steps)

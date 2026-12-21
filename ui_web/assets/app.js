@@ -206,6 +206,7 @@ window.App = (() => {
     sel.innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('stPlanStory')) $('stPlanStory').innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     _populateIfcStories(summary.stories);
+    _updateTashdidBadge(summary);
     state.planData = null;
   }
 
@@ -217,8 +218,11 @@ window.App = (() => {
     $('facLFull').value = lp.factors.live_full;
     $('facLRed').value = lp.factors.live_reduced;
     $('facSnow').value = lp.factors.snow;
-    $('chkSepTash').checked = lp.tashdid_mode === 'SEPARATE_EDB';
-    $('entTashPath').value = lp.tashdid_edb_path || '';
+    if ($('selTashdidMode')) $('selTashdidMode').value = lp.tashdid_mode || 'SAME_MODEL_COMBO';
+    if ($('entTashPath')) $('entTashPath').value = lp.tashdid_edb_path || '';
+    if ($('selTashdidEtabs') && lp.tashdid_pid) $('selTashdidEtabs').value = String(lp.tashdid_pid);
+    if ($('selPrimaryEtabs') && lp.primary_etabs_pid) $('selPrimaryEtabs').value = String(lp.primary_etabs_pid);
+    onTashdidModeChange();
     renderGravityTable();
     renderComboTable();
   }
@@ -261,10 +265,87 @@ window.App = (() => {
   function setCaseRole(name, role) { const x = state.cases.find((c) => c.name === name); if (x) x.role = role; }
   function setComboRole(name, role) { const x = state.combos.find((c) => c.name === name); if (x) x.role = role; }
 
-  async function connectEtabs() {
-    const d = await callApi('connect_etabs_and_inspect', [], 'در حال اتصال به ETABS و خواندن بارها...');
+
+  function _fillEtabsDropdowns(instances) {
+    const list = Array.isArray(instances) ? instances : [];
+    const pSel = $('selPrimaryEtabs');
+    const tSel = $('selTashdidEtabs');
+    if (pSel) {
+      const prev = pSel.value || '0';
+      pSel.innerHTML = '<option value="0">تشخیص خودکار (Auto)</option>' +
+        list.map((x) => `<option value="${x.pid}">${x.display}</option>`).join('');
+      if ([...pSel.options].some((o) => o.value === prev)) pSel.value = prev;
+    }
+    if (tSel) {
+      const prev = tSel.value || '0';
+      tSel.innerHTML = '<option value="0">-- انتخاب پنجره تشدید --</option>' +
+        list.map((x) => `<option value="${x.pid}">${x.display}</option>`).join('');
+      if ([...tSel.options].some((o) => o.value === prev)) tSel.value = prev;
+    }
+  }
+
+  async function refreshEtabsInstances(silent = false) {
+    if (!window.pywebview || !window.pywebview.api) return;
+    const d = silent
+      ? await window.pywebview.api.list_open_etabs_instances().then((r) => (r && r.ok ? r.data : null)).catch(() => null)
+      : await callApi('list_open_etabs_instances', [], 'در حال اسکن پنجره‌های باز ETABS...');
     if (!d) return;
-    $('etabsStatusTxt').textContent = `متصل به ETABS ${d.etabs_info.version} | ${d.etabs_info.filename} (${d.etabs_info.locked ? 'تحلیل‌شده' : 'تحلیل‌نشده'})`;
+    _fillEtabsDropdowns(d.instances || []);
+    if (!silent) {
+      const n = (d.instances || []).length;
+      toast(n > 0 ? `${n} پنجره باز ETABS شناسایی شد.` : 'هیچ پنجره باز ETABS پیدا نشد.', n > 0 ? 'ok' : 'warn');
+    }
+  }
+
+  function onTashdidModeChange() {
+    const m = $('selTashdidMode') ? $('selTashdidMode').value : 'SAME_MODEL_COMBO';
+    if ($('selTashdidEtabs')) $('selTashdidEtabs').style.display = (m === 'ACTIVE_INSTANCE') ? '' : 'none';
+    const isFile = (m === 'SEPARATE_EDB' || m === 'SEPARATE_SNAPSHOT');
+    if ($('entTashPath')) {
+      $('entTashPath').style.display = isFile ? '' : 'none';
+      $('entTashPath').placeholder = (m === 'SEPARATE_SNAPSHOT') ? 'مسیر tashdid_snapshot.json...' : 'مسیر tashdid.edb...';
+    }
+    if ($('btnBrowseTash')) $('btnBrowseTash').style.display = isFile ? '' : 'none';
+    if (m === 'ACTIVE_INSTANCE' && $('selTashdidEtabs') && $('selTashdidEtabs').options.length <= 1) {
+      refreshEtabsInstances(true);
+    }
+  }
+
+  function _updateTashdidBadge(summary) {
+    const b = $('tashdidBadge');
+    if (!b || !summary) return;
+    const ti = summary.tashdid_source_info || {};
+    const nRec = Number(summary.tashdid_records_total || 0);
+    const nBase = Number(summary.base_columns_total || 0);
+    if (nRec > 0) {
+      const modeLbl = ti.mode === 'ACTIVE_INSTANCE' ? `پنجره PID ${ti.pid}` : (ti.mode === 'SEPARATE_EDB' ? 'فایل .edb جدا' : (ti.mode === 'SEPARATE_SNAPSHOT' ? 'اسنپ‌شات جدا' : 'همین مدل'));
+      b.textContent = `تشدید: ${modeLbl} | ${nBase} ستون پی (${nRec} رکورد)`;
+      b.className = ti.is_fallback_normal_quake ? 'pill warn' : 'pill ok';
+    } else {
+      b.textContent = 'تشدید: بدون رکورد پای ستون';
+      b.className = 'pill warn';
+    }
+  }
+
+  async function importTashdidOnly() {
+    const mode = $('selTashdidMode') ? $('selTashdidMode').value : 'ACTIVE_INSTANCE';
+    const pid = Number($('selTashdidEtabs') ? $('selTashdidEtabs').value : 0) || 0;
+    const path = $('entTashPath') ? $('entTashPath').value : '';
+    const d = await callApi('import_tashdid_into_loaded_snapshot', [mode, pid, path], 'در حال وارد کردن نیروهای علامت‌دار تشدید و رکوردهای پای ستون...');
+    if (!d) return;
+    updateSnapshotUI(d.snapshot_summary);
+    if (d.loads_payload) applyLoadsPayload(d.loads_payload);
+    toast(`✔ نیروهای تشدید ثبت شد (${(d.tashdid_info && d.tashdid_info.base_records_count) || 0} رکورد پای ستون — برای ماندگاری «ذخیره Snapshot» را بزنید).`);
+  }
+
+  async function connectEtabs() {
+    const pPid = Number($('selPrimaryEtabs') ? $('selPrimaryEtabs').value : 0) || null;
+    const d = await callApi('connect_etabs_and_inspect', [pPid], 'در حال اتصال به ETABS و خواندن بارها...');
+    if (!d) return;
+    if (d.open_instances) _fillEtabsDropdowns(d.open_instances);
+    if ($('selPrimaryEtabs') && d.etabs_info.pid) $('selPrimaryEtabs').value = String(d.etabs_info.pid);
+    const pidTxt = d.etabs_info.pid ? `PID ${d.etabs_info.pid} | ` : '';
+    $('etabsStatusTxt').textContent = `متصل به ETABS ${d.etabs_info.version} | ${pidTxt}${d.etabs_info.filename} (${d.etabs_info.locked ? 'تحلیل‌شده' : 'تحلیل‌نشده'})`;
     $('chkExtractForces').checked = !!d.etabs_info.locked;
     applyLoadsPayload(d.loads_payload);
     toast('اتصال موفق بود. نگاشت بارها را بررسی کرده و استخراج کامل را بزنید.');
@@ -274,21 +355,26 @@ window.App = (() => {
     const payload = {
       cases: state.cases, combos: state.combos,
       factors: { dead: $('facDead').value, live_full: $('facLFull').value, live_reduced: $('facLRed').value, snow: $('facSnow').value },
-      tashdid_mode: $('chkSepTash').checked ? 'SEPARATE_EDB' : 'SAME_MODEL_COMBO',
-      tashdid_edb_path: $('entTashPath').value,
+      tashdid_mode: $('selTashdidMode') ? $('selTashdidMode').value : 'SAME_MODEL_COMBO',
+      tashdid_edb_path: $('entTashPath') ? $('entTashPath').value : '',
+      tashdid_pid: Number($('selTashdidEtabs') ? $('selTashdidEtabs').value : 0) || 0,
+      primary_etabs_pid: Number($('selPrimaryEtabs') ? $('selPrimaryEtabs').value : 0) || 0,
     };
     const d = await callApi('save_load_mapping', [payload], 'ثبت نگاشت بارها...');
     if (d) toast('نگاشت بارها با موفقیت ثبت شد.');
   }
 
   async function browseTashdid() {
-    const d = await callApi('browse_tashdid_edb', [], 'انتخاب فایل...');
-    if (d && d.path) { $('entTashPath').value = d.path; $('chkSepTash').checked = true; }
+    const m = $('selTashdidMode') ? $('selTashdidMode').value : 'SEPARATE_EDB';
+    const apiFn = (m === 'SEPARATE_SNAPSHOT') ? 'browse_tashdid_snapshot' : 'browse_tashdid_edb';
+    const d = await callApi(apiFn, [], 'انتخاب فایل تشدید...');
+    if (d && d.path) { $('entTashPath').value = d.path; if ($('selTashdidMode')) $('selTashdidMode').value = (m === 'SEPARATE_SNAPSHOT') ? 'SEPARATE_SNAPSHOT' : 'SEPARATE_EDB'; onTashdidModeChange(); }
   }
 
   async function extractEtabs() {
     await saveLoadMapping();
-    const d = await callApi('extract_full_from_etabs', [$('chkExtractForces').checked], 'در حال استخراج کامل مدل از ETABS...');
+    const pPid = Number($('selPrimaryEtabs') ? $('selPrimaryEtabs').value : 0) || null;
+    const d = await callApi('extract_full_from_etabs', [$('chkExtractForces').checked, pPid], 'در حال استخراج کامل مدل از ETABS...');
     if (!d) return;
     updateSnapshotUI(d.snapshot_summary);
     applyLoadsPayload(d.loads_payload);
@@ -1513,7 +1599,7 @@ window.App = (() => {
 
   return {
     switchSubtab, toggleTheme, toggleLogDock, clearLogs, showDiagnostics, saveConfig, loadConfig,
-    connectEtabs, saveLoadMapping, browseTashdid, extractEtabs, loadSnapshot, saveSnapshot,
+    connectEtabs, refreshEtabsInstances, onTashdidModeChange, importTashdidOnly, saveLoadMapping, browseTashdid, extractEtabs, loadSnapshot, saveSnapshot,
     openSectionReview, closeSectionReview, renderSdReviewTable, selectSdSection, onSdFieldEdit, confirmCurrentSdSection, saveAllSdSections,
     renderGravityTable, renderComboTable, setCaseRole, setComboRole,
     loadPreprocessorCatalog, renderCatalogGroup, clickCatalogItem, toggleGroupAll,

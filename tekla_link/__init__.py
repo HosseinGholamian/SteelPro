@@ -144,7 +144,7 @@ class TeklaLiveBridgeController:
                         )
                         re_txt = f" | بازاستفاده اسکلت:{st.get('reused_members',0)}" if st.get("reused_members", 0) > 0 else ""
                         rc = st.get("rigid_and_pz") or {}
-                        rc_txt = f" | صلب:{rc.get('rigid_built',0)}، چشمه:{rc.get('pz_joints_built',0)} (ورق:{rc.get('rigid_plates',0)+rc.get('pz_plates',0)}، RBS:{rc.get('rbs_cuts',0)})" if rc else ""
+                        rc_txt = f" | صلب:{rc.get('rigid_built',0)}، چشمه:{rc.get('pz_joints_built',0)} (ورق:{rc.get('rigid_plates',0)+rc.get('pz_plates',0)}، RBS:{rc.get('rbs_cuts',0)}، سوراخ دسترسی:{rc.get('weld_access_cuts',0)})" if rc else ""
                         cc = st.get("continuous_connections") or {}
                         cc_txt = f" | پیوسته:{cc.get('built_crossings',0)} (Alt1:{cc.get('alt1_built',0)}، Alt2:{cc.get('alt2_built',0)})" if cc else ""
                         bf = st.get("bracing_and_flybrace") or {}

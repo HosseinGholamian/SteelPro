@@ -435,3 +435,141 @@ def select_fillet_weld_size(
     aw_req = required_force_per_m / denom if denom > 0 else aw_min
     aw_sel = max(aw_min, math.ceil(aw_req * 1000.0 - 1e-9) / 1000.0)
     return aw_sel, aw_min, aw_max, (aw_sel <= aw_max + 1e-6)
+def design_weld_access_hole(
+    sec: SectionGeometry,
+    conn_type: str,
+    ductility: str = "SMF",
+) -> Dict[str, Any]:
+    """
+    طراحی و کنترل هندسه سوراخ دسترسی جوشکاری بال به ستون (Weld Access Hole) مطابق مبحث دهم ۱۴۰۱:
+      - اتصال RBS (بند ۱۰-۳-۷-۲-۱ (۶)): الزامات استاندارد بند ۱۰-۲-۹-۱-۴ و شکل ۱۰-۲-۹-۷
+          • l1 >= max(40 mm, 1.5*tw)
+          • max(20 mm, tw) <= h1 <= 50 mm
+          • R >= 10 mm
+      - اتصال TREE_SPLICE / WUF-W در SMF/IMF (بند ۱۰-۳-۲-۱۱-۵ و شکل ۱۰-۳-۲-۱ — دیتیل جایگزین لرزه‌ای):
+          • l = 3*tbf ± 12 mm
+          • [max(tbf, 12) - 0.25*tbf] <= l2 <= [max(tbf, 12) + 0.5*tbf]
+          • max(0.75*tbf, 20) <= h2 <= tbf + 6 mm
+          • α <= 25° ، R >= 10 mm ، حداکثر ناهمواری سطح 13 میکرون
+      - اتصال BFP / WFP / END_PLATE: نیازی به سوراخ دسترسی ندارد.
+    """
+    ct = str(conn_type or "").upper().strip()
+    duc = str(ductility or "SMF").upper().strip()
+    if ct not in ("RBS", "TREE_SPLICE", "WUF-W", "WUF_W"):
+        return {
+            "required": False,
+            "clause": "-",
+            "detail_fig": "-",
+            "l_mm": 0.0,
+            "l2_mm": 0.0,
+            "h_mm": 0.0,
+            "R_mm": 0.0,
+            "alpha_deg": 0.0,
+            "roughness_max_um": 0.0,
+            "grinding_required": False,
+            "heavy_section_gt40mm": False,
+            "is_builtup": False,
+            "is_ok": True,
+            "summary_text": "عدم نیاز به سوراخ دسترسی در این نوع اتصال",
+        }
+
+    d_mm = max(100.0, float(sec.d) * 1000.0)
+    tf_mm = max(6.0, float(sec.tf) * 1000.0)
+    tw_mm = max(4.0, float(sec.tw) * 1000.0)
+    h_clear = max(60.0, d_mm - 2.0 * tf_mm)
+    sec_up = str(getattr(sec, "name", "") or "").upper().strip()
+    is_builtup = (str(getattr(sec, "shape_family", "")).upper() == "BUILTUP_I") or sec_up.startswith(("PG", "PLG", "J"))
+    heavy_gt40 = (tf_mm > 40.0 + 1e-6) or (tw_mm > 40.0 + 1e-6)
+
+    if ct in ("TREE_SPLICE", "WUF-W", "WUF_W") and duc in ("SMF", "IMF"):
+        # دیتیل جایگزین لرزه‌ای (بند ۱۰-۳-۲-۱۱-۵ و شکل ۱۰-۳-۲-۱)
+        l_min = max(40.0, 3.0 * tf_mm - 12.0)
+        l_max = max(l_min + 5.0, 3.0 * tf_mm + 12.0)
+        base_l2 = max(tf_mm, 12.0)
+        l2_min = max(9.0, base_l2 - 0.25 * tf_mm)
+        l2_max = base_l2 + 0.50 * tf_mm
+        h2_min = max(0.75 * tf_mm, 20.0)
+        h2_max = max(h2_min, tf_mm + 6.0)
+
+        h2_mm = round(min(h2_max, max(h2_min, 0.85 * tf_mm)), 1)
+        h2_mm = min(h2_mm, max(20.0, round(0.32 * h_clear, 1)))
+        r_mm = 12.0 if h2_mm >= 32.0 else 10.0
+
+        l2_mm = round(min(l2_max, max(l2_min, base_l2)), 1)
+        l_nom = math.ceil((3.0 * tf_mm) / 5.0) * 5.0
+        l_mm = round(max(l_min, min(l_max, l_nom)), 1)
+
+        # کنترل زاویه شیب α <= 25° از سطح داخلی بال تا قوس
+        def _calc_alpha(l_v: float, l2_v: float, h_v: float, r_v: float) -> float:
+            run_v = max(8.0, l_v - l2_v - r_v)
+            rise_v = max(1.0, h_v - r_v)
+            return math.degrees(math.atan2(rise_v, run_v))
+
+        alpha_deg = _calc_alpha(l_mm, l2_mm, h2_mm, r_mm)
+        if alpha_deg > 25.0:
+            l_mm = round(l_max, 1)
+            alpha_deg = _calc_alpha(l_mm, l2_mm, h2_mm, r_mm)
+        if alpha_deg > 25.0:
+            l2_mm = round(l2_min, 1)
+            alpha_deg = _calc_alpha(l_mm, l2_mm, h2_mm, r_mm)
+        if alpha_deg > 25.0:
+            # حداقل طول لازم برای α = 24°
+            l_req_a = l2_mm + r_mm + max(1.0, h2_mm - r_mm) / math.tan(math.radians(24.0))
+            if l_req_a <= l_max + 1e-6:
+                l_mm = round(l_req_a, 1)
+                alpha_deg = _calc_alpha(l_mm, l2_mm, h2_mm, r_mm)
+
+        is_ok = (
+            (l_min - 0.5 <= l_mm <= l_max + 0.5)
+            and (l2_min - 0.5 <= l2_mm <= l2_max + 0.5)
+            and (h2_min - 0.5 <= h2_mm <= h2_max + 0.5)
+            and (r_mm >= 10.0)
+            and (alpha_deg <= 25.0 + 0.2)
+            and (2.0 * h2_mm < h_clear - 20.0)
+        )
+        return {
+            "required": True,
+            "clause": "10-3-2-11-5",
+            "detail_fig": "شکل ۱۰-۳-۲-۱ (دیتیل جایگزین لرزه‌ای)",
+            "l_mm": round(l_mm, 1),
+            "l2_mm": round(l2_mm, 1),
+            "h_mm": round(h2_mm, 1),
+            "R_mm": round(r_mm, 1),
+            "alpha_deg": round(alpha_deg, 1),
+            "roughness_max_um": 13.0,
+            "grinding_required": True,
+            "heavy_section_gt40mm": heavy_gt40,
+            "is_builtup": is_builtup,
+            "is_ok": is_ok,
+            "summary_text": f"l={l_mm:.0f}mm, l2={l2_mm:.0f}mm, h2={h2_mm:.0f}mm, R={r_mm:.0f}mm, α={alpha_deg:.1f}°≤25° (Ra≤13µm)",
+        }
+
+    # استاندارد بند ۱۰-۲-۹-۱-۴ (شکل ۱۰-۲-۹-۷ — الزامی در RBS مطابق بند ۱۰-۳-۷-۲-۱ (۶) و اتصالات OMF)
+    l1_min = max(40.0, 1.5 * tw_mm)
+    l1_mm = round(math.ceil(l1_min / 5.0) * 5.0, 1)
+    h1_min = max(20.0, tw_mm)
+    h1_max = 50.0
+    h1_nom = math.ceil((tw_mm + 5.0) / 5.0) * 5.0
+    h1_mm = round(min(h1_max, max(h1_min, h1_nom)), 1)
+    h1_mm = min(h1_mm, max(20.0, round(0.28 * h_clear, 1)))
+    r_mm = 12.0 if h1_mm >= 30.0 else 10.0
+    l2_mm = round(max(10.0, 0.30 * l1_mm), 1)
+    alpha_deg = round(math.degrees(math.atan2(max(1.0, h1_mm - r_mm), max(10.0, l1_mm - l2_mm - r_mm))), 1)
+    is_ok = (l1_mm >= l1_min - 0.1) and (h1_min - 0.1 <= h1_mm <= h1_max + 0.1) and (r_mm >= 10.0) and (2.0 * h1_mm < h_clear - 20.0)
+    d_fig = "شکل ۱۰-۲-۹-۷-ب (مقطع ساخته‌شده)" if is_builtup else "شکل ۱۰-۲-۹-۷-الف (مقطع نوردشده)"
+    return {
+        "required": True,
+        "clause": "10-2-9-1-4",
+        "detail_fig": d_fig,
+        "l_mm": l1_mm,
+        "l2_mm": l2_mm,
+        "h_mm": h1_mm,
+        "R_mm": r_mm,
+        "alpha_deg": alpha_deg,
+        "roughness_max_um": 25.0,
+        "grinding_required": heavy_gt40,
+        "heavy_section_gt40mm": heavy_gt40,
+        "is_builtup": is_builtup,
+        "is_ok": is_ok,
+        "summary_text": f"l1={l1_mm:.0f}mm, h1={h1_mm:.0f}mm, R={r_mm:.0f}mm ({'سنگ‌زنی الزامی t>40mm' if heavy_gt40 else 'بند ۱۰-۲-۹-۱-۴'})",
+    }

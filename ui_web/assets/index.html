@@ -62,8 +62,13 @@
           </div>
         </div>
 
-        <div class="card toolbar" style="justify-content:space-between;">
-          <label class="chk"><input type="checkbox" id="chkExtractForces" checked /> استخراج نیروهای داخلی اعضا (اگر مدل تحلیل نشده تیک را بردارید)</label>
+        <div class="card toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="font-size:12px;color:#7dd3fc;">پنجره اصلی ETABS:</label>
+            <select id="selPrimaryEtabs" class="ltr" style="min-width:240px;max-width:340px;"><option value="0">تشخیص خودکار (Auto)</option></select>
+            <button class="btn btn-sm" onclick="App.refreshEtabsInstances()" title="شناسایی تمام پنجره‌های باز ETABS">🔄 لیست پنجره‌ها</button>
+            <label class="chk"><input type="checkbox" id="chkExtractForces" checked /> استخراج نیروها</label>
+          </div>
           <div id="etabsStatusTxt" style="color:var(--muted);font-size:12px;">منتظر اتصال به ETABS یا بارگذاری فایل JSON...</div>
         </div>
 
@@ -107,9 +112,19 @@
             <div class="toolbar" style="margin-bottom:8px;">
               <input type="text" id="searchCombo" placeholder="جستجوی ترکیب‌بار..." oninput="App.renderComboTable()" style="width:220px;" />
               <label class="chk"><input type="checkbox" id="chkOnlyAssigned" onchange="App.renderComboTable()" /> فقط انتخاب‌شده‌ها</label>
-              <label class="chk"><input type="checkbox" id="chkSepTash" /> خواندن Pu تشدید از فایل جداگانه:</label>
-              <input type="text" id="entTashPath" placeholder="مسیر tashdid.edb..." class="ltr" style="width:220px;" />
-              <button class="btn btn-sm" onclick="App.browseTashdid()">انتخاب فایل...</button>
+              <div class="field"><label>منبع تشدید (Ω0):</label>
+                <select id="selTashdidMode" onchange="App.onTashdidModeChange()" style="width:195px;">
+                  <option value="SAME_MODEL_COMBO">ترکیب‌بار داخل همین مدل</option>
+                  <option value="ACTIVE_INSTANCE">پنجره دوم باز ETABS (PID)</option>
+                  <option value="SEPARATE_EDB">فایل .edb جداگانه (مخفی)</option>
+                  <option value="SEPARATE_SNAPSHOT">فایل Snapshot تشدید (.json آفلاین)</option>
+                </select>
+              </div>
+              <select id="selTashdidEtabs" class="ltr" style="display:none;min-width:220px;max-width:300px;"><option value="0">-- انتخاب پنجره تشدید --</option></select>
+              <input type="text" id="entTashPath" placeholder="مسیر tashdid.edb..." class="ltr" style="display:none;width:210px;" />
+              <button class="btn btn-sm" id="btnBrowseTash" onclick="App.browseTashdid()" style="display:none;">انتخاب فایل...</button>
+              <button class="btn btn-sm btn-info" onclick="App.importTashdidOnly()" title="افزودن نیروهای علامت‌دار تشدید و رکوردهای پای ستون به Snapshot فعلی بدون استخراج مجدد کل مدل">📥 فقط آپدیت تشدید</button>
+              <span id="tashdidBadge" class="pill info" style="font-size:11px;">تشدید: نامشخص</span>
             </div>
             <div class="table-wrap">
               <table>
