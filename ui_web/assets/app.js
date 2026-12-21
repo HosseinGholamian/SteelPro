@@ -93,6 +93,7 @@ window.App = (() => {
         if (key === 'floorplan' && !state.planData && state.hasSnap && !state.skipNextAutoPlan) loadFloorPlan();
         if (key === 'staircase' && window.StairUI) StairUI.onPageOpen();
         if (key === 'composite' && window.CompositeUI) CompositeUI.onPageOpen();
+        if (key === 'baseplate' && window.BasePlateUI) BasePlateUI.onPageOpen();
       });
     });
   }
@@ -207,6 +208,7 @@ window.App = (() => {
     sel.innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('stPlanStory')) $('stPlanStory').innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('compStory')) $('compStory').innerHTML = '<option value="ALL">همه طبقات</option>' + summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
+    if ($('bpStory')) $('bpStory').innerHTML = '<option value="ALL">همه طبقات پایه</option>' + summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     _populateIfcStories(summary.stories);
     _updateTashdidBadge(summary);
     state.planData = null;
@@ -1371,6 +1373,7 @@ window.App = (() => {
       include_bolts: $('ifcBolts') ? $('ifcBolts').checked : true,
       include_welds: $('ifcWelds') ? $('ifcWelds').checked : true,
       include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
+      include_base_plates: $('ifcBasePlates') ? $('ifcBasePlates').checked : true,
       include_clash_markers: $('ifcClashMarkers') ? $('ifcClashMarkers').checked : false,
     };
 

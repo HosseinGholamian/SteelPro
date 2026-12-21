@@ -127,6 +127,7 @@ class SteelConnBridgeAPI:
         self.gusset_results: List[GussetPlateDesignResult] = []
         self.beam_bracing_results: List[BeamBracingResult] = []
         self.composite_floor_report: Optional[Any] = None
+        self.base_plate_summary: Optional[Any] = None
         self.bom_report: Optional[ProjectBOMReport] = None
         self.stair_extraction: Optional[StairBoxExtraction] = None
         self.stair_package: Optional[StaircaseDesignPackage] = None
@@ -2084,7 +2085,7 @@ class SteelConnBridgeAPI:
 
     def export_excel_dialog(self) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report, self.composite_floor_report]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report, self.composite_floor_report, self.base_plate_summary]):
                 return _err("ابتدا حداقل یک بخش طراحی یا کنترل را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_FullReport.xlsx", ("Excel Workbook (*.xlsx)",))
             if not fpath:
@@ -2103,6 +2104,7 @@ class SteelConnBridgeAPI:
                 simple_bolted_summary=self.simple_bolted_summary,
                 bom_report=self.bom_report,
                 composite_floor_report=self.composite_floor_report,
+                base_plate_summary=self.base_plate_summary,
             )
             return _ok({"path": str(out)})
         except Exception as exc:
@@ -2275,7 +2277,7 @@ class SteelConnBridgeAPI:
 
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.composite_floor_report]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.composite_floor_report, self.base_plate_summary]):
                 return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
             if not fpath:
@@ -2298,6 +2300,7 @@ class SteelConnBridgeAPI:
                 simple_bolted_summary=self.simple_bolted_summary,
                 continuous_summary=self.continuous_summary,
                 composite_floor_report=self.composite_floor_report,
+                base_plate_summary=self.base_plate_summary,
             )
             out_p = Path(out).resolve()
             if not out_p.exists() or out_p.stat().st_size == 0:
@@ -2516,27 +2519,180 @@ class SteelConnBridgeAPI:
         try:
             if self.snapshot is None:
                 return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            import time as _t
             from design.composite_floor import CompositeFloorParams, analyze_composite_floor_project
             cp = CompositeFloorParams.from_dict(params_dict)
+            t0 = _t.perf_counter()
+            self.log.info(
+                f"▶ شروع تحلیل و طراحی اعضای مختلط سقف و CFT (طبقه: {cp.story_filter} | "
+                f"سیستم: {cp.slab_system} | برشگیر: {cp.connector_type} | f'c={cp.fc_mpa:.0f}MPa)..."
+            )
             rep = analyze_composite_floor_project(self.snapshot, self.config.design, cp, typ_summary=self.typ_summary)
             self.composite_floor_report = rep
-            s = rep.summary_dict()
+            s = rep.ui_summary_dict(max_beams=500)
+            dt = _t.perf_counter() - t0
             self.log.info(
-                f"طراحی اعضای مختلط (۱۰-۲-۸-۱۰) تکمیل شد: {s['beams_ok']}/{s['beams_total']} تیر قبول | "
-                f"برشگیر کل: {s['total_shear_connectors']} | ستون CFT: {s['cft_ok']}/{s['cft_total']} قبول"
+                f"✔ طراحی اعضای مختلط (۱۰-۲-۸-۱۰) در {dt:.2f} ثانیه تکمیل شد: "
+                f"{s['beams_ok']}/{s['beams_total']} تیر قبول ({s['beams_ng']} رد) | "
+                f"برشگیر کل: {s['total_shear_connectors']:,} | ستون CFT: {s['cft_ok']}/{s['cft_total']} قبول"
             )
             return _ok(s)
         except Exception as exc:
-            self.log.error(f"خطا در طراحی اعضای مختلط: {exc}")
+            self.log.error(f"✖ خطا در طراحی اعضای مختلط: {exc}")
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
     def get_composite_floor_report(self) -> Dict[str, Any]:
         if self.composite_floor_report is None:
             return _ok({"has_report": False})
-        d = self.composite_floor_report.summary_dict()
+        d = self.composite_floor_report.ui_summary_dict(max_beams=500)
         d["has_report"] = True
         return _ok(d)
+
+    def get_composite_beam_detail(self, beam_name: str) -> Dict[str, Any]:
+        """واکشی آنی کنترل‌های آیین‌نامه‌ای و هشدارهای یک تیر مختلط انتخاب‌شده."""
+        if self.composite_floor_report is None:
+            return _err("گزارش اعضای مختلط هنوز اجرا نشده است.")
+        for b in self.composite_floor_report.beams:
+            if b.beam_name == beam_name:
+                return _ok(b.to_dict())
+        return _err(f"تیر '{beam_name}' یافت نشد.")
+
+    def search_composite_beams(self, query: str = "", status: str = "ALL", limit: int = 300) -> Dict[str, Any]:
+        """جستجو و فیلتر سریع روی تمام تیرهای مختلط پروژه (حتی ۱۰,۰۰۰+ تیر) بدون کندی UI."""
+        if self.composite_floor_report is None:
+            return _ok({"beams": [], "total_matched": 0})
+        q = str(query or "").strip().lower()
+        flt = str(status or "ALL").upper()
+        matched = []
+        for b in self.composite_floor_report.beams:
+            if flt == "NG" and b.is_ok:
+                continue
+            if flt == "OK" and not b.is_ok:
+                continue
+            if q and not (q in b.beam_label.lower() or q in b.beam_section.lower() or q in b.story.lower()):
+                continue
+            matched.append(b)
+        rows = [
+            {
+                "beam_name": b.beam_name, "beam_label": b.beam_label, "story": b.story,
+                "beam_section": b.beam_section, "pin_status": b.pin_status, "length_m": b.length_m,
+                "s_left_m": b.s_left_m, "s_right_m": b.s_right_m, "b_eff_mm": b.b_eff_mm,
+                "deck_orientation": b.deck_orientation, "composite_action": b.composite_action,
+                "composite_ratio": b.composite_ratio, "pna_location": b.pna_location,
+                "mu_pos_kNm": b.mu_pos_kNm, "phi_mn_pos_kNm": b.phi_mn_pos_kNm,
+                "connector_type": b.connector_type, "connector_label": b.connector_label,
+                "qn_single_kN": b.qn_single_kN, "rg": b.rg, "rp": b.rp,
+                "n_total_beam": b.n_total_beam, "spacing_mm": b.spacing_mm,
+                "studs_per_rib": b.studs_per_rib, "protected_zone_end_mm": b.protected_zone_end_mm,
+                "i_eq_cm4": b.i_eq_cm4, "a_conc_block_mm": b.a_conc_block_mm,
+                "governing_check": b.governing_check, "d_mm": b.d_mm, "bf_mm": b.bf_mm,
+                "tf_mm": b.tf_mm, "tw_mm": b.tw_mm, "max_dcr": b.max_dcr, "is_ok": b.is_ok,
+            }
+            for b in matched[:max(50, int(limit))]
+        ]
+        return _ok({"beams": rows, "total_matched": len(matched)})
+
+
+    def run_base_plate_design(self, params_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """تحلیل، کنترل لرزه‌ای بند ۱۰-۳-۲-۱۴ و تیپ‌بندی خودکار کف‌ستون‌های کل پروژه."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            import time as _t
+            from design.base_plate import BasePlateParams
+            from grouping.base_plate_typifier import run_base_plate_typification
+            pd = dict(params_dict or {})
+            st_flt = str(pd.pop("story_filter", "ALL") or "ALL").strip()
+            bpp = BasePlateParams.from_dict(pd)
+            t0 = _t.perf_counter()
+            self.log.info(f"▶ شروع طراحی کف‌ستون‌ها ({bpp.fixity_mode} / {bpp.bearing_method} | طبقه: {st_flt} | f'c={bpp.fc_mpa:.0f}MPa)...")
+            summ = run_base_plate_typification(self.snapshot, self.config.design, bpp, story_filter=st_flt)
+            self.base_plate_summary = summ
+            d = summ.to_dict()
+            dt = _t.perf_counter() - t0
+            self.log.info(
+                f"✔ طراحی کف‌ستون‌ها در {dt:.2f} ثانیه تکمیل شد: {d['total_base_columns']} ستون پایه در {d['total_types']} تیپ "
+                f"({d['total_ok']} قبول، {d['total_ng']} رد | کل میل‌مهار: {d['total_anchors']:,} | فولاد: {d['total_steel_weight_kg']:,.0f} kg)"
+            )
+            return _ok(d)
+        except Exception as exc:
+            self.log.error(f"✖ خطا در طراحی کف‌ستون‌ها: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def run_manual_base_plate_calc(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """ماشین‌حساب دستی تحلیل و طراحی تک‌کف‌ستون (آزمون مثال‌های فصل ۱۷ کتاب دکتر اصغری)."""
+        try:
+            from design.base_plate import BasePlateParams, design_single_base_plate
+            d = dict(payload or {})
+            bpp = BasePlateParams.from_dict(d)
+            res = design_single_base_plate(
+                col_name="MANUAL", col_label="C-MAN", story="BASE",
+                section_name=str(d.get("section_name", "IPB300")),
+                shape_family=str(d.get("shape_family", "I")),
+                col_d_mm=float(d.get("col_d_mm", 300.0)),
+                col_bf_mm=float(d.get("col_bf_mm", 300.0)),
+                col_tf_mm=float(d.get("col_tf_mm", 19.0)),
+                col_tw_mm=float(d.get("col_tw_mm", 11.0)),
+                Pu_kN=float(d.get("Pu_kN", 2100.0)),
+                Mux_kNm=float(d.get("Mux_kNm", 672.0)),
+                Muy_kNm=float(d.get("Muy_kNm", 0.0)),
+                Vx_kN=float(d.get("Vx_kN", 345.0)),
+                Vy_kN=float(d.get("Vy_kN", 0.0)),
+                bp_params=bpp,
+                gov_combo="Manual Input", demand_source="Manual Calculator",
+            )
+            self.log.info(f"✔ محاسبه دستی کف‌ستون {res.section_name}: PL {res.B_mm:.0f}×{res.D_mm:.0f}×{res.tp_mm:.0f} | {res.n_anchors_total}Ø{res.anchor_diam_draw_mm:.0f} | Max D/C={res.max_dcr:.2f}")
+            return _ok(res.to_dict())
+        except Exception as exc:
+            self.log.error(f"✖ خطا در محاسبه دستی کف‌ستون: {exc}")
+            return _err(exc)
+
+    def export_base_plate_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.base_plate_summary is None:
+                return _err("ابتدا در منوی کف‌ستون دکمه «▶ اجرای طراحی و تیپ‌بندی کف‌ستون‌ها» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_BasePlates_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            from reports.base_plate_word import export_base_plate_word_docx
+            out = export_base_plate_word_docx(self.base_plate_summary, fpath, project_name=self.config.project_name, embed_schematics=bool(embed_schematics))
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_base_plate_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.base_plate_summary is None:
+                return _err("ابتدا در منوی کف‌ستون طراحی را اجرا کنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_BasePlates.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            from reports.excel_exporter import export_base_plate_excel
+            out = export_base_plate_excel(self.base_plate_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_base_plate_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.base_plate_summary is None:
+                return _err("ابتدا در منوی کف‌ستون طراحی را اجرا کنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_BasePlates_S10.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            from reports.dxf.sheet_base_plates import export_base_plates_dxf
+            out = export_base_plates_dxf(self.base_plate_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
 
     def start_send_to_tekla_live(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """ارسال بومی و غیرمسدودکننده اسکلت و اتصالات مفصلی مستقیم به پنجره باز Tekla Structures."""
@@ -2561,6 +2717,7 @@ class SteelConnBridgeAPI:
                 include_fly_braces=False if slabs_only else bool(od.get("include_fly_braces", True)),
                 include_web_stiffeners=False if slabs_only else bool(od.get("include_web_stiffeners", True)),
                 include_staircase=False if slabs_only else bool(od.get("include_staircase", True)),
+                include_base_plates=False if slabs_only else bool(od.get("include_base_plates", True)),
                 include_slabs=True if slabs_only else bool(od.get("include_slabs", False)),
                 slab_system=str(od.get("slab_system", "COMPOSITE_DECK") or "COMPOSITE_DECK"),
                 slab_thickness_mm=float(od.get("slab_thickness_mm", 0.0) or 0.0),
@@ -2618,6 +2775,7 @@ class SteelConnBridgeAPI:
                 stair_package=self.stair_package,
                 stair_packages=self._collect_all_ready_staircases(),
                 composite_beam_layouts=(self.composite_floor_report.beam_connector_layouts if (self.composite_floor_report is not None and bool(od.get("use_composite_menu_layouts", True))) else None),
+                base_plate_summary=self.base_plate_summary,
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )
@@ -2743,6 +2901,7 @@ class SteelConnBridgeAPI:
                 beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,
                 stair_package=self.stair_package,
                 composite_floor_report=self.composite_floor_report,
+                base_plate_summary=self.base_plate_summary,
                 options=opts,
             )
             return _ok(res.to_dict())

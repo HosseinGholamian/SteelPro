@@ -310,6 +310,72 @@ class CompositeFloorProjectReport:
             "cft_columns": [c.to_dict() for c in self.cft_columns],
         }
 
+    def ui_summary_dict(self, max_beams: int = 500) -> Dict[str, Any]:
+        """خلاصه فوق‌سبک (< 300 KB به‌جای 42 MB!) برای ارسال سریع به رابط کاربری PyWebView."""
+        n_b = len(self.beams)
+        n_b_ok = sum(1 for x in self.beams if x.is_ok)
+        n_c = len(self.cft_columns)
+        n_c_ok = sum(1 for x in self.cft_columns if x.is_ok)
+        tot_conn = sum(x.n_total_beam for x in self.beams)
+        # تمام تیرهای ردشده در اولویت + بقیه تا سقف max_beams بدون آرایه حجیم checks (به‌جز تیر اول)
+        ng_b = [b for b in self.beams if not b.is_ok]
+        ok_b = [b for b in self.beams if b.is_ok]
+        sel_b = (ng_b + ok_b)[:max(100, int(max_beams))]
+        compact_beams = []
+        for idx, b in enumerate(sel_b):
+            row = {
+                "beam_name": b.beam_name,
+                "beam_label": b.beam_label,
+                "story": b.story,
+                "beam_section": b.beam_section,
+                "pin_status": b.pin_status,
+                "length_m": b.length_m,
+                "s_left_m": b.s_left_m,
+                "s_right_m": b.s_right_m,
+                "b_eff_mm": b.b_eff_mm,
+                "deck_orientation": b.deck_orientation,
+                "composite_action": b.composite_action,
+                "composite_ratio": b.composite_ratio,
+                "pna_location": b.pna_location,
+                "mu_pos_kNm": b.mu_pos_kNm,
+                "phi_mn_pos_kNm": b.phi_mn_pos_kNm,
+                "connector_type": b.connector_type,
+                "connector_label": b.connector_label,
+                "qn_single_kN": b.qn_single_kN,
+                "rg": b.rg,
+                "rp": b.rp,
+                "n_total_beam": b.n_total_beam,
+                "spacing_mm": b.spacing_mm,
+                "studs_per_rib": b.studs_per_rib,
+                "protected_zone_end_mm": b.protected_zone_end_mm,
+                "i_eq_cm4": b.i_eq_cm4,
+                "a_conc_block_mm": b.a_conc_block_mm,
+                "governing_check": b.governing_check,
+                "d_mm": b.d_mm,
+                "bf_mm": b.bf_mm,
+                "tf_mm": b.tf_mm,
+                "tw_mm": b.tw_mm,
+                "max_dcr": b.max_dcr,
+                "is_ok": b.is_ok,
+            }
+            if idx == 0:
+                row["checks"] = [c.to_dict() for c in b.checks]
+                row["warnings"] = list(b.warnings)
+            compact_beams.append(row)
+        return {
+            "params": asdict(self.params),
+            "beams_total": n_b,
+            "beams_shown": len(compact_beams),
+            "beams_ok": n_b_ok,
+            "beams_ng": n_b - n_b_ok,
+            "total_shear_connectors": tot_conn,
+            "cft_total": n_c,
+            "cft_ok": n_c_ok,
+            "cft_ng": n_c - n_c_ok,
+            "beams": compact_beams,
+            "cft_columns": [c.to_dict() for c in self.cft_columns],
+        }
+
 
 # ==============================================================================
 # ۱) توابع مکانیکی پایه (Ec، ظرفیت برشگیر، مقطع پلاستیک و تبدیل‌یافته الاستیک)
@@ -593,11 +659,29 @@ def _pt_in_poly_xy(px: float, py: float, poly: Sequence[Tuple[float, float]]) ->
     return inside
 
 
+def _precomp_story_beams(story_beams: Sequence[BeamData]) -> List[Tuple[str, float, float, float, float, float, float, float, float]]:
+    out = []
+    for ob in story_beams:
+        if ob.section is None or not ob.section.is_valid_geometry:
+            continue
+        sn = (ob.section_name or "").upper().strip()
+        if sn in ("B0", "NONE", "NULL", "DUMMY", "WALL") or sn.startswith("D800"):
+            continue
+        ox1, oy1 = ob.coord_i[0], ob.coord_i[1]
+        ox2, oy2 = ob.coord_j[0], ob.coord_j[1]
+        oL = math.hypot(ox2 - ox1, oy2 - oy1)
+        if oL < 0.4:
+            continue
+        out.append((ob.name, ox1, oy1, ox2, oy2, (ox2 - ox1) / oL, (oy2 - oy1) / oL, 0.5 * (ox1 + ox2), 0.5 * (oy1 + oy2)))
+    return out
+
+
 def _compute_beam_tributary_and_deck_dir(
     bm: BeamData,
     story_beams: Sequence[BeamData],
     cparams: CompositeFloorParams,
     story_slabs: Sequence[Any] = (),
+    precomp_beams: Optional[Sequence[Tuple[str, float, float, float, float, float, float, float, float]]] = None,
 ) -> Tuple[float, float, str]:
     """
     یافتن فاصله تا نزدیک‌ترین تیر موازی در سمت چپ و راست (s_left, s_right برحسب متر)
@@ -612,37 +696,31 @@ def _compute_beam_tributary_and_deck_dir(
     ux, uy = (x2 - x1) / L, (y2 - y1) / L
     nx, ny = -uy, ux
     xm, ym = 0.5 * (x1 + x2), 0.5 * (y1 + y2)
+    b_name = bm.name
+    l_lo, l_hi = 0.15 * L, 0.85 * L
+    items = precomp_beams if precomp_beams is not None else _precomp_story_beams(story_beams)
 
     s_left = 1e6
     s_right = 1e6
-    for ob in story_beams:
-        if ob.name == bm.name or ob.section is None or not ob.section.is_valid_geometry:
+    for oname, ox1, oy1, ox2, oy2, oux, ouy, oxm, oym in items:
+        if oname == b_name:
             continue
-        sn = (ob.section_name or "").upper().strip()
-        if sn in ("B0", "NONE", "NULL", "DUMMY", "WALL") or sn.startswith("D800"):
-            continue
-        ox1, oy1 = ob.coord_i[0], ob.coord_i[1]
-        ox2, oy2 = ob.coord_j[0], ob.coord_j[1]
-        oL = math.hypot(ox2 - ox1, oy2 - oy1)
-        if oL < 0.4:
-            continue
-        oux, ouy = (ox2 - ox1) / oL, (oy2 - oy1) / oL
-        # موازی بودن (زاویه <= 12 درجه)
         if abs(ux * oux + uy * ouy) < 0.978:
             continue
-        # بررسی همپوشانی طولی روی محور bm
+        d_perp = (oxm - xm) * nx + (oym - ym) * ny
+        ad = abs(d_perp)
+        if ad < 0.35 or ad > 12.0:
+            continue
+        if (d_perp > 0.0 and ad >= s_left) or (d_perp < 0.0 and ad >= s_right):
+            continue
         t1 = (ox1 - x1) * ux + (oy1 - y1) * uy
         t2 = (ox2 - x1) * ux + (oy2 - y1) * uy
-        if max(t1, t2) < 0.15 * L or min(t1, t2) > 0.85 * L:
-            continue
-        # فاصله عمودی علامت‌دار
-        d_perp = ((0.5 * (ox1 + ox2) - xm) * nx + (0.5 * (oy1 + oy2) - ym) * ny)
-        if abs(d_perp) < 0.35 or abs(d_perp) > 12.0:
+        if (t1 if t1 > t2 else t2) < l_lo or (t1 if t1 < t2 else t2) > l_hi:
             continue
         if d_perp > 0.0:
-            s_left = min(s_left, d_perp)
+            s_left = ad
         else:
-            s_right = min(s_right, -d_perp)
+            s_right = ad
 
     s_l_out = s_left if s_left < 100.0 else 0.50
     s_r_out = s_right if s_right < 100.0 else 0.50
@@ -685,6 +763,8 @@ def design_composite_beam(
     design_params: DesignParameters,
     cparams: CompositeFloorParams,
     protected_zone_override_mm: Optional[float] = None,
+    precomp_beams: Optional[Sequence[Any]] = None,
+    story_slabs: Optional[Sequence[Any]] = None,
 ) -> Optional[CompositeBeamDesignResult]:
     try:
         sec, mat = get_beam_sec_and_mat(beam, design_params)
@@ -717,8 +797,8 @@ def design_composite_beam(
     ec_mpa = calc_concrete_ec_mpa(cparams.fc_mpa, cparams.wc_kg_m3)
     n_mod = E_STEEL_MPA / max(1000.0, ec_mpa)
 
-    st_slabs = [sl for sl in (getattr(snap, 'slabs', None) or {}).values() if (sl.story or '').upper() == (beam.story or '').upper()]
-    s_l_m, s_r_m, deck_ori = _compute_beam_tributary_and_deck_dir(beam, story_beams, cparams, story_slabs=st_slabs)
+    st_slabs = story_slabs if story_slabs is not None else [sl for sl in (getattr(snap, 'slabs', None) or {}).values() if (sl.story or '').upper() == (beam.story or '').upper()]
+    s_l_m, s_r_m, deck_ori = _compute_beam_tributary_and_deck_dir(beam, story_beams, cparams, story_slabs=st_slabs, precomp_beams=precomp_beams)
     trib_w_m = 0.5 * (s_l_m + s_r_m)
     be_l_mm = min(L_m * 1000.0 / 8.0, 0.5 * s_l_m * 1000.0)
     be_r_mm = min(L_m * 1000.0 / 8.0, 0.5 * s_r_m * 1000.0)
@@ -1221,11 +1301,18 @@ def analyze_composite_floor_project(
 
     beam_results: List[CompositeBeamDesignResult] = []
     layouts: Dict[str, Dict[str, Any]] = {}
+    slabs_by_st: Dict[str, List[Any]] = {}
+    for _sl in (getattr(snap, "slabs", None) or {}).values():
+        slabs_by_st.setdefault((_sl.story or "").upper(), []).append(_sl)
     for st, b_list in sorted(beams_by_st.items()):
+        _pc_bms = _precomp_story_beams(b_list)
+        _st_sls = slabs_by_st.get(st.upper(), [])
         for bm in b_list:
             res = design_composite_beam(
                 bm, b_list, snap, design_params, cp,
                 protected_zone_override_mm=pz_by_beam.get(bm.name),
+                precomp_beams=_pc_bms,
+                story_slabs=_st_sls,
             )
             if res is None:
                 continue

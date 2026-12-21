@@ -31,7 +31,8 @@
       <button class="nav-btn" data-page="beambracing"><span class="nav-num">۸</span>مهار جانبی تیرها (Fly-Brace)</button>
       <button class="nav-btn" data-page="staircase"><span class="nav-num">۹</span>طراحی راهپله فولادی</button>
       <button class="nav-btn" data-page="composite"><span class="nav-num">۱۰</span>اعضای مختلط سقف و CFT</button>
-      <button class="nav-btn" data-page="bom"><span class="nav-num">۱۱</span>لیستوفر (BOM)، شیت و گزارش</button>
+      <button class="nav-btn" data-page="baseplate"><span class="nav-num">۱۱</span>طراحی کف‌ستون (Base Plate)</button>
+      <button class="nav-btn" data-page="bom"><span class="nav-num">۱۲</span>لیستوفر (BOM)، شیت و گزارش</button>
     </nav>
 
     <div class="sidebar-foot">
@@ -1377,7 +1378,7 @@
             <div class="page-sub">عرشه فولادی و دال توپر، برشگیر گل‌میخ و ناودانی، کنترل حین اجرا، خیز سرویس و فشار هیدرواستاتیک CFT — متصل به Tekla، Word، Excel و DXF</div>
           </div>
           <div class="toolbar">
-            <button class="btn btn-primary" onclick="CompositeUI.runDesign()">▶ اجرای تحلیل و طراحی مختلط</button>
+            <button class="btn btn-primary" id="btnRunCompDesign" onclick="CompositeUI.runDesign()">▶ اجرای تحلیل و طراحی مختلط</button>
             <button class="btn btn-success" onclick="CompositeUI.exportWord()">📘 دفترچه Word</button>
             <button class="btn" onclick="CompositeUI.exportExcel()">📊 Excel</button>
             <button class="btn btn-warn" onclick="CompositeUI.exportDXF()">📐 اتوکد DXF (S-09)</button>
@@ -1440,14 +1441,14 @@
 
         <div class="card">
           <div class="subtabs">
-            <button class="subtab-btn active" onclick="App.switchSubtab(this,'comp-tab-beams')">۱. تیرهای مختلط سقف و برشگیرها (۱۰-۲-۸-۱۰-۳ و ۸)</button>
-            <button class="subtab-btn" onclick="App.switchSubtab(this,'comp-tab-cft')">۲. ستون‌های CFT و فشار هیدرواستاتیک بتن‌ریزی (۱۰-۲-۸-۱۰-۱۰)</button>
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'comp-tab-beams');CompositeUI.onBeamsTabOpen()">۱. تیرهای مختلط سقف و برشگیرها (۱۰-۲-۸-۱۰-۳ و ۸)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'comp-tab-cft');CompositeUI.onCftTabOpen()">۲. ستون‌های CFT و فشار هیدرواستاتیک بتن‌ریزی (۱۰-۲-۸-۱۰-۱۰)</button>
           </div>
 
           <div id="comp-tab-beams" class="subtab-pane active">
             <div class="toolbar" style="margin-bottom:8px;">
-              <input type="text" id="compBeamSearch" placeholder="جستجو بر اساس طبقه، تیر یا مقطع..." oninput="CompositeUI.renderBeamsTable()" style="width:240px;" />
-              <select id="compBeamStatus" onchange="CompositeUI.renderBeamsTable()" style="width:140px;">
+              <input type="text" id="compBeamSearch" placeholder="جستجو بر اساس طبقه، تیر یا مقطع..." oninput="CompositeUI.onFilterChange()" style="width:240px;" />
+              <select id="compBeamStatus" onchange="CompositeUI.onFilterChange()" style="width:140px;">
                 <option value="ALL">همه تیرها</option>
                 <option value="NG">فقط نیازمند اصلاح</option>
                 <option value="OK">فقط قبول</option>
@@ -1494,6 +1495,130 @@
                   </table>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ==================== صفحه ۱۱: طراحی کف‌ستون (Base Plate — مبحث ۱۰ و اصغری فصل ۱۷) ==================== -->
+      <section id="page-baseplate" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی کف‌ستون‌های سازه (Base Plate — بند ۱۰-۳-۲-۱۴ و AISC DG1)</div>
+            <div class="page-sub">روش LRFD (توزیع یکنواخت / مثلثی) + اندرکنش برش و خمش موضعی میل‌مهار + لچکی (خطوط تسلیم) + کلید برشی + ۳بعدی و Tekla</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-primary" id="btnRunBpDesign" onclick="BasePlateUI.runDesign()">▶ اجرای طراحی و تیپ‌بندی کف‌ستون‌ها</button>
+            <button class="btn btn-outline" onclick="BasePlateUI.exportWord()">📄 Word (OMML)</button>
+            <button class="btn btn-outline" onclick="BasePlateUI.exportExcel()">📊 Excel</button>
+            <button class="btn btn-outline" onclick="BasePlateUI.exportDXF()">📐 DXF (S-10)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'bp-tab-project')">۱. طراحی خودکار و تیپ‌بندی کل پروژه (BP-1 .. BP-N)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'bp-tab-manual')">۲. ماشین‌حساب دستی تک‌ستون (آزمون مثال‌های فصل ۱۷ اصغری)</button>
+          </div>
+
+          <!-- تب ۱: کل پروژه -->
+          <div id="bp-tab-project" class="subtab-pane active" style="display:block;">
+            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div class="field"><label>طبقه پایه:</label><select id="bpStory" style="width:125px;"><option value="ALL">همه طبقات پایه</option></select></div>
+              <div class="field"><label>تکیه‌گاه:</label><select id="bpFixity" style="width:105px;"><option value="FIXED" selected>گیردار (FIXED)</option><option value="PINNED">مفصلی (PINNED)</option></select></div>
+              <div class="field"><label>روش تنش اتکا:</label><select id="bpMethod" style="width:130px;"><option value="UNIFORM" selected>یکنواخت (اصلی)</option><option value="TRIANGULAR">مثلثی (ضمیمه B)</option></select></div>
+              <div class="field"><label>f'c پی (MPa):</label><input type="number" id="bpFc" value="25" step="5" class="ltr" style="width:62px;"/></div>
+              <div class="field"><label>ضخامت پی (mm):</label><input type="number" id="bpPedH" value="1000" step="100" class="ltr" style="width:74px;"/></div>
+              <div class="field"><label>موقعیت:</label><select id="bpLoc" style="width:100px;"><option value="CENTER" selected>میانی</option><option value="EDGE">لبه</option><option value="CORNER">گوشه (A2=A1)</option></select></div>
+              <div class="field"><label>فاصله c (mm):</label><input type="number" id="bpClearC" value="500" step="50" class="ltr" style="width:68px;"/></div>
+              <div class="field"><label>ورق:</label><select id="bpPlateFy" style="width:92px;"><option value="240" selected>ST37 (240)</option><option value="355">ST52 (355)</option></select></div>
+              <div class="field"><label>میل‌مهار:</label><select id="bpAnchorGrade" style="width:110px;"><option value="CK45" selected>CK45 (600)</option><option value="S240">S240 ساده</option><option value="S340">S340 آجدار</option><option value="S400">S400 آجدار</option><option value="F1554-55">F1554-55</option></select></div>
+              <div class="field"><label>گروت (mm):</label><input type="number" id="bpGrout" value="50" min="40" max="80" step="5" class="ltr" style="width:58px;"/></div>
+              <div class="field"><label>سقف tp بدون لچکی:</label><input type="number" id="bpMaxTp" value="40" step="5" class="ltr" style="width:58px;"/></div>
+              <div class="field"><label>لچکی:</label><select id="bpStiffMode" style="width:92px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">همیشه</option><option value="NEVER">بدون لچکی</option></select></div>
+              <div class="field"><label>کلید برشی:</label><select id="bpSkMode" style="width:92px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">همیشه</option><option value="NEVER">بدون کلید</option></select></div>
+              <label class="chk" style="color:#38bdf8;"><input type="checkbox" id="bpSeismic" checked /> الزامات لرزه‌ای ۱۰-۳-۲-۱۴</label>
+            </div>
+
+            <div class="kpi-row" style="margin-bottom:10px;">
+              <div class="kpi info"><div class="k-lbl">ستون‌های پایه واقعی</div><div class="k-val" id="kpiBpCols">-</div></div>
+              <div class="kpi info"><div class="k-lbl">تیپ‌های اجرایی (BP)</div><div class="k-val" id="kpiBpTypes">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">قبول / کل ستون‌ها</div><div class="k-val" id="kpiBpOk">-</div></div>
+              <div class="kpi warn"><div class="k-lbl">تعداد کل میل‌مهار</div><div class="k-val" id="kpiBpAnchors">-</div></div>
+              <div class="kpi info"><div class="k-lbl">وزن تقریبی فولاد</div><div class="k-val" id="kpiBpWeight">-</div></div>
+            </div>
+
+            <div class="grid-5-7">
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <input type="text" id="bpSearch" placeholder="جستجوی تیپ یا مقطع ستون..." oninput="BasePlateUI.renderTable()" />
+                <div class="table-wrap tall">
+                  <table>
+                    <thead><tr><th>تیپ</th><th>مقطع ستون</th><th>تعداد</th><th>ورق کف‌ستون</th><th>میل‌مهارها</th><th>لچکی / کلید</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblBpTypesBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای طراحی و تیپ‌بندی کف‌ستون‌ها» را بزنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div id="bpDetailTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">یک تیپ کف‌ستون را از جدول انتخاب کنید</div>
+                <div id="bp3dBox" class="svg-box" style="height:310px;min-height:310px;">نمای سه‌بعدی و دوبعدی کف‌ستون اینجا نمایش داده می‌شود</div>
+                <div class="table-wrap" style="max-height:205px;">
+                  <table>
+                    <thead><tr><th>کنترل آیین‌نامه‌ای (LRFD)</th><th>بند / مرجع</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
+                    <tbody id="tblBpChecks"></tbody>
+                  </table>
+                </div>
+                <div id="bpDetailWarns"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- تب ۲: ماشین‌حساب دستی و مثال‌های کتاب اصغری -->
+          <div id="bp-tab-manual" class="subtab-pane" style="display:none;">
+            <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+              <span style="font-size:12px;color:var(--muted);">بارگذاری سریع مثال‌های فصل ۱۷ اصغری:</span>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-7')">مثال ۱۷-۷ (لنگر کوچک)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-9')">مثال ۱۷-۹ (لچکی‌دار)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-10')">مثال ۱۷-۱۰ (کششی)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-11')">مثال ۱۷-۱۱ (لنگر خالص + کلید برشی)</button>
+              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-15')">مثال ۱۷-۱۵ (روش مثلثی)</button>
+              <button class="btn btn-success" onclick="BasePlateUI.runManualCalc()">▶ محاسبه دستی</button>
+            </div>
+            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div class="field"><label>مقطع:</label><input type="text" id="bpManSec" value="IPB300" class="ltr" style="width:92px;"/></div>
+              <div class="field"><label>خانواده:</label><select id="bpManFam" style="width:76px;"><option value="I" selected>I / H</option><option value="BOX">BOX/CFT</option></select></div>
+              <div class="field"><label>d(mm):</label><input type="number" id="bpManD" value="300" class="ltr" style="width:62px;"/></div>
+              <div class="field"><label>bf:</label><input type="number" id="bpManBf" value="300" class="ltr" style="width:62px;"/></div>
+              <div class="field"><label>tf:</label><input type="number" id="bpManTf" value="19" class="ltr" style="width:52px;"/></div>
+              <div class="field"><label>tw:</label><input type="number" id="bpManTw" value="11" class="ltr" style="width:52px;"/></div>
+              <div class="field"><label>Pu(kN +فشار/-کشش):</label><input type="number" id="bpManPu" value="2100" class="ltr" style="width:78px;"/></div>
+              <div class="field"><label>Mux(kNm):</label><input type="number" id="bpManMx" value="672" class="ltr" style="width:68px;"/></div>
+              <div class="field"><label>Muy:</label><input type="number" id="bpManMy" value="0" class="ltr" style="width:56px;"/></div>
+              <div class="field"><label>Vx(kN):</label><input type="number" id="bpManVx" value="345" class="ltr" style="width:64px;"/></div>
+              <div class="field"><label>Vy:</label><input type="number" id="bpManVy" value="0" class="ltr" style="width:54px;"/></div>
+              <div class="field"><label>f'c:</label><input type="number" id="bpManFc" value="25" class="ltr" style="width:50px;"/></div>
+              <div class="field"><label>موقعیت:</label><select id="bpManLoc" style="width:82px;"><option value="CENTER" selected>میانی</option><option value="EDGE">لبه</option><option value="CORNER">گوشه</option></select></div>
+              <div class="field"><label>c(mm):</label><input type="number" id="bpManC" value="1500" class="ltr" style="width:62px;"/></div>
+              <div class="field"><label>میل‌مهار:</label><select id="bpManGrade" style="width:82px;"><option value="CK45" selected>CK45</option><option value="S240">S240</option><option value="S340">S340</option><option value="S400">S400</option></select></div>
+              <div class="field"><label>روش:</label><select id="bpManMeth" style="width:92px;"><option value="UNIFORM" selected>یکنواخت</option><option value="TRIANGULAR">مثلثی</option></select></div>
+              <div class="field"><label>B(0=خودکار):</label><input type="number" id="bpManB" value="0" class="ltr" style="width:64px;"/></div>
+              <div class="field"><label>D(0=خودکار):</label><input type="number" id="bpManDpl" value="0" class="ltr" style="width:64px;"/></div>
+              <div class="field"><label>فاصله لبه:</label><input type="number" id="bpManEdge" value="0" class="ltr" style="width:56px;"/></div>
+              <div class="field"><label>لچکی:</label><select id="bpManStiff" style="width:76px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">بله</option><option value="NEVER">خیر</option></select></div>
+              <div class="field"><label>کلید:</label><select id="bpManSk" style="width:76px;"><option value="AUTO" selected>خودکار</option><option value="ALWAYS">بله</option><option value="NEVER">خیر</option></select></div>
+            </div>
+            <div class="grid-5-7">
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div id="bpManTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">دکمه «▶ محاسبه دستی» یا یکی از مثال‌های اصغری را بزنید</div>
+                <div class="table-wrap" style="max-height:280px;">
+                  <table>
+                    <thead><tr><th>کنترل آیین‌نامه‌ای (LRFD)</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
+                    <tbody id="tblBpManChecks"></tbody>
+                  </table>
+                </div>
+                <div id="bpManWarns"></div>
+              </div>
+              <div id="bpMan3dBox" class="svg-box" style="height:340px;min-height:340px;">پیش‌نمایش ۳بعدی ماشین‌حساب دستی</div>
             </div>
           </div>
         </div>
@@ -1553,6 +1678,7 @@
             <label class="chk"><input type="checkbox" id="ifcWelds" checked /> جوش‌های سه‌بعدی (Fillet/CJP)</label>
             <label class="chk"><input type="checkbox" id="ifcClashMarkers" /> نشانگر تداخل‌ها در ۳بعدی</label>
             <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
+            <label class="chk"><input type="checkbox" id="ifcBasePlates" checked /> کف‌ستون‌ها (Base Plates)</label>
             <label class="chk"><input type="checkbox" id="ifcSlabs" checked /> بتن سقف و دال طبقات</label>
             <div class="field"><label>سیستم سقف:</label>
               <select id="ifcSlabType" style="width:195px;" onchange="App.onSlabTypeChange()">
@@ -1824,6 +1950,8 @@
 <script src="continuous_ui.js"></script>
 <script src="composite_3d.js"></script>
 <script src="composite_ui.js"></script>
+<script src="base_plate_3d.js"></script>
+<script src="base_plate_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

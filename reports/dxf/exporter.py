@@ -52,6 +52,7 @@ class DXFPackageOptions:
     include_beam_bracing: bool = True
     include_staircase: bool = True
     include_composite_floor: bool = True
+    include_base_plates: bool = True
     include_cnc: bool = True
     group_typical_stories: bool = True
     max_framing_sheets: int = 0          # 0 = ترسیم تمام طبقات غیرتکراری
@@ -86,6 +87,7 @@ def export_dxf_package(
     beam_bracing_results: Optional[List[Any]] = None,
     stair_package: Optional[Any] = None,
     composite_floor_report: Optional[Any] = None,
+    base_plate_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
     options: Optional[DXFPackageOptions] = None,
 ) -> DXFExportResult:
@@ -187,5 +189,18 @@ def export_dxf_package(
                 res.files.append({"name": fp.name, "path": str(fp), "sheets": n_cf, "desc": "جزئیات سقف مختلط، برشگیر گل‌میخ/ناودانی و ستون‌های CFT (S-09)"})
                 res.total_sheets += n_cf
                 log.info(f"✔ {fp.name} ({n_cf} شیت)")
+
+        # ۷) شیت اجرایی کف‌ستون‌ها (S-10 — واحد mm)
+        if opts.include_base_plates and base_plate_summary is not None:
+            from reports.dxf.sheet_base_plates import build_base_plate_dxf_sheets
+            doc_bp = create_standard_dxf_doc(units_mm=True)
+            mgr_bp = A1SheetManager(doc_bp, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
+            n_bp = build_base_plate_dxf_sheets(mgr_bp, base_plate_summary, sheet_code_prefix="S-10")
+            if n_bp > 0:
+                fp = out_path / "07_Base_Plates_S10.dxf"
+                doc_bp.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_bp, "desc": "جزئیات اجرایی کف‌ستون‌ها، میل‌مهارها، لچکی‌ها و کلید برشی (S-10)"})
+                res.total_sheets += n_bp
+                log.info(f"✔ {fp.name} ({n_bp} شیت)")
 
     return res

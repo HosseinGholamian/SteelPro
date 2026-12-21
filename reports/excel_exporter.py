@@ -114,6 +114,7 @@ def export_full_excel_report(
     simple_bolted_summary: Optional[Any] = None,
     continuous_summary: Optional[Any] = None,
     composite_floor_report: Optional[Any] = None,
+    base_plate_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -411,6 +412,7 @@ def export_full_excel_report(
         _append_simple_bolted_sheets(wb, simple_bolted_summary)
         _append_continuous_sheets(wb, continuous_summary)
         _append_composite_floor_sheets(wb, composite_floor_report)
+        _append_base_plate_sheets(wb, base_plate_summary)
 
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")
@@ -692,4 +694,72 @@ def export_composite_floor_excel(
         _append_composite_floor_sheets(wb, composite_floor_report)
         wb.save(out_p)
         log.info(f"✔ فایل اکسل اعضای مختلط ذخیره شد: {out_p}")
+    return out_p
+
+
+def _append_base_plate_sheets(wb: Any, bp_summary: Any) -> None:
+    """افزودن ۲ شیت تخصصی کف‌ستون‌ها (BasePlate_Types و BasePlate_Columns) به Workbook اکسل."""
+    if bp_summary is None or not getattr(bp_summary, "types", None):
+        return
+    ws_t = wb.create_sheet("BasePlate_Types")
+    t_hdr = [
+        "Type ID", "Column Section", "Qty", "Fixity", "Method", "Regime",
+        "Pu (kN)", "Meq (kN·m)", "Veq (kN)", "B×D×tp (mm)", "Fp (MPa)", "Y (mm)", "Tu (kN)",
+        "Anchors", "Embed (mm)", "Stiffeners", "Shear Key", "Grout (mm)", "Weight/ea (kg)", "Max D/C", "Status",
+    ]
+    t_rows = []
+    for grp in bp_summary.types:
+        r = grp.design_result
+        t_rows.append([
+            grp.type_id, grp.section_name, grp.member_count, r.fixity_mode, r.bearing_method, r.regime,
+            r.pu_design_kN, r.meq_design_kNm, r.veq_design_kN,
+            f"{r.B_mm:.0f}×{r.D_mm:.0f}×{r.tp_mm:.0f}", r.Fp_mpa, r.Y_mm, r.Tu_kN,
+            f"{r.n_anchors_total}Ø{r.anchor_diam_draw_mm:.0f} ({r.anchor_grade})", r.anchor_embed_mm,
+            f"{r.stiffener_count_total}×PL{r.stiffener_thk_mm:.0f} (h={r.stiffener_height_mm:.0f})" if r.has_stiffeners else "-",
+            f"{r.shear_key_profile} L={r.shear_key_length_mm:.0f}" if r.has_shear_key else "-",
+            r.grout_mm, r.weight_steel_kg, r.max_dcr, "OK" if r.is_ok else "NG",
+        ])
+    _style_table_sheet(ws_t, t_hdr, t_rows, status_col_indices=[21])
+
+    ws_c = wb.create_sheet("BasePlate_Columns")
+    c_hdr = ["Type ID", "Column Label", "Column Name", "Column Section", "Stories", "Base Plate", "Anchors", "Status"]
+    c_rows = []
+    for grp in bp_summary.types:
+        r = grp.design_result
+        st_str = ", ".join(grp.stories[:4])
+        for cn, cl in zip(grp.member_col_names, grp.member_col_labels):
+            c_rows.append([
+                grp.type_id, cl, cn, grp.section_name, st_str,
+                f"PL {r.B_mm:.0f}×{r.D_mm:.0f}×{r.tp_mm:.0f}",
+                f"{r.n_anchors_total}Ø{r.anchor_diam_draw_mm:.0f} ({r.anchor_grade})",
+                "OK" if r.is_ok else "NG",
+            ])
+    _style_table_sheet(ws_c, c_hdr, c_rows, status_col_indices=[8])
+
+
+def export_base_plate_excel(
+    bp_summary: Any,
+    filepath: str | Path,
+    project_name: str = "SteelPro",
+) -> Path:
+    """تولید فایل Excel مستقل کف‌ستون‌ها."""
+    from openpyxl import Workbook
+    out_p = Path(filepath)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    wb = Workbook()
+    ws0 = wb.active
+    ws0.title = "BasePlate_Summary"
+    p = bp_summary.params
+    rows = [
+        ["پروژه", project_name],
+        ["تعداد کل ستون‌های پایه", bp_summary.total_base_columns],
+        ["تعداد تیپ‌های کف‌ستون", len(bp_summary.types)],
+        ["ستون‌های قبول / رد", f"{bp_summary.total_ok} / {bp_summary.total_ng}"],
+        ["تعداد کل میل‌مهارها", bp_summary.total_anchors],
+        ["وزن کل فولاد کف‌ستون‌ها (kg)", round(bp_summary.total_steel_weight_kg, 1)],
+        ["روش تحلیل و تکیه‌گاه", f"{p.bearing_method} / {p.fixity_mode} | f'c={p.fc_mpa} MPa"],
+    ]
+    _style_table_sheet(ws0, ["پارامتر", "مقدار"], rows)
+    _append_base_plate_sheets(wb, bp_summary)
+    wb.save(out_p)
     return out_p

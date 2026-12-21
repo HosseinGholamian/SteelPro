@@ -1305,6 +1305,7 @@ def export_calculation_book_docx(
     simple_bolted_summary: Any = None,
     continuous_summary: Any = None,
     composite_floor_report: Any = None,
+    base_plate_summary: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1479,6 +1480,14 @@ def export_calculation_book_docx(
             from reports.composite_word import add_composite_floor_chapter
             add_composite_floor_chapter(
                 b, composite_floor_report, chapter_num=11,
+                embed_schematics=embed_schematics, start_on_new_page=True,
+            )
+
+        # فصل ۱۲: تحلیل و طراحی کف‌ستون‌های سازه (Base Plate — بند ۱۰-۳-۲-۱۴ و AISC DG1)
+        if base_plate_summary is not None:
+            from reports.base_plate_word import add_base_plate_chapter
+            add_base_plate_chapter(
+                b, base_plate_summary, chapter_num=12,
                 embed_schematics=embed_schematics, start_on_new_page=True,
             )
 

@@ -77,6 +77,7 @@ class TeklaLiveBridgeController:
         stair_package: Optional[Any] = None,
         stair_packages: Optional[Sequence[Any]] = None,
         composite_beam_layouts: Optional[Dict[str, Dict[str, Any]]] = None,
+        base_plate_summary: Optional[Any] = None,
         options: Optional[TeklaTransferOptions] = None,
         custom_bin_dir: str = "",
         worker_cmd: str = "send_frame",
@@ -100,6 +101,7 @@ class TeklaLiveBridgeController:
             stair_package=stair_package,
             stair_packages=stair_packages,
             composite_beam_layouts=composite_beam_layouts,
+            base_plate_summary=base_plate_summary,
             options=opts,
             preferred_simple_mode=preferred_simple_mode,
         )

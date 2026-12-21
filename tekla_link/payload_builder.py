@@ -33,6 +33,7 @@ class TeklaTransferOptions:
     include_fly_braces: bool = True
     include_web_stiffeners: bool = True
     include_staircase: bool = True
+    include_base_plates: bool = True
     include_slabs: bool = False
     slab_system: str = "COMPOSITE_DECK"
     slab_thickness_mm: float = 0.0
@@ -65,6 +66,7 @@ def build_tekla_frame_payload(
     stair_package: Optional[Any] = None,
     stair_packages: Optional[Sequence[Any]] = None,
     composite_beam_layouts: Optional[Dict[str, Dict[str, Any]]] = None,
+    base_plate_summary: Optional[Any] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -1545,6 +1547,41 @@ def build_tekla_frame_payload(
             stair_packages=stair_packages,
         )
 
+    base_plates_out: List[Dict[str, Any]] = []
+    if opts.include_base_plates and base_plate_summary is not None and getattr(base_plate_summary, "types", None):
+        _bp_sf = str(opts.story_filter or "ALL").strip().upper()
+        for _grp in base_plate_summary.types:
+            _r = _grp.design_result
+            if _r is None:
+                continue
+            for _cname in _grp.member_col_names:
+                _col = snap.columns.get(_cname)
+                if _col is None:
+                    continue
+                if _bp_sf not in ("", "ALL") and (_col.story or "").upper() != _bp_sf:
+                    continue
+                _bx, _by, _bz = _col.coord_i if _col.coord_i[2] <= _col.coord_j[2] else _col.coord_j
+                _rx = column_ref_x(_col.local_angle_deg)
+                _ly = (-_rx[1], _rx[0], 0.0)
+                base_plates_out.append({
+                    "col_id": _col.name, "type_id": _grp.type_id, "story": _col.story or "BASE",
+                    "cx_mm": round(_bx * 1000.0, 2), "cy_mm": round(_by * 1000.0, 2), "z_bot_mm": round(_bz * 1000.0, 2),
+                    "rx": [round(_rx[0], 6), round(_rx[1], 6), 0.0], "ly": [round(_ly[0], 6), round(_ly[1], 6), 0.0],
+                    "B_mm": float(_r.B_mm), "D_mm": float(_r.D_mm), "tp_mm": float(_r.tp_mm),
+                    "col_d_mm": float(_r.col_d_mm), "col_bf_mm": float(_r.col_bf_mm),
+                    "grout_mm": float(_r.grout_mm), "air_vent_hole_mm": float(_r.air_vent_hole_mm),
+                    "edge_dist_mm": float(_r.edge_dist_mm),
+                    "n_rows_along_B": int(_r.n_rows_along_B), "n_cols_along_D": int(_r.n_cols_along_D),
+                    "anchor_diam_mm": float(_r.anchor_diam_draw_mm),
+                    "anchor_embed_mm": float(_r.anchor_embed_mm), "anchor_end_type": str(_r.anchor_end_type),
+                    "has_stiffeners": bool(_r.has_stiffeners),
+                    "stiffener_height_mm": float(_r.stiffener_height_mm), "stiffener_thk_mm": float(_r.stiffener_thk_mm),
+                    "stiffener_count_critical": int(_r.stiffener_count_critical), "weld_stiff_to_col_mm": float(_r.weld_stiff_to_col_mm),
+                    "has_shear_key": bool(_r.has_shear_key), "shear_key_profile": str(_r.shear_key_profile),
+                    "shear_key_length_mm": float(_r.shear_key_length_mm),
+                    "material": "S355JR" if float(getattr(base_plate_summary.params, "plate_fy_mpa", 240.0)) >= 340.0 else "S235JR",
+                })
+
     return {
         "schema_version": "1.0",
         "phase": "PHASE2_NATIVE_FRAME_AND_SIMPLE_CONNS",
@@ -1565,6 +1602,7 @@ def build_tekla_frame_payload(
         "web_stiffeners": web_stiffeners_out,
         "floor_slabs": floor_slabs_out,
         "staircases": staircases_out,
+        "base_plates": base_plates_out,
         "cleanup_staircases_if_empty": bool(opts.include_staircase),
         "cleanup_slabs_if_empty": True,
         "split_parent_ids": split_parent_ids_out,

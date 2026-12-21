@@ -7,29 +7,60 @@ window.CompositeUI = (() => {
     selectedCftKey: null,
   };
 
-  function _toast(msg, kind = 'ok') {
-    const t = $('toast');
-    if (!t) return;
-    t.textContent = msg;
-    t.style.borderColor = kind === 'err' ? '#ef4444' : (kind === 'warn' ? '#f59e0b' : '#22c55e');
-    t.classList.add('show');
-    clearTimeout(t._tm);
-    t._tm = setTimeout(() => t.classList.remove('show'), 4200);
+  function _setBusy(busy, msg = 'آماده به کار') {
+    const ind = $('busyIndicator');
+    if (ind) ind.classList.toggle('busy', Boolean(busy));
+    const txt = $('busyText');
+    if (txt) txt.textContent = msg;
+    const btn = $('btnRunCompDesign');
+    if (btn) btn.disabled = Boolean(busy);
   }
 
-  async function _call(fn, args, msg) {
-    if (!window.pywebview || !window.pywebview.api) return null;
-    const ov = $('busyOverlay');
-    if (ov) { $('busyTxt').textContent = msg || 'در حال پردازش...'; ov.classList.add('show'); }
+  function _appendLocalLog(text, level = 'INFO') {
+    const body = $('logBody');
+    if (!body) return;
+    const div = document.createElement('div');
+    div.className = 'log-line ' + level;
+    div.textContent = text;
+    body.appendChild(div);
+    body.scrollTop = body.scrollHeight;
+  }
+
+  function _toast(msg, kind = 'ok') {
+    const box = $('toastBox');
+    if (!box) return;
+    box.textContent = msg;
+    box.className = 'toast ' + kind;
+    box.style.display = 'block';
+    clearTimeout(box._tm);
+    box._tm = setTimeout(() => { box.style.display = 'none'; }, 4500);
+  }
+
+  async function _call(fn, args, msg, quiet = false) {
+    if (!window.pywebview || !window.pywebview.api) {
+      _toast('ارتباط با هسته پایتون برقرار نیست.', 'err');
+      return null;
+    }
+    if (!quiet) {
+      _setBusy(true, msg || 'در حال پردازش...');
+      // اجازه یک فریم رندر به مرورگر برای نمایش فوری اسپینر و پیام کنسول پیش از تماس PyWebView
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16)));
+    }
     try {
       const res = await window.pywebview.api[fn](...(args || []));
-      if (!res || !res.ok) { _toast((res && res.error) || 'خطا در اجرا', 'err'); return null; }
+      if (!res || !res.ok) {
+        const em = (res && res.error) || 'خطا در اجرا';
+        _toast(em, 'err');
+        _appendLocalLog('✖ ' + em, 'ERROR');
+        return null;
+      }
       return res.data;
     } catch (e) {
       _toast(String(e), 'err');
+      _appendLocalLog('✖ ' + String(e), 'ERROR');
       return null;
     } finally {
-      if (ov) ov.classList.remove('show');
+      if (!quiet) _setBusy(false, 'آماده به کار');
     }
   }
 
@@ -104,18 +135,41 @@ window.CompositeUI = (() => {
 
   async function runDesign() {
     const p = _readParams();
+    _appendLocalLog(`▶ شروع تحلیل اعضای مختلط سقف و CFT (طبقه: ${p.story_filter} | سیستم: ${p.slab_system} | برشگیر: ${p.connector_type})...`, 'INFO');
     const d = await _call('run_composite_floor_design', [p], 'در حال تحلیل و طراحی تیرهای مختلط سقف و ستون‌های CFT (بخش ۱۰-۲-۸-۱۰)...');
     if (!d) return;
     st.report = d;
-    st.selectedBeamKey = null;
+    st.visibleBeams = d.beams || [];
+    st.selectedBeamName = null;
     st.selectedCftKey = null;
+    st.cftRenderedOnce = false;
     _syncMenu11TeklaPanel(p);
     _updateKPIs();
     renderBeamsTable();
     renderCftTable();
-    if (d.beams && d.beams.length) selectBeam(0);
-    if (d.cft_columns && d.cft_columns.length) selectCft(0);
-    _toast(`✔ طراحی مختلط تکمیل و با پنل Tekla همگام شد: ${d.beams_ok}/${d.beams_total} تیر قبول | رد: ${d.beams_ng} | CFT: ${d.cft_ok}/${d.cft_total}`);
+    // فقط نمای تب فعال را بلافاصله رندر می‌کنیم تا WebGL داخل تب مخفی CFT فریز نکند!
+    const cftPane = $('comp-tab-cft');
+    const cftVisible = cftPane && cftPane.style.display !== 'none' && cftPane.classList.contains('active');
+    if (cftVisible) {
+      if (d.cft_columns && d.cft_columns.length) { selectCft(0); st.cftRenderedOnce = true; }
+    } else {
+      if (st.visibleBeams.length) await selectBeam(0);
+    }
+    _toast(`✔ طراحی مختلط تکمیل و با Tekla همگام شد: ${d.beams_ok}/${d.beams_total} تیر قبول | رد: ${d.beams_ng} | CFT: ${d.cft_ok}/${d.cft_total}`);
+  }
+
+  function onCftTabOpen() {
+    if (st.report && st.report.cft_columns && st.report.cft_columns.length) {
+      const idx = st.selectedCftKey != null ? st.selectedCftKey : 0;
+      requestAnimationFrame(() => { selectCft(idx); st.cftRenderedOnce = true; });
+    }
+  }
+
+  function onBeamsTabOpen() {
+    if (st.visibleBeams && st.visibleBeams.length) {
+      const idx = Math.max(0, st.visibleBeams.findIndex((x) => x.beam_name === st.selectedBeamName));
+      requestAnimationFrame(() => selectBeam(idx));
+    }
   }
 
   function _updateKPIs() {
@@ -133,39 +187,41 @@ window.CompositeUI = (() => {
     }
   }
 
+  let _searchTm = null;
   function quickFilterStatus(val) {
     if ($('compBeamStatus')) $('compBeamStatus').value = val;
-    renderBeamsTable();
+    onFilterChange();
   }
 
-  function _filteredBeams() {
-    if (!st.report || !st.report.beams) return [];
-    const q = ($('compBeamSearch') ? $('compBeamSearch').value : '').trim().toLowerCase();
-    const flt = $('compBeamStatus') ? $('compBeamStatus').value : 'ALL';
-    return st.report.beams.filter((b) => {
-      if (flt === 'NG' && b.is_ok) return false;
-      if (flt === 'OK' && !b.is_ok) return false;
-      if (q && !(
-        String(b.beam_label).toLowerCase().includes(q)
-        || String(b.beam_section).toLowerCase().includes(q)
-        || String(b.story).toLowerCase().includes(q)
-      )) return false;
-      return true;
-    });
+  function onFilterChange() {
+    if (!st.report) return;
+    clearTimeout(_searchTm);
+    _searchTm = setTimeout(async () => {
+      const q = ($('compBeamSearch') ? $('compBeamSearch').value : '').trim();
+      const flt = $('compBeamStatus') ? $('compBeamStatus').value : 'ALL';
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.search_composite_beams) {
+        const r = await _call('search_composite_beams', [q, flt, 300], '', true);
+        if (r && r.beams) {
+          st.visibleBeams = r.beams;
+          renderBeamsTable();
+          return;
+        }
+      }
+      renderBeamsTable();
+    }, 120);
   }
 
   function renderBeamsTable() {
     const tbody = $('tblCompBeamsBody');
     if (!tbody) return;
-    const rows = _filteredBeams();
+    const rows = st.visibleBeams || (st.report && st.report.beams) || [];
     if (!rows.length) {
       tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted)">موردی برای نمایش وجود ندارد.</td></tr>';
       return;
     }
     const maxShow = Math.min(rows.length, 300);
-    tbody.innerHTML = rows.slice(0, maxShow).map((b) => {
-      const idx = st.report.beams.indexOf(b);
-      const sel = st.selectedBeamKey === idx ? ' class="selected"' : '';
+    tbody.innerHTML = rows.slice(0, maxShow).map((b, idx) => {
+      const sel = st.selectedBeamName === b.beam_name ? ' class="selected"' : '';
       const pill = b.is_ok ? '<span class="pill ok">قبول</span>' : `<span class="pill err" title="${b.governing_check || ''}">رد</span>`;
       return `<tr${sel} onclick="CompositeUI.selectBeam(${idx})" style="cursor:pointer;">
         <td class="ltr" style="white-space:nowrap;">${b.story} / <strong>${b.beam_label}</strong></td>
@@ -235,14 +291,20 @@ window.CompositeUI = (() => {
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;background:#0b1120;border-radius:8px;">${g}</svg>`;
   }
 
-  function selectBeam(idx) {
-    if (!st.report || !st.report.beams || !st.report.beams[idx]) return;
-    st.selectedBeamKey = idx;
+  async function selectBeam(idx) {
+    const rows = st.visibleBeams || (st.report && st.report.beams) || [];
+    if (!rows[idx]) return;
+    let b = rows[idx];
+    st.selectedBeamName = b.beam_name;
     renderBeamsTable();
-    const b = st.report.beams[idx];
+    // واکشی آنی checks و warnings از پایتون در صورت نبود در ردیف فشرده
+    if (!b.checks && window.pywebview && window.pywebview.api && window.pywebview.api.get_composite_beam_detail) {
+      const full = await _call('get_composite_beam_detail', [b.beam_name], '', true);
+      if (full) { Object.assign(b, full); }
+    }
     const svg = _drawBeamSVG(b);
     if (window.Composite3D && typeof Composite3D.showBeam === 'function') {
-      Composite3D.showBeam('compBeamSvg', svg, b, st.report.params || {});
+      Composite3D.showBeam('compBeamSvg', svg, b, (st.report && st.report.params) || {});
     } else if ($('compBeamSvg')) {
       $('compBeamSvg').innerHTML = svg;
     }
@@ -344,8 +406,8 @@ window.CompositeUI = (() => {
   }
 
   return {
-    onPageOpen, onSystemChange, onConnectorChange, runDesign, quickFilterStatus,
-    renderBeamsTable, selectBeam, renderCftTable, selectCft,
+    onPageOpen, onSystemChange, onConnectorChange, runDesign, quickFilterStatus, onFilterChange,
+    onBeamsTabOpen, onCftTabOpen, renderBeamsTable, selectBeam, renderCftTable, selectCft,
     exportWord, exportExcel, exportDXF,
   };
 })();
