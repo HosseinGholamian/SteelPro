@@ -71,6 +71,8 @@ SHEAR_KEY_PROFILES: Tuple[Tuple[str, float, float, float, float, float], ...] = 
     ("CROSS-400x30", 400.0, 400.0, 30.0, 30.0, 5_600_000.0),
     ("CROSS-500x40", 500.0, 500.0, 40.0, 40.0, 10_500_000.0),
     ("CROSS-600x50", 600.0, 600.0, 50.0, 50.0, 18_000_000.0),
+    ("CROSS-750x60-ST52", 750.0, 750.0, 60.0, 60.0, 32_000_000.0),
+    ("BOX-SK-800x60-ST52", 800.0, 800.0, 120.0, 60.0, 58_000_000.0),
 )
 
 
@@ -612,12 +614,13 @@ def design_shear_key(
     """انتخاب اقتصادی‌ترین مقطع I برای کلید برشی و طول دفن مناسب l (حداقل 180mm تا 0.55*h_pedestal)."""
     Vu = abs(float(Vu_kN))
     G = max(40.0, float(grout_mm))
-    max_l = min(650.0, max(200.0, 0.65 * pedestal_h_mm))
+    max_l = min(850.0, max(200.0, 0.75 * pedestal_h_mm))
     best = None
 
     for prof_name, d_mm, bf_mm, tw_mm, tf_mm, zx_mm3 in SHEAR_KEY_PROFILES:
         # کنترل برش جان کلید برشی (صفحه ۵۶۸: φv = 1.0 برای پروفیل I در امتداد جان)
-        Vn_kN = 0.6 * fy_mpa * d_mm * tw_mm * 1e-3
+        fy_sk = 355.0 if ("ST52" in prof_name or "CROSS" in prof_name or "BUILTUP" in prof_name) else fy_mpa
+        Vn_kN = 0.6 * fy_sk * d_mm * tw_mm * 1e-3
         dcr_v = Vu / max(1e-3, 1.0 * Vn_kN)
         if dcr_v > 1.0 + 1e-6:
             continue
@@ -627,7 +630,7 @@ def design_shear_key(
             Rn_bear_kN = 1.2 * fc_mpa * Al * 1e-3
             dcr_bear = Vu / max(1e-3, 0.65 * Rn_bear_kN)
             Mush_kNm = 0.5 * Vu * (l_mm + G) * 1e-3
-            Mn_kNm = zx_mm3 * fy_mpa * 1e-6
+            Mn_kNm = zx_mm3 * fy_sk * 1e-6
             dcr_b = Mush_kNm / max(1e-3, 0.90 * Mn_kNm)
             if dcr_bear <= 1.0 + 1e-6 and dcr_b <= 1.0 + 1e-6:
                 return {
@@ -1108,18 +1111,21 @@ def design_single_base_plate(
         # چیدمان‌های استاندارد (n_total, n_tension, n_rows_B, n_cols_D)
         layouts = [(4, 2, 2, 2), (6, 3, 2, 3), (8, 4, 2, 4), (10, 5, 2, 5), (12, 4, 3, 4), (16, 6, 3, 6), (20, 8, 3, 8), (24, 10, 3, 10)]
         best_a = None
-        for n_tot, n_t, nr, nc in layouts:
-            # محدودیت فضای کافی روی ضلع D (حداقل فاصله 3.5*db بین میل‌مهارها)
-            for db in STANDARD_ANCHOR_DIAMS_MM:
-                if nc > 2 and (D_mm - 2.0 * edge_min) / max(1, nc - 1) < 2.8 * db:
-                    continue
-                chk = check_anchor_rods_interaction(
-                    Tu_gov, v_eq, n_tot, n_t, db, fu_anc,
-                    tp_for_anchor, bp_params.washer_thickness_mm, has_shear_key=with_sk,
-                )
-                if chk["max_dcr"] <= 1.0 + 1e-6:
-                    return n_tot, n_t, nr, nc, db, chk
-                best_a = (n_tot, n_t, nr, nc, db, chk)
+        std_diams = (20.0, 22.0, 25.0, 28.0, 30.0, 32.0)
+        heavy_diams = (36.0, 40.0, 45.0, 50.0)
+        for diam_tier in (std_diams, heavy_diams):
+            for n_tot, n_t, nr, nc in layouts:
+                for db in diam_tier:
+                    if nc > 2 and (D_mm - 2.0 * edge_min) / max(1, nc - 1) < 2.6 * db:
+                        continue
+                    chk = check_anchor_rods_interaction(
+                        Tu_gov, v_eq, n_tot, n_t, db, fu_anc,
+                        tp_for_anchor, bp_params.washer_thickness_mm, has_shear_key=with_sk,
+                    )
+                    if chk["max_dcr"] <= 1.0 + 1e-6:
+                        return n_tot, n_t, nr, nc, db, chk
+                    if best_a is None or chk["max_dcr"] < best_a[5]["max_dcr"]:
+                        best_a = (n_tot, n_t, nr, nc, db, chk)
         assert best_a is not None
         return best_a
 

@@ -80,8 +80,8 @@ def _draw_one_base_plate_detail(msp: Any, grp: Any, cx: float, cy_plan: float, c
     if r.air_vent_hole_mm >= 40.0:
         msp.add_circle((cx, cy_plan), radius=25.0 * sc, dxfattribs={"layer": "S-WELD-DIM"})
 
-    add_linear_dim(msp, (x0, y0 + Ds), (x0 + Bs, y0 + Ds), offset=110.0, angle_deg=0.0, text_override=f"B={B:.0f}")
-    add_linear_dim(msp, (x0, y0), (x0, y0 + Ds), offset=120.0, angle_deg=90.0, text_override=f"D={D:.0f}")
+    add_linear_dim(msp, (x0, y0 + Ds), (x0 + Bs, y0 + Ds), distance=110.0, angle=0.0, override_text=f"B={B:.0f}")
+    add_linear_dim(msp, (x0, y0), (x0, y0 + Ds), distance=-120.0, angle=90.0, override_text=f"D={D:.0f}")
     add_detail_title(
         msp, f"{grp.type_id} PLAN — PL {B:.0f}x{D:.0f}x{r.tp_mm:.0f}",
         f"{grp.section_name} ({grp.member_count}x)", cx, y0 - 110.0, 1050.0, title_h=30.0,
@@ -107,7 +107,7 @@ def _draw_one_base_plate_detail(msp: Any, grp: Any, cx: float, cy_plan: float, c
         tw_top = min(45.0, 0.35 * b1s)
         msp.add_lwpolyline([(cx - Bs / 2, cy_elev + tps), (cx - dcs / 2, cy_elev + tps), (cx - dcs / 2, cy_elev + tps + hss), (cx - dcs / 2 - tw_top, cy_elev + tps + hss), (cx - Bs / 2, cy_elev + tps + 0.25 * hss), (cx - Bs / 2, cy_elev + tps)], dxfattribs={"layer": "S-STIFF"})
         msp.add_lwpolyline([(cx + dcs / 2, cy_elev + tps), (cx + Bs / 2, cy_elev + tps), (cx + Bs / 2, cy_elev + tps + 0.25 * hss), (cx + dcs / 2 + tw_top, cy_elev + tps + hss), (cx + dcs / 2, cy_elev + tps + hss), (cx + dcs / 2, cy_elev + tps)], dxfattribs={"layer": "S-STIFF"})
-        add_fillet_weld_symbol(msp, (cx + dcs / 2, cy_elev + tps + hss * 0.55), (cx + Bs * 0.60, cy_elev + tps + hss * 0.75), r.weld_stiff_to_col_mm, both_sides=True)
+        add_fillet_weld_symbol(msp, (cx + dcs / 2, cy_elev + tps + hss * 0.55), dir_x=1.0, dir_y=1.0, aw_mm=r.weld_stiff_to_col_mm)
 
     if r.has_shear_key:
         sk_ls = min(embs * 0.85, max(120.0, float(r.shear_key_length_mm or 220.0) * sc))
@@ -201,7 +201,7 @@ def build_base_plate_dxf_sheets(
         "5. ALL FIXED COLUMN-TO-BASE-PLATE WELDS ARE SEISMIC DEMAND-CRITICAL (E7018, CHARPY 54J @ 20C — SEC. 10-3-2-1-6-B).",
     ]
     for i, nt in enumerate(notes):
-        add_text(msp2, nt, (box2["x_min"] + 150.0, notes_y - i * 80.0), height=28.0 if i == 0 else 23.0, layer="S-TEXT")
+        add_text(msp2, nt, box2["x_min"] + 150.0, notes_y - i * 80.0, height=28.0 if i == 0 else 23.0, layer="S-TEXT-NOTE")
     return n_sheets
 
 
@@ -213,7 +213,7 @@ def export_base_plates_dxf(
     log = get_logger("BasePlateDXF")
     out_p = Path(filepath)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    with debug_step(log, f"تولید نقشه‌های اتوکد کف‌ستون (S-10): {out_p}"):
+    with debug_step(f"تولید نقشه‌های اتوکد کف‌ستون (S-10): {out_p.name}", "BasePlateDXF"):
         doc = create_standard_dxf_doc(units_mm=True)
         mgr = A1SheetManager(doc, scale=10.0, project_name=project_name)
         n = build_base_plate_dxf_sheets(mgr, bp_summary, sheet_code_prefix="S-10")

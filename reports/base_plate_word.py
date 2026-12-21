@@ -282,12 +282,13 @@ def export_base_plate_word_docx(
     log = get_logger("BasePlateWord")
     out_p = Path(filepath)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    with debug_step(log, f"تولید دفترچه محاسبات Word کف‌ستون‌ها: {out_p}"):
+    with debug_step(f"تولید دفترچه محاسبات Word کف‌ستون‌ها: {out_p.name}", "BasePlateWord"):
         doc = Document()
-        b = _CalcDocBuilder(doc, project_name=project_name)
-        b.add_cover(
-            "دفترچه محاسبات طراحی کف‌ستون‌ها (Base Plate — LRFD)",
-            f"پروژه: {project_name} | تاریخ: {datetime.now().strftime('%Y-%m-%d')} | مبحث دهم (۱۴۰۱) و AISC DG1",
+        b = _CalcDocBuilder(doc)
+        b.add_h(f"دفترچه محاسبات طراحی کف‌ستون‌ها (Base Plate — LRFD) — پروژه {project_name}", level=1, size=16.0)
+        b.add_p(
+            f"تاریخ تولید: {datetime.now().strftime('%Y-%m-%d %H:%M')}  |  آیین‌نامه: مبحث دهم مقررات ملی ساختمان (ویرایش ۱۴۰۱ — بندهای ۱۰-۲-۹-۸ و ۱۰-۳-۲-۱۴) و AISC Design Guide 1",
+            size=10.0,
         )
         add_base_plate_chapter(b, bp_summary, chapter_num=1, embed_schematics=embed_schematics, start_on_new_page=False)
         doc.save(out_p)
