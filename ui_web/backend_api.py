@@ -126,6 +126,7 @@ class SteelConnBridgeAPI:
         self.braced_nodes: List[DetectedBracedNode] = []
         self.gusset_results: List[GussetPlateDesignResult] = []
         self.beam_bracing_results: List[BeamBracingResult] = []
+        self.composite_floor_report: Optional[Any] = None
         self.bom_report: Optional[ProjectBOMReport] = None
         self.stair_extraction: Optional[StairBoxExtraction] = None
         self.stair_package: Optional[StaircaseDesignPackage] = None
@@ -2012,6 +2013,7 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 continuous_summary=self.continuous_summary,
+                composite_floor_report=self.composite_floor_report,
             )
             self.bom_report = bom
 
@@ -2079,7 +2081,7 @@ class SteelConnBridgeAPI:
 
     def export_excel_dialog(self) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report, self.composite_floor_report]):
                 return _err("ابتدا حداقل یک بخش طراحی یا کنترل را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_FullReport.xlsx", ("Excel Workbook (*.xlsx)",))
             if not fpath:
@@ -2097,6 +2099,7 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 bom_report=self.bom_report,
+                composite_floor_report=self.composite_floor_report,
             )
             return _ok({"path": str(out)})
         except Exception as exc:
@@ -2215,9 +2218,61 @@ class SteelConnBridgeAPI:
             self.log.debug(traceback.format_exc())
             return _err(exc)
 
+    def export_composite_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.composite_floor_report is None:
+                return _err("ابتدا در صفحه اعضای مختلط دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_CompositeFloor_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            from reports.composite_word import export_composite_floor_word
+            out = export_composite_floor_word(
+                self.composite_floor_report, fpath,
+                project_name=self.config.project_name,
+                embed_schematics=bool(embed_schematics),
+            )
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Word اعضای مختلط: {exc}")
+            return _err(exc)
+
+    def export_composite_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.composite_floor_report is None:
+                return _err("ابتدا در صفحه اعضای مختلط دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_CompositeFloor.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            from reports.excel_exporter import export_composite_floor_excel
+            out = export_composite_floor_excel(self.composite_floor_report, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید Excel اعضای مختلط: {exc}")
+            return _err(exc)
+
+    def export_composite_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.composite_floor_report is None:
+                return _err("ابتدا در صفحه اعضای مختلط دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_CompositeFloor_S09.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            from reports.dxf.sheet_composite_floor import export_composite_floor_dxf
+            out = export_composite_floor_dxf(self.composite_floor_report, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            self.log.error(f"خطا در تولید DXF اعضای مختلط: {exc}")
+            return _err(exc)
+
     def export_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.composite_floor_report]):
                 return _err("ابتدا حداقل یکی از بخش‌های اتصالات، SCWB یا چشمه اتصال را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_CalcBook.docx", ("Word Document (*.docx)",))
             if not fpath:
@@ -2366,6 +2421,7 @@ class SteelConnBridgeAPI:
                         beam_bracing_results=self.beam_bracing_results or None,
                         stair_package=self.stair_package,
                         stair_packages=self._collect_all_ready_staircases(),
+                composite_beam_layouts=(self.composite_floor_report.beam_connector_layouts if self.composite_floor_report is not None else None),
                         options=opts,
                         progress_cb=_on_prog,
                     )
@@ -2451,6 +2507,33 @@ class SteelConnBridgeAPI:
             return _err(res.get("error") or "اتصال به Tekla برقرار نشد.")
         except Exception as exc:
             return _err(exc)
+
+    def run_composite_floor_design(self, params_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """اجرای تحلیل و طراحی تیرهای مختلط سقف (گل‌میخ/ناودانی) و کنترل ستون‌های CFT (بخش ۱۰-۲-۸-۱۰ مبحث دهم ۱۴۰۱)."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            from design.composite_floor import CompositeFloorParams, analyze_composite_floor_project
+            cp = CompositeFloorParams.from_dict(params_dict)
+            rep = analyze_composite_floor_project(self.snapshot, self.config.design, cp, typ_summary=self.typ_summary)
+            self.composite_floor_report = rep
+            s = rep.summary_dict()
+            self.log.info(
+                f"طراحی اعضای مختلط (۱۰-۲-۸-۱۰) تکمیل شد: {s['beams_ok']}/{s['beams_total']} تیر قبول | "
+                f"برشگیر کل: {s['total_shear_connectors']} | ستون CFT: {s['cft_ok']}/{s['cft_total']} قبول"
+            )
+            return _ok(s)
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی اعضای مختلط: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def get_composite_floor_report(self) -> Dict[str, Any]:
+        if self.composite_floor_report is None:
+            return _ok({"has_report": False})
+        d = self.composite_floor_report.summary_dict()
+        d["has_report"] = True
+        return _ok(d)
 
     def start_send_to_tekla_live(self, opts_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """ارسال بومی و غیرمسدودکننده اسکلت و اتصالات مفصلی مستقیم به پنجره باز Tekla Structures."""
@@ -2655,6 +2738,7 @@ class SteelConnBridgeAPI:
                 bom_report=self.bom_report,
                 beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,
                 stair_package=self.stair_package,
+                composite_floor_report=self.composite_floor_report,
                 options=opts,
             )
             return _ok(res.to_dict())

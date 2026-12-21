@@ -1250,6 +1250,7 @@ def export_calculation_book_docx(
     simple_summary: Any = None,
     simple_bolted_summary: Any = None,
     continuous_summary: Any = None,
+    composite_floor_report: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1417,6 +1418,14 @@ def export_calculation_book_docx(
             add_continuous_beam_chapter(
                 b, continuous_summary, chapter_num=10,
                 max_detailed_types=25, embed_schematics=embed_schematics, start_on_new_page=True,
+            )
+
+        # فصل ۱۱: طراحی و کنترل اعضای مختلط سقف و ستون‌های CFT (بخش ۱۰-۲-۸-۱۰)
+        if composite_floor_report is not None:
+            from reports.composite_word import add_composite_floor_chapter
+            add_composite_floor_chapter(
+                b, composite_floor_report, chapter_num=11,
+                embed_schematics=embed_schematics, start_on_new_page=True,
             )
 
         doc.save(out_path)

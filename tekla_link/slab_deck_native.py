@@ -347,7 +347,8 @@ def _build_deck_shear_studs_for_story(
     rigid_top_boxes: Sequence[Sequence[float]] = (),
     user_spacing_mm: float = 0.0,
     max_total_studs: int = 2200,
-) -> List[List[float]]:
+    beam_connector_layouts: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     """محاسبه مختصات گل‌میخ‌های برش‌گیر روی بال تیرها (با فاصله پارامتریک و حذف کامل از روی ورق‌های BFP/WFP/TREE و ناحیه حفاظت‌شده)."""
     valid_bms = []
     tot_eff_m = 0.0
@@ -364,7 +365,7 @@ def _build_deck_shear_studs_for_story(
         clr = max(350.0, (bm.section.d * 1000.0) if is_fixed else 350.0)
         if L <= 2.0 * clr + 300.0:
             continue
-        valid_bms.append((p1, p2, L, clr))
+        valid_bms.append((bm.name, p1, p2, L, clr))
         tot_eff_m += (L - 2.0 * clr) / 1000.0
 
     if not valid_bms:
@@ -375,18 +376,45 @@ def _build_deck_shear_studs_for_story(
         step_mm = 305.0 if (tot_eff_m / 0.305) <= max_total_studs else (610.0 if (tot_eff_m / 0.610) <= max_total_studs else round(1000.0 * tot_eff_m / max_total_studs, 0))
         step_mm = max(305.0, min(1220.0, step_mm))
 
-    studs_xyz: List[List[float]] = []
-    for p1, p2, L, clr in valid_bms:
+    layouts = beam_connector_layouts or {}
+    studs_out: List[Dict[str, Any]] = []
+    for bname, p1, p2, L, clr_def in valid_bms:
+        lay = layouts.get(bname) or {}
+        clr = max(clr_def, float(lay.get("protected_zone_end_mm", 0.0) or 0.0))
+        b_step = float(lay.get("spacing_mm", 0.0) or 0.0)
+        if b_step < 100.0:
+            b_step = step_mm
+        ctype = str(lay.get("connector_type", "STUD") or "STUD").upper()
         ux, uy = (p2[0] - p1[0]) / L, (p2[1] - p1[1]) / L
+        nx, ny = -uy, ux
         z_t = 0.5 * (p1[2] + p2[2])
+        n_row = max(1, min(2, int(lay.get("studs_per_rib", 1) or 1))) if ctype == "STUD" else 1
         s = clr + 150.0
-        while s <= L - clr - 150.0 and len(studs_xyz) < max_total_studs:
-            px, py = p1[0] + ux * s, p1[1] + uy * s
-            # حذف قطعی گل‌میخ از محدوده ورق‌های بال BFP / WFP / TREE_SPLICE!
-            if not any(bx[0] <= px <= bx[2] and bx[1] <= py <= bx[3] for bx in rigid_top_boxes):
-                studs_xyz.append([round(px, 1), round(py, 1), round(z_t, 1)])
-            s += step_mm
-    return studs_xyz
+        while s <= L - clr - 150.0 and len(studs_out) < max_total_studs:
+            px0, py0 = p1[0] + ux * s, p1[1] + uy * s
+            if not any(bx[0] <= px0 <= bx[2] and bx[1] <= py0 <= bx[3] for bx in rigid_top_boxes):
+                if ctype == "CHANNEL":
+                    studs_out.append({
+                        "kind": "CHANNEL",
+                        "x": round(px0, 1), "y": round(py0, 1), "z": round(z_t, 1),
+                        "nx": round(nx, 4), "ny": round(ny, 4),
+                        "prof": str(lay.get("channel_tekla_profile", "UPN100") or "UPN100"),
+                        "len_mm": float(lay.get("channel_length_mm", 100.0) or 100.0),
+                        "h_mm": float(lay.get("channel_h_mm", 100.0) or 100.0),
+                    })
+                else:
+                    offs = (0.0,) if n_row == 1 else (-38.0, 38.0)
+                    for lat in offs:
+                        if len(studs_out) >= max_total_studs:
+                            break
+                        studs_out.append({
+                            "kind": "STUD",
+                            "x": round(px0 + nx * lat, 1), "y": round(py0 + ny * lat, 1), "z": round(z_t, 1),
+                            "d_mm": float(lay.get("stud_diam_mm", 0.0) or 0.0),
+                            "h_mm": float(lay.get("stud_height_mm", 0.0) or 0.0),
+                        })
+            s += b_step
+    return studs_out
 
 
 def build_floor_slabs_payload(
@@ -399,6 +427,7 @@ def build_floor_slabs_payload(
     rigid_connections: Optional[Sequence[Dict[str, Any]]] = None,
     typ_summary: Any = None,
     slab_params: Optional[Dict[str, Any]] = None,
+    beam_connector_layouts: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     sys_key = str(slab_system or "COMPOSITE_DECK").upper().strip()
     if sys_key not in VALID_SLAB_SYSTEMS:
@@ -434,8 +463,9 @@ def build_floor_slabs_payload(
                 beams_by_st.get(st, ()),
                 rigid_top_boxes=st_rboxes,
                 user_spacing_mm=float(sp.get("stud_spacing_mm", 0.0) or 0.0),
+                beam_connector_layouts=beam_connector_layouts,
             )
-            if sys_key == "COMPOSITE_DECK" else []
+            if (sys_key == "COMPOSITE_DECK" or (sys_key == "SOLID_SLAB" and beam_connector_layouts)) else []
         )
         added_from_etabs = 0
         st_etabs = [sl for sl in etabs_slabs.values() if (sl.story or "STORY1") == st]
@@ -1081,13 +1111,29 @@ def apply_all_floor_slabs_native(
                 t_top_dk = max(60.0, (t_usr - 70.0) if t_usr >= 120.0 else 60.0)
             if _add_plate(f"DECK_CONC_{idx}", t_top_dk, pts_xy, z_tos + 71.5 + 0.5 * t_top_dk, True, st, "1", "CONC_SLAB"):
                 stats.concrete_plates += 1
-            d_stud = int(round(max(13.0, min(25.0, float(sp.get("stud_diam_mm", 19.0) or 19.0)))))
-            h_stud = max(80.0, min(160.0, float(sp.get("stud_len_mm", 105.0) or 105.0)))
-            d_head = int(round(d_stud * 1.65))
-            for idx_sd, s_xyz in enumerate(sl.get("deck_studs") or [], start=1):
-                sx, sy, sz = float(s_xyz[0]), float(s_xyz[1]), float(s_xyz[2])
-                if _add_beam(f"DECK_STUD_{st}_{idx_sd}", (f"D{d_stud}",), (sx, sy, sz + 2.0), (sx, sy, sz + h_stud - 10.0), False, st, "4", "DECK_STUD"):
-                    _add_beam(f"DECK_STUDHD_{st}_{idx_sd}", (f"D{d_head}",), (sx, sy, sz + h_stud - 10.0), (sx, sy, sz + h_stud), False, st, "4", "DECK_STUD")
+            d_stud_def = int(round(max(13.0, min(25.0, float(sp.get("stud_diam_mm", 19.0) or 19.0)))))
+            h_stud_def = max(80.0, min(160.0, float(sp.get("stud_len_mm", 105.0) or 105.0)))
+            for idx_sd, s_item in enumerate(sl.get("deck_studs") or [], start=1):
+                if isinstance(s_item, dict):
+                    sx, sy, sz = float(s_item["x"]), float(s_item["y"]), float(s_item["z"])
+                    if str(s_item.get("kind", "STUD")).upper() == "CHANNEL":
+                        la = max(40.0, float(s_item.get("len_mm", 100.0) or 100.0))
+                        hc = max(60.0, float(s_item.get("h_mm", 100.0) or 100.0))
+                        nx_c, ny_c = float(s_item.get("nx", 0.0)), float(s_item.get("ny", 1.0))
+                        prf_c = str(s_item.get("prof", "UPN100") or "UPN100")
+                        p1_c = (sx - 0.5 * la * nx_c, sy - 0.5 * la * ny_c, sz + 0.5 * hc)
+                        p2_c = (sx + 0.5 * la * nx_c, sy + 0.5 * la * ny_c, sz + 0.5 * hc)
+                        if _add_beam(f"DECK_CHAN_{st}_{idx_sd}", (prf_c, "UPN100"), p1_c, p2_c, False, st, "4", "DECK_CHANNEL"):
+                            stats.blocks_or_studs += 1
+                        continue
+                    ds = int(round(max(13.0, min(25.0, float(s_item.get("d_mm") or d_stud_def)))))
+                    hs = max(75.0, min(160.0, float(s_item.get("h_mm") or h_stud_def)))
+                else:
+                    sx, sy, sz = float(s_item[0]), float(s_item[1]), float(s_item[2])
+                    ds, hs = d_stud_def, h_stud_def
+                dh = int(round(ds * 1.65))
+                if _add_beam(f"DECK_STUD_{st}_{idx_sd}", (f"D{ds}",), (sx, sy, sz + 2.0), (sx, sy, sz + hs - 10.0), False, st, "4", "DECK_STUD"):
+                    _add_beam(f"DECK_STUDHD_{st}_{idx_sd}", (f"D{dh}",), (sx, sy, sz + hs - 10.0), (sx, sy, sz + hs), False, st, "4", "DECK_STUD")
                     stats.blocks_or_studs += 1
 
         elif sys_k in ("CHROMITE_JOIST", "CONCRETE_JOIST"):
@@ -1206,6 +1252,24 @@ def apply_all_floor_slabs_native(
             t_conc = max(100.0, min(350.0, float(sp.get("topping_mm", 0.0) or (t_usr if t_usr >= 100.0 else 150.0))))
             if _add_plate(f"SOLID_SLAB_{idx}", t_conc, pts_xy, z_tos + 0.5 * t_conc, True, st, "1", "CONC_SLAB"):
                 stats.concrete_plates += 1
+            for idx_sd, s_item in enumerate(sl.get("deck_studs") or [], start=1):
+                if not isinstance(s_item, dict):
+                    continue
+                sx, sy, sz = float(s_item["x"]), float(s_item["y"]), float(s_item["z"])
+                if str(s_item.get("kind", "STUD")).upper() == "CHANNEL":
+                    la = max(40.0, float(s_item.get("len_mm", 100.0) or 100.0))
+                    hc = max(60.0, float(s_item.get("h_mm", 100.0) or 100.0))
+                    nx_c, ny_c = float(s_item.get("nx", 0.0)), float(s_item.get("ny", 1.0))
+                    prf_c = str(s_item.get("prof", "UPN100") or "UPN100")
+                    if _add_beam(f"SLAB_CHAN_{st}_{idx_sd}", (prf_c, "UPN100"), (sx - 0.5 * la * nx_c, sy - 0.5 * la * ny_c, sz + 0.5 * hc), (sx + 0.5 * la * nx_c, sy + 0.5 * la * ny_c, sz + 0.5 * hc), False, st, "4", "DECK_CHANNEL"):
+                        stats.blocks_or_studs += 1
+                else:
+                    ds = int(round(max(13.0, min(25.0, float(s_item.get("d_mm") or 19.0)))))
+                    hs = max(75.0, min(160.0, float(s_item.get("h_mm") or 105.0)))
+                    dh = int(round(ds * 1.65))
+                    if _add_beam(f"SLAB_STUD_{st}_{idx_sd}", (f"D{ds}",), (sx, sy, sz + 2.0), (sx, sy, sz + hs - 10.0), False, st, "4", "DECK_STUD"):
+                        _add_beam(f"SLAB_STUDHD_{st}_{idx_sd}", (f"D{dh}",), (sx, sy, sz + hs - 10.0), (sx, sy, sz + hs), False, st, "4", "DECK_STUD")
+                        stats.blocks_or_studs += 1
 
         if progress_cb and (idx % 20 == 0 or idx == total):
             pct = pct_start + int((pct_end - pct_start) * idx / total)

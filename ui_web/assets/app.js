@@ -92,6 +92,7 @@ window.App = (() => {
         $('page-' + key).classList.add('active');
         if (key === 'floorplan' && !state.planData && state.hasSnap && !state.skipNextAutoPlan) loadFloorPlan();
         if (key === 'staircase' && window.StairUI) StairUI.onPageOpen();
+        if (key === 'composite' && window.CompositeUI) CompositeUI.onPageOpen();
       });
     });
   }
@@ -205,6 +206,7 @@ window.App = (() => {
     const sel = $('selPlanStory');
     sel.innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('stPlanStory')) $('stPlanStory').innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
+    if ($('compStory')) $('compStory').innerHTML = '<option value="ALL">همه طبقات</option>' + summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     _populateIfcStories(summary.stories);
     _updateTashdidBadge(summary);
     state.planData = null;

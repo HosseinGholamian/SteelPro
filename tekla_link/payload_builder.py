@@ -64,6 +64,7 @@ def build_tekla_frame_payload(
     beam_bracing_results: Optional[Sequence[Any]] = None,
     stair_package: Optional[Any] = None,
     stair_packages: Optional[Sequence[Any]] = None,
+    composite_beam_layouts: Optional[Dict[str, Dict[str, Any]]] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -1527,6 +1528,7 @@ def build_tekla_frame_payload(
             rigid_connections=rigid_conns_out,
             typ_summary=typ_summary,
             slab_params=opts.slab_params,
+            beam_connector_layouts=composite_beam_layouts,
         )
 
     staircases_out: List[Dict[str, Any]] = []

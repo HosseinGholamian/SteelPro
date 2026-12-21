@@ -30,7 +30,8 @@
       <button class="nav-btn" data-page="bracing"><span class="nav-num">۷</span>مهاربندها و سخت‌کننده تیر</button>
       <button class="nav-btn" data-page="beambracing"><span class="nav-num">۸</span>مهار جانبی تیرها (Fly-Brace)</button>
       <button class="nav-btn" data-page="staircase"><span class="nav-num">۹</span>طراحی راهپله فولادی</button>
-      <button class="nav-btn" data-page="bom"><span class="nav-num">۱۰</span>لیستوفر (BOM)، شیت و گزارش</button>
+      <button class="nav-btn" data-page="composite"><span class="nav-num">۱۰</span>اعضای مختلط سقف و CFT</button>
+      <button class="nav-btn" data-page="bom"><span class="nav-num">۱۱</span>لیستوفر (BOM)، شیت و گزارش</button>
     </nav>
 
     <div class="sidebar-foot">
@@ -1366,6 +1367,134 @@
         </div>
       </section>
 
+      <!-- ==================== صفحه ۱۰: طراحی و کنترل اعضای مختلط سقف و CFT ==================== -->
+      <section id="page-composite" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی و کنترل اعضای مختلط سقف و ستون‌های CFT (بخش ۱۰-۲-۸-۱۰)</div>
+            <div class="page-sub">عرشه فولادی و دال توپر، برشگیر گل‌میخ و ناودانی، کنترل حین اجرا، خیز سرویس و فشار هیدرواستاتیک CFT — متصل به Tekla، Word، Excel و DXF</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-primary" onclick="CompositeUI.runDesign()">▶ اجرای تحلیل و طراحی مختلط</button>
+            <button class="btn btn-success" onclick="CompositeUI.exportWord()">📘 دفترچه Word</button>
+            <button class="btn" onclick="CompositeUI.exportExcel()">📊 Excel</button>
+            <button class="btn btn-warn" onclick="CompositeUI.exportDXF()">📐 اتوکد DXF (S-09)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
+            <div class="field"><label>طبقه:</label><select id="compStory" class="ltr" style="width:130px;"><option value="ALL">همه طبقات</option></select></div>
+            <div class="field"><label>سیستم سقف:</label>
+              <select id="compSlabSys" onchange="CompositeUI.onSystemChange()" style="width:165px;">
+                <option value="COMPOSITE_DECK">عرشه فولادی مختلط</option>
+                <option value="SOLID_SLAB">دال بتنی توپر (مختلط)</option>
+              </select>
+            </div>
+            <div class="field"><label>f'c (MPa):</label><input type="number" id="compFc" value="25" min="20" max="70" class="ltr" style="width:62px;" /></div>
+            <div class="field"><label>بتن روی عرشه/دال (mm):</label><input type="number" id="compSlabTop" value="60" min="50" max="250" class="ltr" style="width:64px;" /></div>
+            <div class="field" id="fldCompHr"><label>hr عرشه:</label><input type="number" id="compHr" value="70" min="30" max="75" class="ltr" style="width:58px;" /></div>
+            <div class="field" id="fldCompWr"><label>wr کنگره:</label><input type="number" id="compWr" value="120" min="50" max="250" class="ltr" style="width:62px;" /></div>
+            <div class="field" id="fldCompPitch"><label>گام عرشه:</label><input type="number" id="compPitch" value="305" min="150" max="400" class="ltr" style="width:62px;" /></div>
+            <div class="field" id="fldCompOri"><label>جهت عرشه:</label>
+              <select id="compOri" style="width:130px;">
+                <option value="AUTO">تشخیص خودکار</option>
+                <option value="PERPENDICULAR">عمود بر تیر</option>
+                <option value="PARALLEL">موازی با تیر</option>
+              </select>
+            </div>
+            <div class="field"><label>نوع برشگیر:</label>
+              <select id="compConnType" onchange="CompositeUI.onConnectorChange()" style="width:135px;">
+                <option value="STUD">گل‌میخ کلاهک‌دار</option>
+                <option value="CHANNEL">ناودانی (UNP)</option>
+              </select>
+            </div>
+            <div class="field" id="fldCompStudD"><label>قطر (mm):</label><input type="number" id="compStudD" value="19" min="13" max="20" class="ltr" style="width:54px;" /></div>
+            <div class="field" id="fldCompStudH"><label>ارتفاع (mm):</label><input type="number" id="compStudH" value="115" min="75" max="150" class="ltr" style="width:60px;" /></div>
+            <div class="field" id="fldCompStudN"><label>تعداد در کنگره:</label>
+              <select id="compStudN" class="ltr" style="width:54px;"><option value="1" selected>1</option><option value="2">2</option><option value="3">3</option></select>
+            </div>
+            <div class="field" id="fldCompChanP" style="display:none;"><label>ناودانی:</label>
+              <select id="compChanP" class="ltr" style="width:88px;"><option value="UNP80">UNP80</option><option value="UNP100" selected>UNP100</option><option value="UNP120">UNP120</option><option value="UNP140">UNP140</option></select>
+            </div>
+            <div class="field" id="fldCompChanL" style="display:none;"><label>طول la:</label><input type="number" id="compChanL" value="100" min="50" max="200" class="ltr" style="width:60px;" /></div>
+            <div class="field"><label>اختلاط هدف (%):</label><input type="number" id="compEta" value="100" min="25" max="100" step="5" class="ltr" style="width:58px;" /></div>
+            <div class="field"><label>SDL / Live:</label>
+              <input type="number" id="compSdl" value="2.0" step="0.5" class="ltr" style="width:52px;" title="مرده غیرسازه‌ای kN/m²" />
+              <input type="number" id="compLive" value="2.5" step="0.5" class="ltr" style="width:52px;" title="زنده بهره‌برداری kN/m²" />
+            </div>
+            <div class="field"><label>بتن‌ریزی CFT (m):</label><input type="number" id="compCftPourH" value="0" step="0.5" min="0" max="12" class="ltr" style="width:54px;" title="0 = ارتفاع کامل هر طبقه" /></div>
+            <label class="chk"><input type="checkbox" id="compShored" /> دارای پایه موقت (Shored)</label>
+          </div>
+        </div>
+
+        <div class="kpi-row">
+          <div class="kpi ok"><div class="k-lbl">تیرهای مختلط قبول / کل</div><div class="k-val" id="kpiCompBeams">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">تیرهای نیازمند اصلاح</div><div class="k-val" id="kpiCompNG">-</div></div>
+          <div class="kpi info"><div class="k-lbl">جمع برشگیرها (ارسالی به Tekla)</div><div class="k-val" id="kpiCompConns">-</div></div>
+          <div class="kpi"><div class="k-lbl">ستون‌های CFT قبول / کل</div><div class="k-val" id="kpiCompCft">-</div></div>
+          <div class="kpi"><div class="k-lbl">حداکثر نسبت تنش (D/C)</div><div class="k-val" id="kpiCompDcr">-</div></div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'comp-tab-beams')">۱. تیرهای مختلط سقف و برشگیرها (۱۰-۲-۸-۱۰-۳ و ۸)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'comp-tab-cft')">۲. ستون‌های CFT و فشار هیدرواستاتیک بتن‌ریزی (۱۰-۲-۸-۱۰-۱۰)</button>
+          </div>
+
+          <div id="comp-tab-beams" class="subtab-pane active">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <input type="text" id="compBeamSearch" placeholder="جستجو بر اساس طبقه، تیر یا مقطع..." oninput="CompositeUI.renderBeamsTable()" style="width:240px;" />
+              <select id="compBeamStatus" onchange="CompositeUI.renderBeamsTable()" style="width:150px;">
+                <option value="ALL">همه تیرها</option>
+                <option value="NG">فقط نیازمند اصلاح</option>
+                <option value="OK">فقط قبول</option>
+              </select>
+              <span style="font-size:11.5px;color:#38bdf8;">پس از اجرا، چیدمان دقیق برشگیر هر تیر به‌طور خودکار در ارسال سقف به Tekla اعمال می‌شود.</span>
+            </div>
+            <div style="display:grid;grid-template-columns:1.55fr 1fr;gap:12px;">
+              <div class="table-wrap" style="max-height:430px;">
+                <table>
+                  <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع</th><th>L (m)</th><th>be</th><th>عملکرد</th><th>Mu/φMn+</th><th>برشگیرها</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblCompBeamsBody"><tr><td colspan="10" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.</td></tr></tbody>
+                </table>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div style="font-size:12.5px;font-weight:700;color:#7dd3fc;" id="compBeamDetailTitle">جزئیات تیر انتخابی</div>
+                <div id="compBeamSvg" class="svg-box" style="min-height:220px;display:flex;align-items:center;justify-content:center;color:var(--muted);">یک ردیف از جدول انتخاب کنید</div>
+                <div class="table-wrap" style="max-height:190px;">
+                  <table>
+                    <thead><tr><th>کنترل آیین‌نامه‌ای</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
+                    <tbody id="tblCompBeamChecks"></tbody>
+                  </table>
+                </div>
+                <div id="compBeamWarns"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="comp-tab-cft" class="subtab-pane" style="display:none;">
+            <div style="display:grid;grid-template-columns:1.55fr 1fr;gap:12px;">
+              <div class="table-wrap" style="max-height:430px;">
+                <table>
+                  <thead><tr><th>طبقه</th><th>مقطع CFT</th><th>H×B×t</th><th>بتن</th><th>کلاس</th><th>φPn (kN)</th><th>σ / 0.5Fy</th><th>δ / L/2000</th><th>H_pour,max</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblCompCftBody"><tr><td colspan="10" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.</td></tr></tbody>
+                </table>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div id="compCftSvg" class="svg-box" style="min-height:210px;display:flex;align-items:center;justify-content:center;color:var(--muted);">یک ستون CFT انتخاب کنید</div>
+                <div class="table-wrap" style="max-height:210px;">
+                  <table>
+                    <thead><tr><th>کنترل CFT</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
+                    <tbody id="tblCompCftChecks"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- ==================== صفحه ۸: لیستوفر (BOM)، شیت و گزارش‌ها ==================== -->
       <section id="page-bom" class="page">
         <div class="page-header">
@@ -1688,6 +1817,7 @@
 <script src="simple_bolted_ui.js"></script>
 <script src="continuous_3d.js"></script>
 <script src="continuous_ui.js"></script>
+<script src="composite_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

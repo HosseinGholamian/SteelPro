@@ -51,6 +51,7 @@ class DXFPackageOptions:
     include_panel_zone: bool = True
     include_beam_bracing: bool = True
     include_staircase: bool = True
+    include_composite_floor: bool = True
     include_cnc: bool = True
     group_typical_stories: bool = True
     max_framing_sheets: int = 0          # 0 = ترسیم تمام طبقات غیرتکراری
@@ -84,6 +85,7 @@ def export_dxf_package(
     pz_results: Optional[List[JointPanelZoneResult]] = None,
     beam_bracing_results: Optional[List[Any]] = None,
     stair_package: Optional[Any] = None,
+    composite_floor_report: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
     options: Optional[DXFPackageOptions] = None,
 ) -> DXFExportResult:
@@ -172,5 +174,18 @@ def export_dxf_package(
                 res.files.append({"name": fp.name, "path": str(fp), "sheets": n_st, "desc": "پلان تیرریزی، برش طولی، دیتیل لایه‌ها و ۶ تیپ اتصال راهپله (S-08A/B)"})
                 res.total_sheets += n_st
                 log.info(f"✔ {fp.name} ({n_st} شیت)")
+
+        # ۶) شیت اجرایی اعضای مختلط سقف، برشگیرها و ستون‌های CFT (S-09 — واحد mm)
+        if opts.include_composite_floor and composite_floor_report is not None:
+            from reports.dxf.sheet_composite_floor import build_composite_floor_dxf_sheets
+            doc_cf = create_standard_dxf_doc(units_mm=True)
+            mgr_cf = A1SheetManager(doc_cf, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
+            n_cf = build_composite_floor_dxf_sheets(mgr_cf, composite_floor_report, sheet_code_prefix="S-09")
+            if n_cf > 0:
+                fp = out_path / "06_Composite_Floor_S09.dxf"
+                doc_cf.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_cf, "desc": "جزئیات سقف مختلط، برشگیر گل‌میخ/ناودانی و ستون‌های CFT (S-09)"})
+                res.total_sheets += n_cf
+                log.info(f"✔ {fp.name} ({n_cf} شیت)")
 
     return res

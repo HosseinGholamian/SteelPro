@@ -113,6 +113,7 @@ def export_full_excel_report(
     simple_summary: Optional[Any] = None,
     simple_bolted_summary: Optional[Any] = None,
     continuous_summary: Optional[Any] = None,
+    composite_floor_report: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -399,6 +400,7 @@ def export_full_excel_report(
 
         _append_simple_bolted_sheets(wb, simple_bolted_summary)
         _append_continuous_sheets(wb, continuous_summary)
+        _append_composite_floor_sheets(wb, composite_floor_report)
 
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")
@@ -595,4 +597,89 @@ def export_continuous_beam_excel(
         _append_continuous_sheets(wb, continuous_summary)
         wb.save(out_p)
         log.info(f"✔ فایل اکسل اتصالات پیوسته تیر ذخیره شد: {out_p}")
+    return out_p
+def _append_composite_floor_sheets(wb: Any, composite_floor_report: Any) -> None:
+    """افزودن ۲ شیت تخصصی اعضای مختلط سقف و ستون‌های CFT (بخش ۱۰-۲-۸-۱۰)."""
+    if composite_floor_report is None:
+        return
+    beams = list(getattr(composite_floor_report, "beams", None) or [])
+    cfts = list(getattr(composite_floor_report, "cft_columns", None) or [])
+
+    if beams:
+        ws_cb = wb.create_sheet("Composite_Beams")
+        headers = [
+            "Story", "Beam", "Section", "Support", "L (m)", "be (mm)", "Deck Dir",
+            "Web Class", "Action", "Composite %", "PNA",
+            "Mu_const (kN.m)", "phiMn_bare (kN.m)", "DCR_const",
+            "Mu+ (kN.m)", "phiMn+ (kN.m)", "DCR_flex",
+            "Vu (kN)", "phiVn (kN)", "DCR_shear",
+            "dL (mm)", "dL_lim (mm)", "dTot (mm)", "dTot_lim (mm)", "DCR_defl",
+            "Connector", "Qn (kN)", "N_total", "Spacing (mm)", "PZ_end (mm)",
+            "Ieq (cm4)", "Max D/C", "Status",
+        ]
+        rows = []
+        for r in beams:
+            rows.append([
+                r.story, r.beam_label, r.beam_section, r.pin_status, r.length_m, r.b_eff_mm, r.deck_orientation,
+                r.web_class, r.composite_action, round(r.composite_ratio * 100.0, 1), r.pna_location,
+                r.mu_const_kNm, r.phi_mn_bare_kNm, r.dcr_const,
+                r.mu_pos_kNm, r.phi_mn_pos_kNm, r.dcr_flexure,
+                r.vu_kN, r.phi_vn_kN, r.dcr_shear,
+                r.deflection_live_mm, r.deflection_live_lim_mm, r.deflection_tot_mm, r.deflection_tot_lim_mm, r.dcr_deflection,
+                r.connector_label, r.qn_single_kN, r.n_total_beam, r.spacing_mm, r.protected_zone_end_mm,
+                r.i_eq_cm4, r.max_dcr, "OK" if r.is_ok else "NG",
+            ])
+        _style_table_sheet(ws_cb, headers, rows, status_col_indices=[32])
+
+    if cfts:
+        ws_cf = wb.create_sheet("CFT_Columns")
+        c_headers = [
+            "Story", "Column", "Section", "Shape", "H (mm)", "B (mm)", "t (mm)",
+            "f'c (MPa)", "Fy (MPa)", "As/Ag (%)", "Axial Class", "phiPn (kN)", "phiPt (kN)",
+            "EIeff (kN.m2)", "C3", "phiRn_bond (kN)",
+            "H_pour (m)", "p_hydro (kPa)", "Sigma_max (MPa)", "0.5Fy (MPa)", "DCR_stress",
+            "Delta_max (mm)", "L/2000 (mm)", "DCR_defl", "H_pour_max (m)", "Status",
+        ]
+        c_rows = []
+        for c in cfts:
+            c_rows.append([
+                c.story, c.col_label, c.section_name, c.shape_kind, c.h_mm, c.b_mm, c.t_mm,
+                c.fc_mpa, c.fy_mpa, c.as_ratio_pct, c.axial_class, c.phi_pn_kN, c.phi_pt_kN,
+                c.ei_eff_kNm2, c.c3_factor, c.phi_rn_bond_kN,
+                c.pour_height_m, round(c.p_hydro_mpa * 1000.0, 2), c.sigma_max_mpa, c.sigma_allow_mpa, c.dcr_hydro_stress,
+                c.delta_max_mm, c.delta_allow_mm, c.dcr_hydro_defl, c.max_safe_pour_height_m, "OK" if c.is_ok else "NG",
+            ])
+        _style_table_sheet(ws_cf, c_headers, c_rows, status_col_indices=[25])
+
+
+def export_composite_floor_excel(
+    composite_floor_report: Any,
+    output_path: str | Path,
+    project_name: str = "SteelConnPro_Project",
+) -> Path:
+    """تولید فایل اکسل مستقل اعضای مختلط سقف (Composite_Beams) و ستون‌های CFT (CFT_Columns)."""
+    log = get_logger("ExcelExporter")
+    out_p = Path(output_path)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    with debug_step(f"تولید فایل Excel اعضای مختلط سقف و CFT: {out_p.name}", "ExcelExporter"):
+        wb = Workbook()
+        ws0 = wb.active
+        ws0.title = "Composite_Summary"
+        s = composite_floor_report.summary_dict()
+        cp = composite_floor_report.params
+        s_rows = [
+            ["Project Name", project_name],
+            ["Design Code", "Mabhas 10 (1401) — Sec 10-2-8-10 (LRFD)"],
+            ["Slab System", cp.slab_system],
+            ["Concrete f'c (MPa)", cp.fc_mpa],
+            ["Slab Top / Deck hr (mm)", f"{cp.slab_top_mm} / {cp.deck_hr_mm}"],
+            ["Shear Connector Type", cp.connector_type],
+            ["Composite Beams (OK / Total)", f"{s['beams_ok']} / {s['beams_total']}"],
+            ["Total Shear Connectors", s["total_shear_connectors"]],
+            ["CFT Columns (OK / Total)", f"{s['cft_ok']} / {s['cft_total']}"],
+        ]
+        _style_table_sheet(ws0, ["Parameter", "Value"], s_rows)
+        _append_composite_floor_sheets(wb, composite_floor_report)
+        wb.save(out_p)
+        log.info(f"✔ فایل اکسل اعضای مختلط ذخیره شد: {out_p}")
     return out_p
