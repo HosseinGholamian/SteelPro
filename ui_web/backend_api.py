@@ -128,6 +128,7 @@ class SteelConnBridgeAPI:
         self.beam_bracing_results: List[BeamBracingResult] = []
         self.composite_floor_report: Optional[Any] = None
         self.base_plate_summary: Optional[Any] = None
+        self.column_splice_summary: Optional[Any] = None
         self.bom_report: Optional[ProjectBOMReport] = None
         self.stair_extraction: Optional[StairBoxExtraction] = None
         self.stair_package: Optional[StaircaseDesignPackage] = None
@@ -2195,7 +2196,7 @@ class SteelConnBridgeAPI:
 
     def export_excel_dialog(self) -> Dict[str, Any]:
         try:
-            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report, self.composite_floor_report, self.base_plate_summary]):
+            if not any([self.typ_summary, self.simple_summary, self.simple_bolted_summary, self.pz_results, self.scwb_results, self.beam_bracing_results, self.stair_package, self.bom_report, self.composite_floor_report, self.base_plate_summary, self.column_splice_summary]):
                 return _err("ابتدا حداقل یک بخش طراحی یا کنترل را اجرا کنید.")
             fpath = self._save_file_dialog(f"{self.config.project_name}_FullReport.xlsx", ("Excel Workbook (*.xlsx)",))
             if not fpath:
@@ -2215,6 +2216,7 @@ class SteelConnBridgeAPI:
                 bom_report=self.bom_report,
                 composite_floor_report=self.composite_floor_report,
                 base_plate_summary=self.base_plate_summary,
+                column_splice_summary=self.column_splice_summary,
             )
             return _ok({"path": str(out)})
         except Exception as exc:
@@ -2411,6 +2413,7 @@ class SteelConnBridgeAPI:
                 continuous_summary=self.continuous_summary,
                 composite_floor_report=self.composite_floor_report,
                 base_plate_summary=self.base_plate_summary,
+                column_splice_summary=self.column_splice_summary,
             )
             out_p = Path(out).resolve()
             if not out_p.exists() or out_p.stat().st_size == 0:
@@ -2845,6 +2848,7 @@ class SteelConnBridgeAPI:
                 include_web_stiffeners=False if slabs_only else bool(od.get("include_web_stiffeners", True)),
                 include_staircase=False if slabs_only else bool(od.get("include_staircase", True)),
                 include_base_plates=False if slabs_only else bool(od.get("include_base_plates", True)),
+                include_column_splices=False if slabs_only else bool(od.get("include_column_splices", True)),
                 include_slabs=True if slabs_only else bool(od.get("include_slabs", False)),
                 slab_system=str(od.get("slab_system", "COMPOSITE_DECK") or "COMPOSITE_DECK"),
                 slab_thickness_mm=float(od.get("slab_thickness_mm", 0.0) or 0.0),
@@ -2888,6 +2892,12 @@ class SteelConnBridgeAPI:
                     self.stiffener_results = analyze_beam_stiffeners_all(self.snapshot, self.config.design, _cm_ws)
                 except Exception as _ws_exc:
                     self.log.warning(f'خطا در محاسبه خودکار سخت‌کننده جان تیر: {_ws_exc}')
+            if opts.include_column_splices and self.column_splice_summary is None:
+                try:
+                    from grouping.column_splice_typifier import run_column_splice_typification
+                    self.column_splice_summary = run_column_splice_typification(self.snapshot, self.config.design)
+                except Exception as _cs_exc:
+                    self.log.warning(f'خطا در محاسبه خودکار وصله ستون‌ها: {_cs_exc}')
             res = self._tekla_bridge.start_send_frame(
                 snap=self.snapshot,
                 project_name=self.config.project_name,
@@ -2903,6 +2913,7 @@ class SteelConnBridgeAPI:
                 stair_packages=self._collect_all_ready_staircases(),
                 composite_beam_layouts=(self.composite_floor_report.beam_connector_layouts if (self.composite_floor_report is not None and bool(od.get("use_composite_menu_layouts", True))) else None),
                 base_plate_summary=self.base_plate_summary,
+                column_splice_summary=self.column_splice_summary,
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )
@@ -3029,6 +3040,7 @@ class SteelConnBridgeAPI:
                 stair_package=self.stair_package,
                 composite_floor_report=self.composite_floor_report,
                 base_plate_summary=self.base_plate_summary,
+                column_splice_summary=self.column_splice_summary,
                 options=opts,
             )
             return _ok(res.to_dict())
@@ -3143,4 +3155,124 @@ class SteelConnBridgeAPI:
             return _ok({"path": str(Path(out_p).resolve()), "sheets": n_sh})
         except Exception as exc:
             self.log.error(f"خطا در تولید DXF اتصال پیوسته: {exc}")
+            return _err(exc)
+    # ==========================================================================
+    # طراحی، تیپ‌بندی و خروجی‌های وصله ستون‌ها (Column Splices — مبحث ۱۰ ۱۴۰۱ و اصغری)
+    # ==========================================================================
+    def get_column_splice_stories(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _ok([])
+            sts = sorted({c.story for c in self.snapshot.columns.values() if c.story})
+            return _ok(sts)
+        except Exception as exc:
+            return _err(exc)
+
+    def run_column_splice_design(self, params_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ به ETABS متصل شوید یا Snapshot بارگذاری کنید.")
+            from design.column_splice import ColumnSpliceParams
+            from grouping.column_splice_typifier import run_column_splice_typification
+            pd = params_dict or {}
+            sf = str(pd.get("story_filter", "ALL") or "ALL").strip()
+            csp = ColumnSpliceParams.from_dict(pd)
+            summ = run_column_splice_typification(self.snapshot, self.config.design, csp, story_filter=sf)
+            self.column_splice_summary = summ
+            self.log.info(
+                f"✔ طراحی وصله ستون تکمیل شد: {summ.total_splices} موقعیت در {len(summ.types)} تیپ "
+                f"({summ.total_ok} قبول، {summ.total_taper_1_6} کله‌قندی ۱:۶)"
+            )
+            return _ok(summ.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی وصله ستون‌ها: {exc}")
+            self.log.debug(traceback.format_exc())
+            return _err(exc)
+
+    def override_column_splice_type(
+        self,
+        type_id: str,
+        overrides: Optional[Dict[str, Any]] = None,
+        reset_to_auto: bool = False,
+    ) -> Dict[str, Any]:
+        try:
+            if self.column_splice_summary is None:
+                return _err("ابتدا طراحی وصله ستون‌ها را اجرا کنید.")
+            from grouping.column_splice_typifier import override_column_splice_type as _ov_cs
+            _ov_cs(self.column_splice_summary, str(type_id), overrides=overrides, reset_to_auto=bool(reset_to_auto))
+            return _ok(self.column_splice_summary.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در ویرایش دستی تیپ وصله ستون {type_id}: {exc}")
+            return _err(exc)
+
+    def run_column_splice_manual(self, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            from design.column_splice import ColumnSpliceParams, design_single_column_splice
+            d = data or {}
+            csp = ColumnSpliceParams.from_dict(d)
+            res = design_single_column_splice(
+                col_bot_name="MANUAL_BOT", col_top_name="MANUAL_TOP", col_label="Manual",
+                story_bot="Bot", story_top="Top",
+                bot_section=f"{d.get('shape_family','I')}-{int(float(d.get('d_bot_mm',340)))}x{int(float(d.get('bf_bot_mm',300)))}",
+                top_section=f"{d.get('shape_family','I')}-{int(float(d.get('d_top_mm',300)))}x{int(float(d.get('bf_top_mm',300)))}",
+                shape_family=str(d.get("shape_family", "I")),
+                d_bot_mm=float(d.get("d_bot_mm", 340.0)), bf_bot_mm=float(d.get("bf_bot_mm", 300.0)),
+                tf_bot_mm=float(d.get("tf_bot_mm", 21.5)), tw_bot_mm=float(d.get("tw_bot_mm", 12.0)),
+                d_top_mm=float(d.get("d_top_mm", 300.0)), bf_top_mm=float(d.get("bf_top_mm", 300.0)),
+                tf_top_mm=float(d.get("tf_top_mm", 19.0)), tw_top_mm=float(d.get("tw_top_mm", 11.0)),
+                Nu_kN=float(d.get("Nu_kN", 1500.0)), Mu_kNm=float(d.get("Mu_kNm", 180.0)), Vu_kN=float(d.get("Vu_kN", 240.0)),
+                cs_params=csp,
+                col_height_m=float(d.get("col_height_m", 4.0)),
+                clear_height_m=max(1.8, float(d.get("col_height_m", 4.0)) - 0.50),
+                fy_col_mpa=float(d.get("fy_col_mpa", 240.0)),
+                gov_combo="Manual Calc", demand_source="Manual",
+            )
+            return _ok(res.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در محاسبه دستی وصله ستون: {exc}")
+            return _err(exc)
+
+    def export_column_splice_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.column_splice_summary is None or not self.column_splice_summary.types:
+                return _err("ابتدا طراحی وصله ستون‌ها را اجرا کنید.")
+            from reports.column_splice_word import export_column_splice_word_docx
+            fpath = self._save_file_dialog(f"{self.config.project_name}_ColumnSplices_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            out = export_column_splice_word_docx(self.column_splice_summary, fpath, project_name=self.config.project_name, embed_schematics=bool(embed_schematics))
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_column_splice_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.column_splice_summary is None or not self.column_splice_summary.types:
+                return _err("ابتدا طراحی وصله ستون‌ها را اجرا کنید.")
+            from reports.excel_exporter import export_column_splice_excel
+            fpath = self._save_file_dialog(f"{self.config.project_name}_ColumnSplices_Report.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            out = export_column_splice_excel(self.column_splice_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_column_splice_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.column_splice_summary is None or not self.column_splice_summary.types:
+                return _err("ابتدا طراحی وصله ستون‌ها را اجرا کنید.")
+            from reports.dxf.sheet_column_splices import export_column_splices_dxf
+            fpath = self._save_file_dialog(f"{self.config.project_name}_ColumnSplices_S11.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            out_p, n_sh = export_column_splices_dxf(self.column_splice_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out_p).resolve()), "sheets": n_sh})
+        except Exception as exc:
             return _err(exc)

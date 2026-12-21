@@ -190,6 +190,7 @@ def run_base_plate_typification(
         sec = rep_col.section
         assert sec is not None
         max_pu_c = max(d["pu_comp_kN"] for _, d in items)
+        min_pu_c_at_m = min((float(d.get("pu_comp_min_kN", d["pu_comp_kN"]) or 0.0) for _, d in items), default=max_pu_c)
         max_pu_t = max(d["pu_tens_kN"] for _, d in items)
         max_mux = max(d["mux_kNm"] for _, d in items)
         max_muy = max(d["muy_kNm"] for _, d in items)
@@ -223,6 +224,7 @@ def run_base_plate_typification(
             Vy_kN=max_vy,
             bp_params=bpp,
             Pu_tension_kN=max_pu_t,
+            Pu_comp_min_kN=min_pu_c_at_m,
             col_height_m=h_eff,
             brace_horiz_kN=max_br_h,
             gov_combo=gov_d["gov_combo"],
@@ -274,7 +276,7 @@ def run_base_plate_typification(
                 "col_name": gov_col.name, "col_label": gov_col.label, "story": gov_col.story,
                 "shape_family": sec.shape_family,
                 "col_d_mm": col_d_mm, "col_bf_mm": col_bf_mm, "col_tf_mm": col_tf_mm, "col_tw_mm": col_tw_mm,
-                "Pu_kN": pu_in, "Pu_tension_kN": max_pu_t,
+                "Pu_kN": pu_in, "Pu_tension_kN": max_pu_t, "Pu_comp_min_kN": min_pu_c_at_m,
                 "Mux_kNm": max_mux, "Muy_kNm": max_muy,
                 "Vx_kN": max_vx, "Vy_kN": max_vy,
                 "col_height_m": h_eff, "brace_horiz_kN": max_br_h,
@@ -343,6 +345,7 @@ def override_base_plate_type(
         Vy_kN=float(env["Vy_kN"]),
         bp_params=bpp,
         Pu_tension_kN=float(env["Pu_tension_kN"]),
+        Pu_comp_min_kN=float(env.get("Pu_comp_min_kN", 0.0) or 0.0),
         col_height_m=float(env["col_height_m"]),
         brace_horiz_kN=float(env["brace_horiz_kN"]),
         gov_combo=str(env["gov_combo"]),

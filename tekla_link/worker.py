@@ -27,6 +27,7 @@ from tekla_link.bracing_flybrace_native import apply_all_bracing_flybrace_stiffe
 from tekla_link.slab_deck_native import apply_all_floor_slabs_native
 from tekla_link.staircase_native import apply_all_staircases_native
 from tekla_link.base_plate_native import apply_all_base_plates_native
+from tekla_link.column_splice_native import apply_all_column_splices_native
 
 
 def _write_json_atomic(path: Path, data: Dict[str, Any]) -> None:
@@ -647,6 +648,18 @@ def execute_send_frame(
         )
         bp_stats_dict = bp_res.to_dict()
 
+    cs_items = payload.get("column_splices") or []
+    cs_stats_dict: Dict[str, Any] = {}
+    if cs_items:
+        _prog(98, f"ساخت بومی {len(cs_items)} وصله ستون (CJP / پوششی جوشی و پیچی / کله‌قندی ۱:۶)...")
+        rt.model.CommitChanges()
+        cs_res = apply_all_column_splices_native(
+            rt, cs_items, part_by_scp_id=part_obj_by_id,
+            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=98, pct_end=99,
+        )
+        cs_stats_dict = cs_res.to_dict()
+
     _prog(96, "ثبت نهایی تغییرات در پنجره Tekla (CommitChanges)...")
     rt.model.CommitChanges()
     _fit_tekla_views_to_z_range(rt, payload)
@@ -672,6 +685,7 @@ def execute_send_frame(
         "floor_slabs": slab_stats_dict,
         "staircases": stair_stats_dict,
         "base_plates": bp_stats_dict,
+        "column_splices": cs_stats_dict,
         "failed": n_failed,
         "elapsed_sec": elapsed,
     }

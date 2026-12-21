@@ -115,6 +115,7 @@ def export_full_excel_report(
     continuous_summary: Optional[Any] = None,
     composite_floor_report: Optional[Any] = None,
     base_plate_summary: Optional[Any] = None,
+    column_splice_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -413,6 +414,7 @@ def export_full_excel_report(
         _append_continuous_sheets(wb, continuous_summary)
         _append_composite_floor_sheets(wb, composite_floor_report)
         _append_base_plate_sheets(wb, base_plate_summary)
+        _append_column_splice_sheets(wb, column_splice_summary)
 
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")
@@ -761,5 +763,76 @@ def export_base_plate_excel(
     ]
     _style_table_sheet(ws0, ["پارامتر", "مقدار"], rows)
     _append_base_plate_sheets(wb, bp_summary)
+    wb.save(out_p)
+    return out_p
+def _append_column_splice_sheets(wb: Any, cs_summary: Any) -> None:
+    if cs_summary is None or not getattr(cs_summary, "types", None):
+        return
+    ws_t = wb.create_sheet("Column_Splice_Types")
+    t_hdr = [
+        "تیپ", "تعداد", "مقطع پایین", "مقطع بالا", "روش اجرا", "سیستم",
+        "تبدیل مقطع / کله‌قندی", "ورق بال / CJP", "جوش بال", "ورق جان", "پیچ‌ها",
+        "تراز درز (mm)", "Nu (kN)", "Mu (kN·m)", "Vu (kN)", "وزن واحد (kg)", "D/C", "وضعیت",
+    ]
+    t_rows = []
+    for g in cs_summary.types:
+        r = g.design_result
+        if r is None:
+            continue
+        tr_s = f"کله‌قندی 1:6 L={r.taper_length_mm:.0f}" if r.has_taper_1_6 else (r.flange_filler_spec if r.flange_filler_t_mm > 0 else "هم‌سایز")
+        t_rows.append([
+            g.type_id, g.member_count, g.bot_section, g.top_section,
+            r.splice_method, r.seismic_system, tr_s,
+            r.flange_plate_spec,
+            f"aw={r.flange_weld_aw_mm:.0f} ({r.flange_weld_electrode})" if r.splice_method == "INDIRECT_WELDED" else r.flange_weld_electrode,
+            r.web_plate_spec,
+            f"{r.total_bolts_per_splice}×{r.bolt_name}-{r.bolt_grade}" if r.splice_method == "INDIRECT_BOLTED" else "-",
+            round(r.splice_elev_above_floor_mm, 0),
+            round(r.Nu_design_kN, 1), round(r.Mu_design_kNm, 1), round(r.Vu_design_kN, 1),
+            round(r.weight_steel_kg, 1), round(r.max_dcr, 3), "OK" if r.is_ok else "NG",
+        ])
+    _style_table_sheet(ws_t, t_hdr, t_rows, status_col_indices=[17])
+
+    ws_m = wb.create_sheet("Column_Splice_Members")
+    m_hdr = ["تیپ", "برچسب ستون", "طبقه پایین", "طبقه بالا", "X (m)", "Y (m)", "تراز کف (m)", "تراز درز (m)", "Nu (kN)", "Mu (kN·m)", "Vu (kN)", "D/C", "وضعیت"]
+    m_rows = []
+    for g in cs_summary.types:
+        for m in (g.member_records or []):
+            m_rows.append([
+                g.type_id, m.get("label", ""), m.get("story_bot", ""), m.get("story_top", ""),
+                m.get("x_m", 0), m.get("y_m", 0), m.get("z_floor_m", 0), m.get("z_splice_m", 0),
+                m.get("Nu_kN", 0), m.get("Mu_kNm", 0), m.get("Vu_kN", 0),
+                m.get("dcr", 0), "OK" if m.get("is_ok", True) else "NG",
+            ])
+    _style_table_sheet(ws_m, m_hdr, m_rows, status_col_indices=[12])
+
+
+def export_column_splice_excel(
+    cs_summary: Any,
+    filepath: str | Path,
+    project_name: str = "SteelPro",
+) -> Path:
+    """تولید فایل Excel مستقل وصله ستون‌ها."""
+    from openpyxl import Workbook
+    out_p = Path(filepath)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    wb = Workbook()
+    ws0 = wb.active
+    ws0.title = "ColumnSplice_Summary"
+    p = cs_summary.params
+    rows = [
+        ["پروژه", project_name],
+        ["تعداد کل موقعیت‌های وصله ستون", cs_summary.total_splices],
+        ["تعداد تیپ‌های وصله ستون (CS)", len(cs_summary.types)],
+        ["تغییر مقطع / شاخه ۱۲m", f"{cs_summary.total_section_changes} / {cs_summary.total_periodic_12m}"],
+        ["تعداد کله‌قندی ۱:۶", cs_summary.total_taper_1_6],
+        ["انتقال CFT به باکس خالی", getattr(cs_summary, "total_cft_to_steel", 0)],
+        ["قبول / رد", f"{cs_summary.total_ok} / {cs_summary.total_ng}"],
+        ["تعداد کل پیچ‌ها", cs_summary.total_bolts],
+        ["وزن کل فولاد وصله‌ها (kg)", round(cs_summary.total_steel_weight_kg, 1)],
+        ["سیستم و روش مبنا", f"{p.seismic_system} / {p.splice_method} ({p.design_basis})"],
+    ]
+    _style_table_sheet(ws0, ["پارامتر", "مقدار"], rows)
+    _append_column_splice_sheets(wb, cs_summary)
     wb.save(out_p)
     return out_p

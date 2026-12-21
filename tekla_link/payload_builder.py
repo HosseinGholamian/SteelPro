@@ -35,6 +35,7 @@ class TeklaTransferOptions:
     include_web_stiffeners: bool = True
     include_staircase: bool = True
     include_base_plates: bool = True
+    include_column_splices: bool = True
     include_slabs: bool = False
     slab_system: str = "COMPOSITE_DECK"
     slab_thickness_mm: float = 0.0
@@ -68,6 +69,7 @@ def build_tekla_frame_payload(
     stair_packages: Optional[Sequence[Any]] = None,
     composite_beam_layouts: Optional[Dict[str, Dict[str, Any]]] = None,
     base_plate_summary: Optional[Any] = None,
+    column_splice_summary: Optional[Any] = None,
     options: Optional[TeklaTransferOptions] = None,
     preferred_simple_mode: str = "AUTO",
 ) -> Dict[str, Any]:
@@ -1582,9 +1584,60 @@ def build_tekla_frame_payload(
                     "has_stiffeners": bool(_r.has_stiffeners),
                     "stiffener_height_mm": float(_r.stiffener_height_mm), "stiffener_thk_mm": float(_r.stiffener_thk_mm),
                     "stiffener_count_critical": int(_r.stiffener_count_critical), "weld_stiff_to_col_mm": float(_r.weld_stiff_to_col_mm),
+                    "stiffener_y_positions_mm": list(getattr(_r, "stiffener_y_positions_mm", None) or []),
+                    "stiffener_x_positions_mm": list(getattr(_r, "stiffener_x_positions_mm", None) or []),
                     "has_shear_key": bool(_r.has_shear_key), "shear_key_profile": str(_r.shear_key_profile),
                     "shear_key_length_mm": float(_r.shear_key_length_mm),
                     "material": "S355JR" if float(getattr(base_plate_summary.params, "plate_fy_mpa", 240.0)) >= 340.0 else "S235JR",
+                })
+
+
+    column_splices_out: List[Dict[str, Any]] = []
+    if opts.include_column_splices and column_splice_summary is not None and getattr(column_splice_summary, "types", None):
+        _col_map_cs = snap.columns
+        for _grp in column_splice_summary.types:
+            _r = _grp.design_result
+            if _r is None:
+                continue
+            for _m in (_grp.member_records or []):
+                _st_top = str(_m.get("story_top", ""))
+                if opts.story_filter and opts.story_filter.upper() != "ALL" and _st_top.upper() != opts.story_filter.upper():
+                    continue
+                _ct = _col_map_cs.get(str(_m.get("col_top_name", "")))
+                _ang_cs = math.radians(float(getattr(_ct, "local_angle_deg", 0.0) or 0.0)) if _ct else 0.0
+                _rx = (math.cos(_ang_cs), math.sin(_ang_cs), 0.0)
+                _ly = (-_rx[1], _rx[0], 0.0)
+                column_splices_out.append({
+                    "type_id": _grp.type_id,
+                    "col_bot_id": str(_m.get("col_bot_name", "")),
+                    "col_top_id": str(_m.get("col_top_name", "")),
+                    "story_bot": str(_m.get("story_bot", "")),
+                    "story_top": _st_top,
+                    "cx_mm": round(float(_m.get("x_m", 0.0)) * 1000.0, 2),
+                    "cy_mm": round(float(_m.get("y_m", 0.0)) * 1000.0, 2),
+                    "z_splice_mm": round(float(_m.get("z_splice_m", 0.0)) * 1000.0, 2),
+                    "rx": [round(_rx[0], 6), round(_rx[1], 6), 0.0],
+                    "ly": [round(_ly[0], 6), round(_ly[1], 6), 0.0],
+                    "splice_method": str(_r.splice_method),
+                    "shape_family": str(_r.shape_family),
+                    "is_cft_to_steel": bool(getattr(_r, "is_cft_to_steel", False)),
+                    "d_bot_mm": float(_r.d_bot_mm), "bf_bot_mm": float(_r.bf_bot_mm),
+                    "d_top_mm": float(_r.d_top_mm), "bf_top_mm": float(_r.bf_top_mm),
+                    "tf_top_mm": float(_r.tf_top_mm), "tw_top_mm": float(_r.tw_top_mm),
+                    "has_taper_1_6": bool(_r.has_taper_1_6), "taper_length_mm": float(_r.taper_length_mm),
+                    "flange_plate_b_mm": float(_r.flange_plate_b_mm), "flange_plate_t_mm": float(_r.flange_plate_t_mm),
+                    "flange_plate_L_half_mm": float(_r.flange_plate_L_half_mm), "flange_weld_aw_mm": float(_r.flange_weld_aw_mm),
+                    "flange_filler_t_mm": float(_r.flange_filler_t_mm), "flange_filler_b_mm": float(_r.flange_filler_b_mm),
+                    "flange_filler_L_mm": float(_r.flange_filler_L_mm),
+                    "web_plate_b_mm": float(_r.web_plate_b_mm), "web_plate_t_mm": float(_r.web_plate_t_mm),
+                    "web_plate_L_half_mm": float(_r.web_plate_L_half_mm), "web_weld_aw_mm": float(_r.web_weld_aw_mm),
+                    "bolt_d_mm": float(_r.bolt_d_mm), "bolt_grade": str(_r.bolt_grade),
+                    "flange_bolt_rows": int(_r.flange_bolt_rows), "flange_bolt_cols": int(_r.flange_bolt_cols),
+                    "flange_bolt_pitch_mm": float(_r.flange_bolt_pitch_mm), "flange_bolt_gage_mm": float(_r.flange_bolt_gage_mm),
+                    "flange_bolt_edge_mm": float(_r.flange_bolt_edge_mm),
+                    "web_bolt_rows": int(_r.web_bolt_rows), "web_bolt_cols": int(_r.web_bolt_cols),
+                    "web_bolt_pitch_mm": float(_r.web_bolt_pitch_mm), "web_bolt_edge_mm": float(_r.web_bolt_edge_mm),
+                    "material": "S355JR" if float(getattr(column_splice_summary.params, "plate_fy_mpa", 240.0)) >= 340.0 else "S235JR",
                 })
 
     return {
@@ -1608,6 +1661,7 @@ def build_tekla_frame_payload(
         "floor_slabs": floor_slabs_out,
         "staircases": staircases_out,
         "base_plates": base_plates_out,
+        "column_splices": column_splices_out,
         "cleanup_staircases_if_empty": bool(opts.include_staircase),
         "cleanup_slabs_if_empty": True,
         "split_parent_ids": split_parent_ids_out,

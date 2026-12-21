@@ -53,6 +53,7 @@ class DXFPackageOptions:
     include_staircase: bool = True
     include_composite_floor: bool = True
     include_base_plates: bool = True
+    include_column_splices: bool = True
     include_cnc: bool = True
     group_typical_stories: bool = True
     max_framing_sheets: int = 0          # 0 = ترسیم تمام طبقات غیرتکراری
@@ -88,6 +89,7 @@ def export_dxf_package(
     stair_package: Optional[Any] = None,
     composite_floor_report: Optional[Any] = None,
     base_plate_summary: Optional[Any] = None,
+    column_splice_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
     options: Optional[DXFPackageOptions] = None,
 ) -> DXFExportResult:
@@ -202,5 +204,18 @@ def export_dxf_package(
                 res.files.append({"name": fp.name, "path": str(fp), "sheets": n_bp, "desc": "جزئیات اجرایی کف‌ستون‌ها، میل‌مهارها، لچکی‌ها و کلید برشی (S-10)"})
                 res.total_sheets += n_bp
                 log.info(f"✔ {fp.name} ({n_bp} شیت)")
+
+        # ۸) شیت اجرایی وصله ستون‌ها (S-11 — واحد mm)
+        if opts.include_column_splices and column_splice_summary is not None:
+            from reports.dxf.sheet_column_splices import build_column_splice_dxf_sheets
+            doc_cs = create_standard_dxf_doc(units_mm=True)
+            mgr_cs = A1SheetManager(doc_cs, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
+            n_cs = build_column_splice_dxf_sheets(mgr_cs, column_splice_summary, sheet_code_prefix="S-11")
+            if n_cs > 0:
+                fp = out_path / "08_Column_Splices_S11.dxf"
+                doc_cs.saveas(fp)
+                res.files.append({"name": fp.name, "path": str(fp), "sheets": n_cs, "desc": "جزئیات اجرایی وصله ستون‌ها (CJP / پوششی جوشی و پیچی / کله‌قندی ۱:۶ — S-11)"})
+                res.total_sheets += n_cs
+                log.info(f"✔ {fp.name} ({n_cs} شیت)")
 
     return res

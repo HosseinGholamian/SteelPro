@@ -1306,6 +1306,7 @@ def export_calculation_book_docx(
     continuous_summary: Any = None,
     composite_floor_report: Any = None,
     base_plate_summary: Any = None,
+    column_splice_summary: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1488,6 +1489,14 @@ def export_calculation_book_docx(
             from reports.base_plate_word import add_base_plate_chapter
             add_base_plate_chapter(
                 b, base_plate_summary, chapter_num=12,
+                embed_schematics=embed_schematics, start_on_new_page=True,
+            )
+
+        # فصل ۱۳: تحلیل و طراحی وصله ستون‌ها (Column Splices — بند ۱۰-۳-۲-۱۲ و اصغری)
+        if column_splice_summary is not None:
+            from reports.column_splice_word import add_column_splice_chapter
+            add_column_splice_chapter(
+                b, column_splice_summary, chapter_num=13,
                 embed_schematics=embed_schematics, start_on_new_page=True,
             )
 

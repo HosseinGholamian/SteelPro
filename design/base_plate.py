@@ -238,6 +238,8 @@ class BasePlateDesignResult:
     stiffener_count_total: int = 0
     stiffener_height_mm: float = 0.0
     stiffener_thk_mm: float = 0.0
+    stiffener_y_positions_mm: List[float] = field(default_factory=list)
+    stiffener_x_positions_mm: List[float] = field(default_factory=list)
     stiffener_panel_mu_max: float = 0.0     # kN·mm/mm
     stiffener_dcr_plate: float = 0.0
     stiffener_dcr_shear: float = 0.0
@@ -352,46 +354,244 @@ def compute_cantilever_arms_mm(
 # ==============================================================================
 
 
+def compute_stiffener_positions_mm(
+    B_mm: float,
+    D_mm: float,
+    col_d_mm: float,
+    col_bf_mm: float,
+    ts_mm: float,
+    ns_crit: int,
+    layout: str = "FLANGE_WEB_EXT",
+) -> Tuple[List[float], List[float]]:
+    """
+    منبع واحد مختصات محور سخت‌کننده‌ها برای محاسبات، Tekla، نمای ۳بعدی، AutoCAD DXF و Word:
+      • stiff_y_mm: موقعیت y سخت‌کننده‌های روی وجوه ±X ستون (از ±col_d/2 تا ±B/2)
+      • stiff_x_mm: موقعیت x سخت‌کننده‌های روی وجوه ±Y ستون (از ±col_bf/2 تا ±D/2 در حالت PERIMETER_BOX)
+    """
+    ts = max(8.0, float(ts_mm or 15.0))
+    ns = max(2, min(4, int(ns_crit or 2)))
+    hy = max(20.0, 0.5 * col_bf_mm - 0.5 * ts)
+    if ns == 2:
+        stiff_y = [-hy, hy]
+    elif ns == 3:
+        stiff_y = [-hy, 0.0, hy]
+    else:
+        stiff_y = [-hy, -hy / 3.0, hy / 3.0, hy]
+    stiff_y = [round(v, 1) for v in stiff_y]
+
+    stiff_x: List[float] = []
+    if "PERIMETER" in str(layout or "").upper() and 0.5 * (D_mm - col_bf_mm) >= 50.0:
+        ns_x = 4 if col_d_mm >= 800.0 else (3 if col_d_mm >= 550.0 else 2)
+        hx = max(20.0, 0.5 * col_d_mm - 0.5 * ts)
+        if ns_x == 2:
+            stiff_x = [-hx, hx]
+        elif ns_x == 3:
+            stiff_x = [-hx, 0.0, hx]
+        else:
+            stiff_x = [-hx, -hx / 3.0, hx / 3.0, hx]
+        stiff_x = [round(v, 1) for v in stiff_x]
+    return stiff_y, stiff_x
+
+
+def _distribute_bolts_in_clear_bays(
+    span_half: float,
+    edge_mm: float,
+    n_bolts: int,
+    stiff_coords: Sequence[float],
+    stiff_thk_mm: float,
+    anchor_diam_mm: float,
+    allow_endpoints: bool = True,
+) -> List[float]:
+    """
+    چیدمان متقارن و بدون تداخل میل‌مهارها صرفاً داخل چشمه‌های آزاد بین سخت‌کننده‌ها
+    (دقیقاً مطابق شکل ۱۷-۹ صفحه ۵۴۶ و شکل ۱۷-۱۲ صفحه ۵۸۰ کتاب اصغری — صفر تداخل با سخت‌کننده و آچارخور کامل).
+    """
+    lo_nom = -span_half + edge_mm
+    hi_nom = span_half - edge_mm
+    if n_bolts <= 0:
+        return []
+    if n_bolts == 1:
+        return [0.0]
+    if hi_nom <= lo_nom + 1.0:
+        return [0.0] * n_bolts
+    if not stiff_coords or stiff_thk_mm <= 0.1:
+        return [round(lo_nom + i * (hi_nom - lo_nom) / (n_bolts - 1), 1) for i in range(n_bolts)]
+
+    db = max(16.0, float(anchor_diam_mm or 24.0))
+    ts = max(8.0, float(stiff_thk_mm))
+    sorted_st = sorted(float(s) for s in stiff_coords)
+    min_edge_phys = max(45.0, 1.55 * db)
+    lo_lim = -span_half + min(edge_mm, min_edge_phys)
+    hi_lim = span_half - min(edge_mm, min_edge_phys)
+
+    ko_pref = 0.5 * ts + 0.5 * db + max(20.0, 0.60 * db)
+    ko_min = 0.5 * ts + 0.5 * db + 12.0
+    min_pitch = max(2.3 * db, 58.0)
+
+    def _build_bays(ko: float, lo_v: float, hi_v: float) -> List[Tuple[float, float]]:
+        bays: List[Tuple[float, float]] = []
+        cur = lo_v
+        for s in sorted_st:
+            b_end = min(hi_v, s - ko)
+            if b_end >= cur - 0.5:
+                bays.append((cur, max(cur, b_end)))
+            cur = max(cur, s + ko)
+        if hi_v >= cur - 0.5:
+            bays.append((cur, max(cur, hi_v)))
+        return [(a, b) for a, b in bays if a <= hi_v + 0.5 and b >= lo_v - 0.5]
+
+    for lo_v, hi_v in ((lo_nom, hi_nom), (lo_lim, hi_lim)):
+        for ko in (ko_pref, 0.5 * (ko_pref + ko_min), ko_min):
+            bays = _build_bays(ko, lo_v, hi_v)
+            if not bays:
+                continue
+            nb = len(bays)
+            has_center = (nb % 2 == 1) and (abs(bays[nb // 2][0] + bays[nb // 2][1]) < 2.0)
+            mid_idx = nb // 2
+            caps = [1 + int(max(0.0, b - a) // min_pitch) for a, b in bays]
+            alloc = [0] * nb
+            rem = int(n_bolts)
+
+            if allow_endpoints and nb >= 2 and rem >= 2:
+                alloc[0] += 1
+                alloc[-1] += 1
+                rem -= 2
+            elif nb == 1:
+                alloc[0] = rem
+                rem = 0
+
+            if rem % 2 == 1 and has_center:
+                alloc[mid_idx] += 1
+                rem -= 1
+
+            while rem >= 2:
+                best_pair = None
+                best_score = -1e9
+                for i in range(nb // 2):
+                    if not allow_endpoints and i == 0 and nb >= 4:
+                        continue
+                    sp = max(1.0, bays[i][1] - bays[i][0])
+                    sc = sp / (alloc[i] + 1.0)
+                    if alloc[i] >= caps[i]:
+                        sc -= 1000.0 * (alloc[i] - caps[i] + 1)
+                    if sc > best_score:
+                        best_score = sc
+                        best_pair = (i, nb - 1 - i)
+                if has_center:
+                    sp_m = max(1.0, bays[mid_idx][1] - bays[mid_idx][0])
+                    sc_m = sp_m / (alloc[mid_idx] + 2.0)
+                    if alloc[mid_idx] + 2 > caps[mid_idx]:
+                        sc_m -= 1000.0 * (alloc[mid_idx] + 2 - caps[mid_idx])
+                    if sc_m > best_score:
+                        best_score = sc_m
+                        best_pair = (mid_idx, mid_idx)
+                if best_pair is None:
+                    break
+                if best_pair[0] == best_pair[1]:
+                    alloc[best_pair[0]] += 2
+                else:
+                    alloc[best_pair[0]] += 1
+                    alloc[best_pair[1]] += 1
+                rem -= 2
+
+            if rem > 0:
+                if has_center:
+                    alloc[mid_idx] += rem
+                else:
+                    alloc[nb // 2] += rem
+
+            pts: List[float] = []
+            for idx, (a, b) in enumerate(bays):
+                cnt = alloc[idx]
+                if cnt <= 0:
+                    continue
+                if cnt == 1:
+                    pts.append(round(0.5 * (a + b), 1))
+                else:
+                    if (b - a) / float(cnt) >= min_pitch * 0.90:
+                        for k in range(cnt):
+                            pts.append(round(a + (k + 0.5) * (b - a) / float(cnt), 1))
+                    else:
+                        for k in range(cnt):
+                            pts.append(round(a + k * (b - a) / float(cnt - 1), 1))
+            pts.sort()
+            min_cl = min(abs(p - s) - 0.5 * ts - 0.5 * db for p in pts for s in sorted_st)
+            if min_cl >= 11.5:
+                return pts
+
+    return [round(lo_nom + i * (hi_nom - lo_nom) / max(1, n_bolts - 1), 1) for i in range(n_bolts)]
+
+
 def compute_anchor_coords_mm(
-    B_mm: float, D_mm: float, edge_mm: float, n_total: int, pattern: str = "TWO_SIDED"
+    B_mm: float,
+    D_mm: float,
+    edge_mm: float,
+    n_total: int,
+    pattern: str = "TWO_SIDED",
+    stiff_y_mm: Sequence[float] = (),
+    stiff_x_mm: Sequence[float] = (),
+    stiff_thk_mm: float = 0.0,
+    anchor_diam_mm: float = 24.0,
 ) -> Tuple[List[List[float]], int, int, int]:
-    """تولید مختصات دقیق ۲بعدی (x, y) میل‌مهارها و بازگشت (coords, n_tension_effective, n_rows_B, n_cols_D)."""
+    """
+    تولید مختصات دقیق ۲بعدی (x, y) میل‌مهارها با ضمانت عدم تداخل با سخت‌کننده‌ها (stiff_y_mm و stiff_x_mm)
+    و بازگشت (coords, n_tension_effective, n_rows_B, n_cols_D).
+    """
     pat = str(pattern or "TWO_SIDED").upper()
     n_req = max(4, int(n_total))
+    has_y0_stiff = (stiff_thk_mm > 0.1) and any(abs(float(s)) < 1.0 for s in stiff_y_mm)
+    has_x0_stiff = (stiff_thk_mm > 0.1) and any(abs(float(s)) < 1.0 for s in stiff_x_mm)
+
     if pat == "PERIMETER_4" and n_req >= 8:
-        # الگوی ۴طرفه پیرامونی متقارن (دقیقاً مطابق شکل‌های 12Ø28، 12Ø32 و 8Ø25 مثال ۱۷-۱۲ کتاب اصغری)
-        # k = تعداد میل‌مهار روی هر ضلع: 3->8, 4->12, 5->16, 6->20, 7->24, 8->28, 9->32
-        k = max(3, int(round(n_req / 4.0)) + 1)
-        xs = [(-0.5 * B_mm + edge_mm) + i * (B_mm - 2.0 * edge_mm) / (k - 1) for i in range(k)]
-        ys = [(-0.5 * D_mm + edge_mm) + j * (D_mm - 2.0 * edge_mm) / (k - 1) for j in range(k)]
+        k_y = max(3, int(round(n_req / 4.0)) + 1)
+        k_x = k_y
+        if has_y0_stiff and (k_y % 2 == 1):
+            k_y += 1
+        if has_x0_stiff and (k_x % 2 == 1):
+            k_x += 1
+
+        ys_side = _distribute_bolts_in_clear_bays(0.5 * D_mm, edge_mm, k_y, stiff_y_mm, stiff_thk_mm, anchor_diam_mm, allow_endpoints=True)
+        xs_side = _distribute_bolts_in_clear_bays(0.5 * B_mm, edge_mm, k_x, stiff_x_mm, stiff_thk_mm, anchor_diam_mm, allow_endpoints=True)
+
+        x_end = max(abs(xs_side[0]), abs(xs_side[-1])) if xs_side else (0.5 * B_mm - edge_mm)
+        y_end = max(abs(ys_side[0]), abs(ys_side[-1])) if ys_side else (0.5 * D_mm - edge_mm)
         coords: List[List[float]] = []
-        for i, x in enumerate(xs):
-            for j, y in enumerate(ys):
-                if 0 < i < k - 1 and 0 < j < k - 1:
-                    continue
-                coords.append([round(x, 1), round(y, 1)])
-        # در خمش پیرامونی، علاوه بر ردیف دورترین (k عدد)، میل‌مهارهای جانبی ردیف کششی نیز سهم خطی دارند (شکل ۱۷-۴۳ اصغری)
-        # برای محافظه‌کاری آیین‌نامه‌ای: n_t_eff = k + 0.5 * (k - 2) (به‌جای چشم‌پوشی کامل از ردیف‌های میانی)
-        n_t_eff = max(k, int(round(k + 0.5 * max(0, k - 2))))
-        return coords, n_t_eff, k, k
-    # الگوی ۲طرفه کلاسیک (۲ ردیف در لبه‌های چپ و راست، یا ۳ ردیف برای n>=12)
+        for sx in (-1.0, 1.0):
+            x_v = round(sx * x_end, 1)
+            for y_v in ys_side:
+                coords.append([x_v, round(y_v, 1)])
+        inner_xs = xs_side[1:-1] if len(xs_side) > 2 else []
+        for x_v in inner_xs:
+            for sy in (-1.0, 1.0):
+                coords.append([round(x_v, 1), round(sy * y_end, 1)])
+        n_t_eff = max(len(ys_side), int(round(len(ys_side) + 0.5 * len(inner_xs))))
+        return coords, n_t_eff, len(xs_side), len(ys_side)
+
     if n_req <= 10:
         nr = 2
         nc = max(2, int(math.ceil(n_req / 2.0)))
-        n_t_eff = nc
     else:
         nr = 3
         nc = max(4, int(math.ceil((n_req - 2) / 2.0)))
-        n_t_eff = nc
-    xs = [(-0.5 * B_mm + edge_mm) + i * (B_mm - 2.0 * edge_mm) / max(1, nr - 1) for i in range(nr)]
-    ys = [(-0.5 * D_mm + edge_mm) + j * (D_mm - 2.0 * edge_mm) / max(1, nc - 1) for j in range(nc)]
+    if has_y0_stiff and (nc % 2 == 1):
+        nc += 1
+    if nr == 3 and has_x0_stiff:
+        nr = 2
+        nc = max(nc, int(math.ceil(n_req / 2.0)))
+        if has_y0_stiff and (nc % 2 == 1):
+            nc += 1
+
+    ys = _distribute_bolts_in_clear_bays(0.5 * D_mm, edge_mm, nc, stiff_y_mm, stiff_thk_mm, anchor_diam_mm, allow_endpoints=True)
+    x_end = 0.5 * B_mm - edge_mm
+    xs = [-x_end, x_end] if nr == 2 else [-x_end, 0.0, x_end]
     coords = []
     for i, x in enumerate(xs):
         for j, y in enumerate(ys):
-            if nr == 3 and i == 1 and 0 < j < nc - 1:
+            if nr == 3 and i == 1 and 0 < j < len(ys) - 1:
                 continue
             coords.append([round(x, 1), round(y, 1)])
-    return coords, n_t_eff, nr, nc
+    n_t_eff = len(ys)
+    return coords, n_t_eff, nr, len(ys)
 
 
 def solve_base_plate_equilibrium(
@@ -562,6 +762,7 @@ def compute_unstiffened_plate_thickness_mm(
     Fp_mpa: float,
     fy_plate_mpa: float,
     method: str = "UNIFORM",
+    n_tension: int = 0,
 ) -> Tuple[float, float, float, float]:
     """
     محاسبه ضخامت موردنیاز ورق کف‌ستون بدون سخت‌کننده (mm) به همراه (m, n, interior_arm).
@@ -607,11 +808,12 @@ def compute_unstiffened_plate_thickness_mm(
                 mu_n = 0.5 * fup * (n ** 2) if Y >= 0.4 * m else (0.5 * fup * (n ** 2) * (Y / max(1.0, m)))
                 mu_comp_per_mm = max(mu_m, mu_n)
 
-    # لنگر در واحد عرض در ناحیه کششی (صفحه ۵۲۲، مثال ۱۷-۱۰ و ۱۷-۱۱)
+    # لنگر در واحد عرض در ناحیه کششی با عرض مؤثر ۴۵ درجه میل‌مهارها (صفحه ۵۲۲ و مثال ۱۷-۱۵ صفحه ۶۱۱-۶۱۲)
     mu_tens_per_mm = 0.0
     if Tu_kN > 1e-3:
         x_lever = max(15.0, f_mm - 0.5 * col_d_mm + 0.5 * col_tf_mm)
-        mu_tens_per_mm = (Tu_kN * 1000.0 * x_lever) / max(1.0, D_mm)
+        b_eff_tens = min(D_mm, max(1.0, n_tension * 2.0 * x_lever)) if n_tension >= 2 else D_mm
+        mu_tens_per_mm = (Tu_kN * 1000.0 * x_lever) / max(1.0, b_eff_tens)
 
     mu_gov = max(mu_comp_per_mm, mu_tens_per_mm)
     tp_req = math.sqrt(max(0.0, (4.0 * mu_gov) / max(1.0, phi_b * fy_plate_mpa)))
@@ -695,11 +897,13 @@ def design_shear_key(
         if hit is None:
             hit = (override_profile.strip(), 500.0, 400.0, 35.0, 35.0, 12_000_000.0)
         prof_name, d_mm, bf_mm, tw_mm, tf_mm, zx_mm3 = hit
-        fy_sk = 355.0 if ("ST52" in prof_name.upper() or "CROSS" in prof_name.upper() or "BUILTUP" in prof_name.upper() or "BOX" in prof_name.upper()) else fy_mpa
+        is_builtup_sk = any(k in prof_name.upper() for k in ("ST52", "CROSS", "BUILTUP", "BOX", "SK-"))
+        fy_sk = 355.0 if is_builtup_sk else fy_mpa
+        phi_v_sk = 0.90 if is_builtup_sk else 1.00
         l_mm = max(160.0, float(override_length_mm or 240.0))
-        Al = 2.0 * bf_mm * max(20.0, l_mm - G)
+        Al = (1.0 if is_builtup_sk else 2.0) * bf_mm * max(20.0, l_mm - G)
         dcr_bear = Vu / max(1e-3, 0.65 * 1.2 * fc_mpa * Al * 1e-3)
-        dcr_v = Vu / max(1e-3, 0.6 * fy_sk * d_mm * tw_mm * 1e-3)
+        dcr_v = Vu / max(1e-3, phi_v_sk * 0.6 * fy_sk * d_mm * tw_mm * 1e-3)
         dcr_b = (0.5 * Vu * (l_mm + G) * 1e-3) / max(1e-3, 0.90 * zx_mm3 * fy_sk * 1e-6)
         return {
             "ok": (dcr_bear <= 1.0 + 1e-6 and dcr_v <= 1.0 + 1e-6 and dcr_b <= 1.0 + 1e-6),
@@ -735,25 +939,22 @@ def design_shear_key(
                 "dcr_bearing": dcr_bear, "dcr_shear": dcr_v, "dcr_flexure": dcr_b,
             }
 
-    # طراحی خودکار کلید برشی پارامتریک ساخته‌شده از ورق ST52 (تک یا دوبل جعبه‌ای) برای برش‌های سنگین
+    # طراحی خودکار کلید برشی پارامتریک ساخته‌شده از ورق ST52 (جعبه‌ای چندجانه؛ عرض اتکایی 1*bf_eff و φv=0.90)
     fy_sk = 355.0
     l_max_eff = max(400.0, min(1100.0, pedestal_h_mm - 120.0))
     l_mm = float(int(l_max_eff // 20) * 20)
-    # عرض اتکایی موردنیاز بتن: 2 * bf_eff * (l - G) >= Vu / (0.65 * 1.2 * fc)
-    bf_req = (Vu * 1000.0) / max(1.0, 0.65 * 1.2 * fc_mpa * 2.0 * max(100.0, l_mm - G))
-    bf_eff = float(int(math.ceil(max(450.0, bf_req) / 50.0) * 50))
+    bf_req = (Vu * 1000.0) / max(1.0, 0.65 * 1.2 * fc_mpa * 1.0 * max(100.0, l_mm - G))
+    bf_eff = float(int(math.ceil(max(450.0, min(max_plate_width_mm * 0.90, bf_req)) / 50.0) * 50))
     d_eff = float(int(math.ceil(max(500.0, min(max_plate_width_mm * 0.85, bf_eff)) / 50.0) * 50))
-    tw_req = (Vu * 1000.0) / max(1.0, 0.6 * fy_sk * d_eff)
-    # اگر تک‌جان > 60mm شد، به‌صورت جعبه‌ای چندجانه (2 یا 3 یا 4 جان) اجرا می‌شود
+    tw_req = (Vu * 1000.0) / max(1.0, 0.90 * 0.6 * fy_sk * d_eff)
     n_webs = max(2, int(math.ceil(tw_req / 50.0)))
     t_each = float(int(math.ceil((tw_req / n_webs) / 5.0) * 5))
     t_each = max(20.0, min(60.0, t_each))
     tw_tot = n_webs * t_each
-    # کنترل خمش کلید برشی و افزایش طول/ضخامت در صورت نیاز
     zx_eff = (tw_tot * (d_eff ** 2)) / 4.0 + 0.5 * bf_eff * t_each * d_eff
-    Al = 2.0 * bf_eff * max(50.0, l_mm - G)
+    Al = 1.0 * bf_eff * max(50.0, l_mm - G)
     dcr_bear = Vu / max(1e-3, 0.65 * 1.2 * fc_mpa * Al * 1e-3)
-    dcr_v = Vu / max(1e-3, 0.6 * fy_sk * d_eff * tw_tot * 1e-3)
+    dcr_v = Vu / max(1e-3, 0.90 * 0.6 * fy_sk * d_eff * tw_tot * 1e-3)
     dcr_b = (0.5 * Vu * (l_mm + G) * 1e-3) / max(1e-3, 0.90 * zx_eff * fy_sk * 1e-6)
     prof_p = f"SK-BOX-{n_webs}W-{int(d_eff)}x{int(t_each)}-ST52"
     return {
@@ -785,6 +986,7 @@ def design_stiffened_base_plate(
     override_ts_mm: float = 0.0,
     override_hs_mm: float = 0.0,
     is_biaxial: bool = False,
+    has_perimeter_rim: bool = False,
 ) -> Dict[str, Any]:
     """
     طراحی کامل سخت‌کننده‌ها مطابق گام ۱۰ بخش ۱۷-۶ و مثال‌های ۱۷-۹ و ۱۷-۱۲ کتاب اصغری (LRFD):
@@ -839,8 +1041,8 @@ def design_stiffened_base_plate(
         # چشمه ۲ (سه لبه مقید — با تقسیم عرض بین تیغه‌های سخت‌کننده)
         n_bays = max(1, ns_crit - 1)
         a2 = max(25.0, (col_bf_mm - (ns_crit - 1) * ts_mm) / float(n_bays))
-        if is_box:
-            # باکس با سخت‌کننده پیرامونی (مثال ۱۷-۱۲ صفحه ۵۸۱ — چشمه چهارطرف مقید رابطه ۱۷-۴۷)
+        if has_perimeter_rim:
+            # چشمه چهارطرف مقید (فقط وقتی سخت‌کننده قاب پیرامونی خارجی واقعاً اجرا شود — مثال ۱۷-۱۲ صفحه ۵۸۱، رابطه ۱۷-۴۷)
             a_p1, b_p1 = (a1, b_p) if a1 <= b_p else (b_p, a1)
             mu1 = ((3.0 * b_p1 - a_p1) / (24.0 * (b_p1 + a_p1))) * (a_p1 ** 2) * fup * 1e-3
             a_p2, b_p2 = (a2, b_p) if a2 <= b_p else (b_p, a2)
@@ -903,9 +1105,23 @@ def design_stiffened_base_plate(
                 Vns_kN = ns_crit * 0.6 * fy_mpa * (hs + tp) * ts * 1e-3
                 dcr_v = Vus_kN / max(1e-3, 1.0 * Vns_kN)
 
-                # ب-۲) خمش مقطع تقویت‌شده (φb = 0.9؛ نوک سخت‌کننده تحت فشار => Mns1 = Sx_top * Fy)
+                # ب-۲) خمش مقطع تقویت‌شده (φb = 0.9؛ رابطه ۱۷-۵۸ فشار نوک Mns1=Sx_top·Fy و رابطه ۱۷-۵۹ کشش نوک Mns2=min(Zx·Fy, 1.6·Sx_top·Fy))
                 Mns1_kNm = Sx_top * fy_mpa * 1e-6
-                Mns2_kNm = min(1.6 * Mns1_kNm, 1.25 * Mns1_kNm)
+                A_half = 0.5 * (A_pl + A_st)
+                if A_pl >= A_half:
+                    y_pna = A_half / max(1.0, D_mm)
+                    Zx_mm3 = (
+                        D_mm * (0.5 * (y_pna ** 2) + 0.5 * ((tp - y_pna) ** 2))
+                        + A_st * (tp + 0.5 * hs - y_pna)
+                    )
+                else:
+                    y_in_st = (A_half - A_pl) / max(1.0, ns_crit * ts)
+                    y_pna = tp + y_in_st
+                    Zx_mm3 = (
+                        A_pl * (y_pna - 0.5 * tp)
+                        + ns_crit * ts * (0.5 * (y_in_st ** 2) + 0.5 * ((hs - y_in_st) ** 2))
+                    )
+                Mns2_kNm = min(Zx_mm3 * fy_mpa * 1e-6, 1.6 * Mns1_kNm)
                 dcr_b = max(
                     Mus1_kNm / max(1e-3, 0.90 * Mns1_kNm),
                     Mus2_kNm / max(1e-3, 0.90 * Mns2_kNm),
@@ -935,11 +1151,14 @@ def design_stiffened_base_plate(
                 )
 
                 max_st_dcr = max(dcr_pl, dcr_v, dcr_b, dcr_q, bm_wc_dcr, bm_wp_dcr)
+                _lay_st = "PERIMETER_BOX" if (is_box or is_biaxial) else "FLANGE_WEB_EXT"
+                _sy_st, _sx_st = compute_stiffener_positions_mm(B_mm, D_mm, col_d_mm, col_bf_mm, ts, ns_crit, _lay_st)
                 sol = {
                     "ok": max_st_dcr <= 1.0 + 1e-6,
                     "tp_mm": float(tp), "hs_mm": float(hs), "ts_mm": float(ts),
-                    "ns_crit": ns_crit, "ns_total": ns_total,
-                    "layout": "PERIMETER_BOX" if (is_box or is_biaxial) else "FLANGE_WEB_EXT",
+                    "ns_crit": ns_crit, "ns_total": 2 * len(_sy_st) + 2 * len(_sx_st),
+                    "layout": _lay_st,
+                    "stiff_y_mm": _sy_st, "stiff_x_mm": _sx_st,
                     "panel_mu_max": mu_max,
                     "dcr_plate": dcr_pl, "dcr_shear": dcr_v, "dcr_flexure": dcr_b,
                     "dcr_shearflow": max(dcr_q, bm_wc_dcr, bm_wp_dcr),
@@ -994,6 +1213,7 @@ def extract_column_base_demands(
 
     # ۱) استخراج رکوردهای واقعی پای ستون از tashdid_base_records یا forces_by_combo
     p_comp_max = 0.0
+    p_comp_at_max_m = 0.0
     p_tens_max = 0.0
     m3_max = 0.0
     m2_max = 0.0
@@ -1017,6 +1237,7 @@ def extract_column_base_demands(
             m2_max = max(m2_max, abs(float(r.get("M2", 0.0) or 0.0)))
             if abs(float(r.get("M3", 0.0) or 0.0)) >= m3_max - 1e-3:
                 gov_combo = str(r.get("combo", "Tashdid"))
+                p_comp_at_max_m = max(0.0, -pv)
     elif col.forces_by_combo:
         source_lbl = "ETABS_Combos"
         bot_pos = "start" if col.coord_i[2] <= col.coord_j[2] else "end"
@@ -1030,6 +1251,7 @@ def extract_column_base_demands(
             if m3_v >= m3_max:
                 m3_max = m3_v
                 gov_combo = cname
+                p_comp_at_max_m = c_v
             m2_max = max(m2_max, sf.get_max_abs("M2", bot_pos))
     else:
         # Fallback برای Snapshot آفلاین بدون نیرو (برآورد ظرفیتی منطقی از مقطع ستون تا طراحی غیرخالی و مهندسی باشد)
@@ -1112,6 +1334,7 @@ def extract_column_base_demands(
 
     return {
         "pu_comp_kN": p_comp_max,
+        "pu_comp_min_kN": p_comp_at_max_m if p_comp_at_max_m > 1.0 else p_comp_max,
         "pu_tens_kN": p_tens_max,
         "mux_kNm": m3_des,
         "muy_kNm": m2_des,
@@ -1148,6 +1371,7 @@ def design_single_base_plate(
     Vy_kN: float,
     bp_params: BasePlateParams,
     Pu_tension_kN: float = 0.0,
+    Pu_comp_min_kN: float = 0.0,
     col_height_m: float = 4.0,
     brace_horiz_kN: float = 0.0,
     gov_combo: str = "Manual/Envelope",
@@ -1219,13 +1443,26 @@ def design_single_base_plate(
             B_mm += 50.0
             D_mm += 50.0
 
-    # اگر نیروی کششی خالص جداگانه (Pu_tension_kN) از ترکیب بار دیگر بزرگ‌تر از Tu این ترکیب باشد، لحاظ شود
-    Tu_gov = max(float(eq["Tu_kN"]), max(0.0, float(Pu_tension_kN)))
+    # کنترل هم‌زمان ترکیب‌های بحرانی کشش میل‌مهار:
+    # (۱) کمترین فشار همراه با لنگر بحرانی (P_min + M_max) — جلوگیری از دست‌کم گرفتن خروج‌ازمرکزیت e
+    # (۲) کشش محوری (uplift) همراه با لنگر خمشی مطابق بخش ۱۷-۶-۴ (یا تقسیم یکنواخت در کشش خالص)
+    Tu_gov = float(eq["Tu_kN"])
+    if Pu_comp_min_kN > 1.0 and Pu_comp_min_kN < Pu_kN - 1.0 and m_eq > 1.0:
+        eq_pmin = solve_base_plate_equilibrium(Pu_comp_min_kN, m_eq, B_mm, D_mm, f_mm, phi_Fp, method=meth)
+        if eq_pmin.get("feasible", False):
+            Tu_gov = max(Tu_gov, float(eq_pmin.get("Tu_kN", 0.0) or 0.0))
+    if Pu_tension_kN > 1.0:
+        if m_eq > 1.0:
+            eq_up = solve_base_plate_equilibrium(-Pu_tension_kN, m_eq, B_mm, D_mm, f_mm, phi_Fp, method=meth)
+            Tu_gov = max(Tu_gov, float(eq_up.get("Tu_kN", 0.0) or 0.0) if eq_up.get("feasible", False) else Pu_tension_kN)
+        else:
+            Tu_gov = max(Tu_gov, 0.5 * float(Pu_tension_kN))
 
-    # ۲) محاسبه ضخامت ورق کف‌ستون بدون سخت‌کننده
+    # ۲) محاسبه ضخامت ورق کف‌ستون بدون سخت‌کننده (با تخمین اولیه n_t برای عرض مؤثر کشش ۴۵ درجه)
+    _nt_est = max(2, int(round(max(4, int(getattr(bp_params, "override_n_anchors", 0) or 4)) / (4.0 if anc_pattern == "PERIMETER_4" else 2.0))))
     tp_un_req, m_arm, n_arm, lam_n = compute_unstiffened_plate_thickness_mm(
         eq, Pu_kN, B_mm, D_mm, f_mm, col_d_mm, col_bf_mm, col_tf_mm, col_tw_mm,
-        fam, Fp, fy_pl, method=meth,
+        fam, Fp, fy_pl, method=meth, n_tension=_nt_est,
     )
     tp_un_sel = snap_plate_thickness_m(
         max(0.015, tp_un_req / 1000.0), min_t_m=0.015,
@@ -1253,12 +1490,26 @@ def design_single_base_plate(
     if ov_tp >= 10.0:
         tp_for_anchor = ov_tp
 
-    def _pick_anchors(with_sk: bool) -> Tuple[int, int, int, int, float, Dict[str, float]]:
+    # پیش‌محاسبه مختصات سخت‌کننده‌ها (در صورت وجود لچکی) تا در انتخاب و چیدمان میل‌مهارها هیچ تداخلی ایجاد نشود!
+    _pre_st_y: List[float] = []
+    _pre_st_x: List[float] = []
+    _pre_st_t: float = 0.0
+    if use_stiff:
+        _is_bx_pre = fam in ("BOX", "CFT", "HSS")
+        _nsc_pre = (4 if col_bf_mm >= 800.0 else (3 if col_bf_mm >= 550.0 else 2)) if _is_bx_pre else 3
+        _pre_st_t = float(getattr(bp_params, "override_stiffener_thk_mm", 0.0) or 20.0)
+        _lay_pre = "PERIMETER_BOX" if (_is_bx_pre or is_biaxial_flag) else "FLANGE_WEB_EXT"
+        _pre_st_y, _pre_st_x = compute_stiffener_positions_mm(B_mm, D_mm, col_d_mm, col_bf_mm, _pre_st_t, _nsc_pre, _lay_pre)
+
+    def _pick_anchors(with_sk: bool, tp_use: float = tp_for_anchor) -> Tuple[int, int, int, int, float, Dict[str, float]]:
         if ov_n_anc >= 4 and ov_db >= 16.0:
-            coords_ov, nt_ov, nr_ov, nc_ov = compute_anchor_coords_mm(B_mm, D_mm, edge_min, ov_n_anc, anc_pattern)
+            coords_ov, nt_ov, nr_ov, nc_ov = compute_anchor_coords_mm(
+                B_mm, D_mm, edge_min, ov_n_anc, anc_pattern,
+                stiff_y_mm=_pre_st_y, stiff_x_mm=_pre_st_x, stiff_thk_mm=_pre_st_t, anchor_diam_mm=ov_db,
+            )
             chk_ov = check_anchor_rods_interaction(
                 Tu_gov, v_eq, len(coords_ov), nt_ov, ov_db, fu_anc,
-                tp_for_anchor, bp_params.washer_thickness_mm, has_shear_key=with_sk,
+                tp_use, bp_params.washer_thickness_mm, has_shear_key=with_sk,
             )
             return len(coords_ov), nt_ov, nr_ov, nc_ov, ov_db, chk_ov
         n_cands = [4, 8, 12, 16, 20, 24, 28, 32] if anc_pattern == "PERIMETER_4" else [4, 6, 8, 10, 12, 16, 20, 24]
@@ -1268,23 +1519,29 @@ def design_single_base_plate(
         diam_tiers = ([ov_db],) if ov_db >= 16.0 else ((20.0, 22.0, 25.0, 28.0, 30.0, 32.0), (36.0, 40.0, 45.0, 50.0))
         for diam_tier in diam_tiers:
             for n_cand in n_cands:
-                coords_c, n_t, nr, nc = compute_anchor_coords_mm(B_mm, D_mm, edge_min, n_cand, anc_pattern)
-                n_tot = len(coords_c)
                 for db in diam_tier:
+                    coords_c, n_t, nr, nc = compute_anchor_coords_mm(
+                        B_mm, D_mm, edge_min, n_cand, anc_pattern,
+                        stiff_y_mm=_pre_st_y, stiff_x_mm=_pre_st_x, stiff_thk_mm=_pre_st_t, anchor_diam_mm=db,
+                    )
+                    n_tot = len(coords_c)
                     if ov_n_anc <= 0 and nc > 2 and (min(B_mm, D_mm) - 2.0 * edge_min) / max(1, nc - 1) < 2.2 * db:
                         continue
                     chk = check_anchor_rods_interaction(
                         Tu_gov, v_eq, n_tot, n_t, db, fu_anc,
-                        tp_for_anchor, bp_params.washer_thickness_mm, has_shear_key=with_sk,
+                        tp_use, bp_params.washer_thickness_mm, has_shear_key=with_sk,
                     )
                     if chk["max_dcr"] <= 1.0 + 1e-6:
                         return n_tot, n_t, nr, nc, db, chk
                     if best_a is None or chk["max_dcr"] < best_a[5]["max_dcr"]:
                         best_a = (n_tot, n_t, nr, nc, db, chk)
         if best_a is None:
-            coords_c, n_t, nr, nc = compute_anchor_coords_mm(B_mm, D_mm, edge_min, n_cands[-1], anc_pattern)
             db_fb = ov_db if ov_db >= 16.0 else 32.0
-            chk_fb = check_anchor_rods_interaction(Tu_gov, v_eq, len(coords_c), n_t, db_fb, fu_anc, tp_for_anchor, bp_params.washer_thickness_mm, has_shear_key=with_sk)
+            coords_c, n_t, nr, nc = compute_anchor_coords_mm(
+                B_mm, D_mm, edge_min, n_cands[-1], anc_pattern,
+                stiff_y_mm=_pre_st_y, stiff_x_mm=_pre_st_x, stiff_thk_mm=_pre_st_t, anchor_diam_mm=db_fb,
+            )
+            chk_fb = check_anchor_rods_interaction(Tu_gov, v_eq, len(coords_c), n_t, db_fb, fu_anc, tp_use, bp_params.washer_thickness_mm, has_shear_key=with_sk)
             return len(coords_c), n_t, nr, nc, db_fb, chk_fb
         return best_a
 
@@ -1325,17 +1582,37 @@ def design_single_base_plate(
                 st_res = st_52
                 fy_pl, fu_pl = 355.0, 510.0
         tp_final = float(st_res["tp_mm"])
-        # بازکنترل نهایی میل‌مهار با ضخامت واقعی tp_final (اگر کلید برشی نداریم)
+        # بازکنترل نهایی میل‌مهار با ضخامت واقعی tp_final (و ارتقای خودکار یا فعال‌سازی کلید برشی در صورت افزایش tp!)
         if not has_sk and abs(tp_final - tp_for_anchor) > 1.0:
             anc_chk = check_anchor_rods_interaction(
                 Tu_gov, v_eq, n_tot, n_t, db_calc, fu_anc,
                 tp_final, bp_params.washer_thickness_mm, has_shear_key=False,
             )
+            if anc_chk["max_dcr"] > 1.0 + 1e-6 and ov_n_anc <= 0 and ov_db <= 0.0:
+                n_tot, n_t, nr_B, nc_D, db_calc, anc_chk = _pick_anchors(with_sk=False, tp_use=tp_final)
+                if anc_chk["max_dcr"] > 1.0 + 1e-6 and sk_mode == "AUTO":
+                    sk_res = design_shear_key(v_eq, bp_params.fc_mpa, fy_pl, grout_mm, bp_params.pedestal_height_mm, override_profile=getattr(bp_params, "override_shear_key_profile", ""), override_length_mm=float(getattr(bp_params, "override_shear_key_length_mm", 0.0) or 0.0), max_plate_width_mm=min(B_mm, D_mm))
+                    has_sk = True
+                    n_tot, n_t, nr_B, nc_D, db_calc, anc_chk = _pick_anchors(with_sk=True, tp_use=tp_final)
     else:
         tp_final = ov_tp if ov_tp >= 10.0 else tp_un_sel
+        tp_un_req, m_arm, n_arm, lam_n = compute_unstiffened_plate_thickness_mm(
+            eq, Pu_kN, B_mm, D_mm, f_mm, col_d_mm, col_bf_mm, col_tf_mm, col_tw_mm,
+            fam, Fp, fy_pl, method=meth, n_tension=n_t,
+        )
+        if ov_tp < 10.0:
+            tp_final = snap_plate_thickness_m(max(0.015, tp_un_req / 1000.0), min_t_m=0.015, available_mm=avail_tp, max_t_mm=max(avail_tp)) * 1000.0
 
-    # ۶) جزئیات اجرایی مبحث ۹ و ۱۰ (قطر نقشه میل‌مهار آجدار، سوراخ هواگیری ≥50mm، طول مهاری و خاموت دورپیچ)
+    # ۶) جزئیات اجرایی مبحث ۹ و ۱۰ + مختصات نهایی کاملاً بدون تداخل سخت‌کننده‌ها و میل‌مهارها
     db_draw = _next_rebar_size_mm(db_calc) if is_deformed_anc else db_calc
+    final_st_y = list(st_res.get("stiff_y_mm") or []) if (use_stiff and st_res) else []
+    final_st_x = list(st_res.get("stiff_x_mm") or []) if (use_stiff and st_res) else []
+    final_st_t = float(st_res.get("ts_mm", 0.0) or 0.0) if (use_stiff and st_res) else 0.0
+    final_anc_coords, n_t, nr_B, nc_D = compute_anchor_coords_mm(
+        B_mm, D_mm, edge_min, n_tot, anc_pattern,
+        stiff_y_mm=final_st_y, stiff_x_mm=final_st_x, stiff_thk_mm=final_st_t, anchor_diam_mm=db_draw,
+    )
+    n_tot = len(final_anc_coords)
     hole_mm = db_draw + 6.0  # مبحث ۱۰ (صفحه ۴۶۹): حداکثر قطر سوراخ استاندارد db + 6 mm
     air_vent = 50.0 if max(B_mm, D_mm) > 500.0 else 0.0  # مبحث ۱۰ (صفحه ۴۷۰): سوراخ ≥50mm برای ابعاد > 500mm
 
@@ -1489,7 +1766,7 @@ def design_single_base_plate(
         axis_y_Y_mm=round(float(eq_y.get("Y_mm", 0.0)), 2),
         axis_y_fup_mpa=round(float(eq_y.get("fup_mpa", 0.0)), 2),
         axis_y_Tu_kN=round(float(eq_y.get("Tu_kN", 0.0)), 2),
-        anchor_coords_mm=compute_anchor_coords_mm(B_mm, D_mm, edge_min, n_tot, anc_pattern)[0],
+        anchor_coords_mm=final_anc_coords,
         n_rows_along_B=nr_B, n_cols_along_D=nc_D,
         anchor_diam_calc_mm=db_calc, anchor_diam_draw_mm=db_draw,
         hole_diam_mm=hole_mm, edge_dist_mm=edge_min, f_lever_mm=round(f_mm, 1),
@@ -1513,6 +1790,8 @@ def design_single_base_plate(
         stiffener_count_total=int(st_res.get("ns_total", 0)),
         stiffener_height_mm=round(float(st_res.get("hs_mm", 0.0)), 1),
         stiffener_thk_mm=round(float(st_res.get("ts_mm", 0.0)), 1),
+        stiffener_y_positions_mm=final_st_y,
+        stiffener_x_positions_mm=final_st_x,
         stiffener_panel_mu_max=round(float(st_res.get("panel_mu_max", 0.0)), 2),
         stiffener_dcr_plate=round(float(st_res.get("dcr_plate", 0.0)), 3),
         stiffener_dcr_shear=round(float(st_res.get("dcr_shear", 0.0)), 3),

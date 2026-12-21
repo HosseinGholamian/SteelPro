@@ -136,9 +136,15 @@ window.BasePlate3D = (() => {
       const stGX = new THREE.ExtrudeGeometry(stShX, { depth: ts, bevelEnabled: false });
       stGX.translate(0, 0, -ts / 2);
 
-      const nsC = Math.max(2, r.stiffener_count_critical || 2);
-      for (let k = 0; k < nsC; k++) {
-        const zp = -(bfc / 2 - ts / 2) + k * (bfc - ts) / Math.max(1, nsC - 1);
+      const yArr = (Array.isArray(r.stiffener_y_positions_mm) && r.stiffener_y_positions_mm.length)
+        ? r.stiffener_y_positions_mm.map(v => v * S)
+        : (() => {
+            const nsC = Math.max(2, r.stiffener_count_critical || 2);
+            const arr = [];
+            for (let k = 0; k < nsC; k++) arr.push(-(bfc / 2 - ts / 2) + k * (bfc - ts) / Math.max(1, nsC - 1));
+            return arr;
+          })();
+      for (const zp of yArr) {
         _addMesh(root, stGX, mStiff, [dc / 2, tp, zp], 0x7c2d12, stInfo);
         const stMir = new THREE.Mesh(stGX, mStiff);
         stMir.scale.x = -1;
@@ -147,20 +153,21 @@ window.BasePlate3D = (() => {
         root.add(stMir);
       }
 
-      // لچکی‌های امتداد Y (جلو و عقب ستون) + قاب پیرامونی کوتاه (دقیقاً مطابق شکل مثال ۱۷-۱۲ اصغری!)
-      if (isPerim && d1 > 0.04) {
+      // لچکی‌های امتداد Y (جلو و عقب ستون — دقیقاً همگام با Tekla و بدون تداخل با بولت‌ها)
+      const xArr = (Array.isArray(r.stiffener_x_positions_mm) && r.stiffener_x_positions_mm.length)
+        ? r.stiffener_x_positions_mm.map(v => v * S)
+        : [];
+      if (xArr.length && d1 > 0.04) {
         const topWz = Math.min(0.06, 0.35 * d1);
         const stShZ = new THREE.Shape();
         stShZ.moveTo(0, 0); stShZ.lineTo(d1, 0);
-        stShZ.lineTo(d1, 0.50 * hs); stShZ.lineTo(topWz, hs);
+        stShZ.lineTo(d1, 0.25 * hs); stShZ.lineTo(topWz, hs);
         stShZ.lineTo(0, hs); stShZ.closePath();
         const stGZ = new THREE.ExtrudeGeometry(stShZ, { depth: ts, bevelEnabled: false });
         stGZ.translate(0, 0, -ts / 2);
         stGZ.rotateY(-Math.PI / 2);
 
-        const nsY = Math.max(2, Math.min(3, nsC));
-        for (let k = 0; k < nsY; k++) {
-          const xp = -(dc / 2 - ts / 2) + k * (dc - ts) / Math.max(1, nsY - 1);
+        for (const xp of xArr) {
           _addMesh(root, stGZ, mStiff, [xp, tp, bfc / 2], 0x7c2d12, stInfo);
           const stMirZ = new THREE.Mesh(stGZ, mStiff);
           stMirZ.scale.z = -1;
@@ -168,13 +175,6 @@ window.BasePlate3D = (() => {
           _tag(stMirZ, stInfo.title, stInfo.desc, stInfo.color);
           root.add(stMirZ);
         }
-
-        const rimH = Math.min(0.18, hs * 0.50);
-        const rimT = Math.max(0.010, ts * 0.65);
-        _addMesh(root, new THREE.BoxGeometry(B, rimH, rimT), mRim, [0, tp + rimH / 2, D / 2 - rimT / 2], 0x7c2d12, stInfo);
-        _addMesh(root, new THREE.BoxGeometry(B, rimH, rimT), mRim, [0, tp + rimH / 2, -D / 2 + rimT / 2], 0x7c2d12, stInfo);
-        _addMesh(root, new THREE.BoxGeometry(rimT, rimH, D - 2 * rimT), mRim, [B / 2 - rimT / 2, tp + rimH / 2, 0], 0x7c2d12, stInfo);
-        _addMesh(root, new THREE.BoxGeometry(rimT, rimH, D - 2 * rimT), mRim, [-B / 2 + rimT / 2, tp + rimH / 2, 0], 0x7c2d12, stInfo);
       }
       labels.push({ pos: [B * 0.44, tp + hs * 0.68, bfc * 0.52], text: `${r.stiffener_count_total}×PL${Math.round(r.stiffener_thk_mm)} (hs=${Math.round(r.stiffener_height_mm)})`, color: '#fb923c' });
     }

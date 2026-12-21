@@ -67,12 +67,18 @@ def _draw_base_plate_png(r: Any, type_id: str, out_png: Path) -> Optional[Path]:
     if r.has_stiffeners:
         ts = max(10.0, float(r.stiffener_thk_mm))
         b1 = max(20.0, 0.5 * (B - dc))
-        y_st = [-(bfc / 2 - ts / 2), (bfc / 2 - ts / 2)]
-        if r.stiffener_count_critical >= 3:
-            y_st.append(0.0)
+        d1 = max(20.0, 0.5 * (D - bfc))
+        y_st = list(getattr(r, "stiffener_y_positions_mm", None) or [])
+        if not y_st:
+            y_st = [-(bfc / 2 - ts / 2), 0.0, (bfc / 2 - ts / 2)] if r.stiffener_count_critical >= 3 else [-(bfc / 2 - ts / 2), (bfc / 2 - ts / 2)]
         for ys in y_st:
             ax1.add_patch(Rectangle((-B / 2, ys - ts / 2), b1, ts, fc="#f97316", ec="#7c2d12", lw=0.9))
             ax1.add_patch(Rectangle((dc / 2, ys - ts / 2), b1, ts, fc="#f97316", ec="#7c2d12", lw=0.9))
+        x_st = list(getattr(r, "stiffener_x_positions_mm", None) or [])
+        if x_st and d1 >= 45.0:
+            for xs in x_st:
+                ax1.add_patch(Rectangle((xs - ts / 2, -D / 2), ts, d1, fc="#f97316", ec="#7c2d12", lw=0.9))
+                ax1.add_patch(Rectangle((xs - ts / 2, bfc / 2), ts, d1, fc="#f97316", ec="#7c2d12", lw=0.9))
 
     rb = max(10.0, 0.5 * float(r.anchor_diam_draw_mm or 20.0))
     _coords = list(getattr(r, 'anchor_coords_mm', None) or [])

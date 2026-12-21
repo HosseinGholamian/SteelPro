@@ -210,26 +210,52 @@ def apply_all_base_plates_native(
             ts = max(10.0, float(item.get("stiffener_thk_mm", 15.0) or 15.0))
             awc = max(6.0, float(item.get("weld_stiff_to_col_mm", 8.0) or 8.0))
             b1 = max(25.0, 0.5 * (B - dc))
-            top_w = min(50.0, 0.35 * b1)
+            d1 = max(25.0, 0.5 * (D - bfc))
+            top_wx = min(50.0, 0.35 * b1)
+            top_wy = min(50.0, 0.35 * d1)
             ns_c = int(item.get("stiffener_count_critical", 2) or 2)
-            y_pos = [-(bfc / 2 - ts / 2), (bfc / 2 - ts / 2)]
-            if ns_c >= 3:
-                y_pos.append(0.0)
+            y_pos = [float(v) for v in (item.get("stiffener_y_positions_mm") or [])]
+            if not y_pos:
+                hy = max(20.0, 0.5 * bfc - 0.5 * ts)
+                if ns_c >= 4:
+                    y_pos = [-hy, -hy / 3.0, hy / 3.0, hy]
+                elif ns_c == 3:
+                    y_pos = [-hy, 0.0, hy]
+                else:
+                    y_pos = [-hy, hy]
             for si, ys_loc in enumerate(y_pos):
                 for sgn in (-1.0, 1.0):
                     x_in = sgn * (0.5 * dc)
                     x_out = sgn * (0.5 * B)
-                    x_top = sgn * (0.5 * dc + top_w)
+                    x_top = sgn * (0.5 * dc + top_wx)
                     pts_st = [
                         _loc(x_in, ys_loc, 0.0), _loc(x_out, ys_loc, 0.0),
                         _loc(x_out, ys_loc, 0.25 * hs), _loc(x_top, ys_loc, hs),
                         _loc(x_in, ys_loc, hs),
                     ]
-                    st_pl = _add_plate(f"BP_STIFF_{tid}_{si}", ts, pts_st, mat, story, tid, pclass="12")
+                    st_pl = _add_plate(f"BP_STIFF_X_{tid}_{si}", ts, pts_st, mat, story, tid, pclass="12")
                     if st_pl is not None:
                         stats.stiffeners += 1
                         _add_weld(col_obj, st_pl, awc, story)
                         _add_weld(bp_pl, st_pl, awc, story)
+
+            x_pos = [float(v) for v in (item.get("stiffener_x_positions_mm") or [])]
+            if x_pos and d1 >= 45.0:
+                for si, xs_loc in enumerate(x_pos):
+                    for sgn in (-1.0, 1.0):
+                        y_in = sgn * (0.5 * bfc)
+                        y_out = sgn * (0.5 * D)
+                        y_top = sgn * (0.5 * bfc + top_wy)
+                        pts_sy = [
+                            _loc(xs_loc, y_in, 0.0), _loc(xs_loc, y_out, 0.0),
+                            _loc(xs_loc, y_out, 0.25 * hs), _loc(xs_loc, y_top, hs),
+                            _loc(xs_loc, y_in, hs),
+                        ]
+                        st_py = _add_plate(f"BP_STIFF_Y_{tid}_{si}", ts, pts_sy, mat, story, tid, pclass="12")
+                        if st_py is not None:
+                            stats.stiffeners += 1
+                            _add_weld(col_obj, st_py, awc, story)
+                            _add_weld(bp_pl, st_py, awc, story)
 
         if bool(item.get("has_shear_key", False)):
             sk_prof = str(item.get("shear_key_profile", "IPE160") or "IPE160")

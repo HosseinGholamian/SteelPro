@@ -333,7 +333,7 @@ def _bolt_capacities_kN(
     Tb = float(bc.get(tb_key, bc["Tb_10.9"]))
     mu = 0.50 if str(slip_class or "A").upper() == "B" else 0.30
     Du = 1.13
-    hf = 1.0 if filler_factor >= 0.999 else 0.85
+    hf = 1.0  # بند ۱۰-۲-۹-۵-ث مبحث دهم (تک‌ورق پرکننده در اتصال لغزش بحرانی ضریب کاهشی اضافی ندارد)
     phi_Rn_sc = 1.0 * mu * Du * hf * Tb * n_shear_planes
     gov = min(phi_Rn_v, phi_Rn_sc) if str(bolt_mode or "").upper() == "SLIP_CRITICAL" else phi_Rn_v
     return {
@@ -821,7 +821,7 @@ def design_single_column_splice(
                 )
                 t_spf = snap_plate_thickness_m(max(0.010, t_spf_req / 1000.0), min_t_m=0.010, available_mm=avail_tp, max_t_mm=max(avail_tp)) * 1000.0
 
-        elec_f, fue_f = _electrode_fu_mpa(cs_params.electrode_grade, max(t_spf, tf_gov), is_seismic, fy_col_mpa=240.0)
+        elec_f, fue_f = _electrode_fu_mpa(cs_params.electrode_grade, max(t_spf, tf_gov), is_seismic, fy_col_mpa=max(fy_col_mpa, fy_pl))
         aw_f_min = _min_fillet_weld_mm(max(t_spf, tf_gov))
         # محدودیت حداکثر بعد جوش گوشه روی لبه ورق
         t_edge_f = min(fl_filler_t, t_spf) if is_ext_filler else min(t_spf, tf_gov)
@@ -832,9 +832,9 @@ def design_single_column_splice(
             aw_f_calc = min(aw_f_max, max(aw_f_min, float(int(min(24.0, max(10.0, round(0.55 * t_spf / 2.0) * 2))))))
 
         # مقاومت فلز پایه در هر دو لبه (ورق وصله و ستون/پرکننده — با مصالح دقیق هرکدام!)
-        bm_cap_pl = min(0.6 * fy_pl * t_spf, 0.45 * fu_pl * t_spf)
-        bm_cap_fil = min(0.6 * fy_pl * fl_filler_t, 0.45 * fu_pl * fl_filler_t) if is_ext_filler else 1e12
-        bm_cap_col = min(0.6 * fy_col_mpa * tf_gov, 0.45 * fu_col * tf_gov)
+        bm_cap_pl = min(0.6 * fy_pl * t_spf, phi_u * 0.6 * fu_pl * t_spf)
+        bm_cap_fil = min(0.6 * fy_pl * fl_filler_t, phi_u * 0.6 * fu_pl * fl_filler_t) if is_ext_filler else 1e12
+        bm_cap_col = min(0.6 * fy_col_mpa * tf_gov, phi_u * 0.6 * fu_col * tf_gov)
         bm_cap_iface_A = min(bm_cap_pl, bm_cap_fil) if is_ext_filler else min(bm_cap_pl, bm_cap_col)
         bm_cap_iface_B = min(bm_cap_fil, bm_cap_col) if is_ext_filler else bm_cap_iface_A
 
@@ -917,7 +917,7 @@ def design_single_column_splice(
         else:
             t_spw = snap_plate_thickness_m(max(0.008, t_w_req / 1000.0), min_t_m=0.008, available_mm=avail_tp, max_t_mm=max(avail_tp)) * 1000.0
 
-        elec_w, fue_w = _electrode_fu_mpa(cs_params.electrode_grade, max(t_spw, tw_gov), is_seismic, fy_col_mpa=240.0)
+        elec_w, fue_w = _electrode_fu_mpa(cs_params.electrode_grade, max(t_spw, tw_gov), is_seismic, fy_col_mpa=max(fy_col_mpa, fy_pl))
         aw_w_min = _min_fillet_weld_mm(max(t_spw, tw_gov))
         aw_w_max = max(aw_w_min, t_spw - 2.0)
 
@@ -934,8 +934,8 @@ def design_single_column_splice(
                 fru = w_inf["fru"]
             dcr_w = fru / max(1.0, phi_u * 0.6 * fue_w * 0.707 * aw_c)
             # کنترل هم‌زمان فلز پایه روی جان ستون (در H دوطرفه: 2*fru) و روی خود لبه ورق وصله جان (یک‌طرفه: fru)!
-            bm_cap_col_w = min(0.6 * fy_col_mpa * tw_gov, 0.45 * fu_col * tw_gov)
-            bm_cap_pl_w = min(0.6 * fy_pl * t_spw, 0.45 * fu_pl * t_spw)
+            bm_cap_col_w = min(0.6 * fy_col_mpa * tw_gov, phi_u * 0.6 * fu_col * tw_gov)
+            bm_cap_pl_w = min(0.6 * fy_pl * t_spw, phi_u * 0.6 * fu_pl * t_spw)
             mult_col = 2.0 if fam == "I" else 1.0
             dcr_bm_w = max((mult_col * fru) / max(1.0, bm_cap_col_w), fru / max(1.0, bm_cap_pl_w))
             return w_inf, dcr_w, dcr_bm_w
@@ -1062,8 +1062,9 @@ def design_single_column_splice(
             for nr_f in row_cands:
                 n_b_f = nr_f * nc_f
                 dcr_bf = Puf / max(1e-3, n_b_f * bc_i["phi_Rn_gov_kN"])
-                Ag_per_t = b_spf
-                An_per_t = max(20.0, b_spf - nc_f * (dh + 2.0))
+                b_in_eff = max(40.0, bf_gov - tw_gov - 30.0) if use_double_shear_f else b_spf
+                Ag_per_t = 0.5 * (b_spf + b_in_eff) if use_double_shear_f else b_spf
+                An_per_t = max(20.0, Ag_per_t - nc_f * (dh + 2.0))
                 Ae_per_t = min(0.85 * Ag_per_t, An_per_t)
                 t_req_y = max(
                     (Puf_comp * 1000.0) / max(1.0, phi_y * Fcr_pl_allow * Ag_per_t),

@@ -58,12 +58,17 @@ def _draw_one_base_plate_detail(msp: Any, grp: Any, cx: float, cy_plan: float, c
     if r.has_stiffeners:
         tss = max(10.0, float(r.stiffener_thk_mm) * sc)
         b1s = max(20.0, 0.5 * (Bs - dcs))
-        y_sts = [-(bfcs / 2 - tss / 2), (bfcs / 2 - tss / 2)]
-        if r.stiffener_count_critical >= 3:
-            y_sts.append(0.0)
+        d1s = max(20.0, 0.5 * (Ds - bfcs))
+        _sy_raw = list(getattr(r, "stiffener_y_positions_mm", None) or [])
+        y_sts = [v * sc for v in _sy_raw] if _sy_raw else ([-(bfcs / 2 - tss / 2), 0.0, (bfcs / 2 - tss / 2)] if r.stiffener_count_critical >= 3 else [-(bfcs / 2 - tss / 2), (bfcs / 2 - tss / 2)])
         for yoff in y_sts:
             _rect(msp, x0, cy_plan + yoff - tss / 2, b1s, tss, layer="S-STIFF")
             _rect(msp, cx + dcs / 2, cy_plan + yoff - tss / 2, b1s, tss, layer="S-STIFF")
+        _sx_raw = list(getattr(r, "stiffener_x_positions_mm", None) or [])
+        if _sx_raw and d1s >= 20.0:
+            for xoff in (v * sc for v in _sx_raw):
+                _rect(msp, cx + xoff - tss / 2, y0, tss, d1s, layer="S-STIFF")
+                _rect(msp, cx + xoff - tss / 2, cy_plan + bfcs / 2, tss, d1s, layer="S-STIFF")
 
     rad = max(12.0, 0.5 * float(r.anchor_diam_draw_mm or 20.0) * sc)
     _coords = list(getattr(r, 'anchor_coords_mm', None) or [])
