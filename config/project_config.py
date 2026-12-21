@@ -36,6 +36,8 @@ class DesignParameters:
     # ضوابط پنل‌زون و ستون قوی
     panel_zone_modeled: bool = False      # آیا تغییرشکل چشمه اتصال در مدل لحاظ شده؟
     scwb_min_ratio: float = 1.0           # حداقل نسبت ΣM*pc / ΣM*pb
+    enable_cft_composite_effects: bool = True  # لحاظ مشارکت هسته بتنی ستون‌های CFT در SCWB و چشمه اتصال (بخش ۱۰-۳-۵ C-SMF)
+    cft_default_fc_mpa: float = 35.0           # مقاومت مشخصه پیش‌فرض بتن CFT (اگر در نام مقطع مثل -C50 درج نشده باشد)
     direction_angle_tol_deg: float = 10.0 # تولرانس تشخیص تیرهای در راستای X یا Y (به جای 1e-4 شکننده!)
 
     # منبع نیروهای تشدیدیافته (Ω0)

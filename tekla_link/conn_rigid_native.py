@@ -380,6 +380,47 @@ class _RigidNativeBuilder:
             self.add_weld(pl1, pl2, max(5.0, ta), shop_weld=True)
         return pl1, pl2
 
+    def cut_circular_hole_in_plate(
+        self,
+        plate_obj: Any,
+        cx_mm: float,
+        cy_mm: float,
+        z_mm: float,
+        diam_mm: float,
+        t_plate_mm: float,
+        story: str,
+        name: str = "CFT_HOLE",
+    ) -> bool:
+        """برش دایره‌ای واقعی BooleanPart داخل دیافراگم افقی CFT (سوراخ بتن‌ریزی / هواگیری — بند ۱۰-۳-۵-۷-۴)."""
+        if plate_obj is None or diam_mm < 14.0:
+            return False
+        half_h = max(30.0, t_plate_mm + 25.0)
+        op = self.TSM.Beam(self._pt3((cx_mm, cy_mm, z_mm - half_h)), self._pt3((cx_mm, cy_mm, z_mm + half_h)))
+        op.Name = name
+        op.Profile.ProfileString = f"D{int(round(diam_mm))}"
+        op.Material.MaterialString = "ANTIMATERIAL"
+        op.Class = getattr(self.TSM.BooleanPart, "BooleanOperativeClassName", "0")
+        op.Position.Plane = self.TSM.Position.PlaneEnum.MIDDLE
+        op.Position.Depth = self.TSM.Position.DepthEnum.MIDDLE
+        if not op.Insert():
+            return False
+        ok = False
+        try:
+            bp = self.TSM.BooleanPart()
+            bp.Father = plate_obj
+            bp.SetOperativePart(op)
+            bp.Type = self.TSM.BooleanPart.BooleanTypeEnum.BOOLEAN_CUT
+            if bp.Insert():
+                _safe_set_uda(bp, "SCP_ROLE", "PANEL_ZONE")
+                _safe_set_uda(bp, "SCP_STORY", story)
+                ok = True
+        finally:
+            try:
+                op.Delete()
+            except Exception:
+                pass
+        return ok
+
     def apply_rbs_dogbone_cuts(
         self,
         beam_obj: Any,
@@ -1108,6 +1149,18 @@ def _build_panel_zone_native(b: _RigidNativeBuilder, pz: Dict[str, Any], col_obj
                 )
                 if pl is not None:
                     b.add_weld(col_obj, pl, max(6.0, 0.7 * t_cp), shop_weld=True, is_pz=True)
+                    if bool(pz.get("is_cft", False)):
+                        d_pour = float(pz.get("cft_pour_hole_diam_mm", 0.0) or 0.0)
+                        if d_pour < 80.0:
+                            d_pour = round(min(240.0, max(120.0, 0.36 * min(w_in, h_in))) / 10.0) * 10.0
+                        d_vent = float(pz.get("cft_vent_hole_diam_mm", 25.0) or 25.0)
+                        p_ctr = _pt_col(0.0, 0.0, z_fl)
+                        b.cut_circular_hole_in_plate(pl, p_ctr[0], p_ctr[1], z_fl, d_pour, t_cp, story, f"CFT_POUR_{jname}_{lbl}")
+                        vx_off = max(25.0, 0.5 * w_in - max(45.0, 1.8 * d_vent))
+                        vy_off = max(25.0, 0.5 * h_in - max(45.0, 1.8 * d_vent))
+                        for vi, (svx, svy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1)), 1):
+                            pv = _pt_col(svx * vx_off, svy * vy_off, z_fl)
+                            b.cut_circular_hole_in_plate(pl, pv[0], pv[1], z_fl, d_vent, t_cp, story, f"CFT_VENT_{jname}_{lbl}_{vi}")
                     built_any = True
 
         elif col_fam == "CRS":

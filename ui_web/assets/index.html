@@ -846,6 +846,7 @@
           </div>
           <div class="toolbar">
             <div class="field"><label>حداقل نسبت مجاز:</label><input type="number" step="0.05" id="scwbMinRatio" value="1.00" class="ltr" style="width:66px;" /></div>
+            <label class="chk" style="color:#38bdf8;" title="محاسبه M*pcc ستون‌های CFT با مشارکت هسته بتنی (بند ۱۰-۳-۵-۵-۱)"><input type="checkbox" id="chkScwbCft" checked onchange="if(document.getElementById('chkPzCft'))document.getElementById('chkPzCft').checked=this.checked" /> اثر هسته بتنی CFT (۱۰-۳-۵)</label>
             <button class="btn btn-success" onclick="App.runSCWB()">▶ اجرای کنترل SCWB کل گره‌ها</button>
           </div>
         </div>
@@ -890,6 +891,7 @@
           </div>
           <div class="toolbar">
             <label class="chk"><input type="checkbox" id="chkPzModeled" /> چشمه اتصال در مدل لحاظ شده (Panel Zone Modeled)</label>
+            <label class="chk" style="color:#38bdf8;" title="لحاظ برش هسته بتنی CFT (۱۰-۲-۸-۱۰-۴-پ) و دیافراگم سوراخ‌دار (۱۰-۳-۵-۷-۴)"><input type="checkbox" id="chkPzCft" checked onchange="if(document.getElementById('chkScwbCft'))document.getElementById('chkScwbCft').checked=this.checked" /> اثر هسته بتنی CFT (۱۰-۳-۵)</label>
             <button class="btn btn-success" onclick="App.runPanelZone()">▶ اجرای طراحی چشمه اتصال</button>
           </div>
         </div>
@@ -1445,23 +1447,25 @@
           <div id="comp-tab-beams" class="subtab-pane active">
             <div class="toolbar" style="margin-bottom:8px;">
               <input type="text" id="compBeamSearch" placeholder="جستجو بر اساس طبقه، تیر یا مقطع..." oninput="CompositeUI.renderBeamsTable()" style="width:240px;" />
-              <select id="compBeamStatus" onchange="CompositeUI.renderBeamsTable()" style="width:150px;">
+              <select id="compBeamStatus" onchange="CompositeUI.renderBeamsTable()" style="width:140px;">
                 <option value="ALL">همه تیرها</option>
                 <option value="NG">فقط نیازمند اصلاح</option>
                 <option value="OK">فقط قبول</option>
               </select>
-              <span style="font-size:11.5px;color:#38bdf8;">پس از اجرا، چیدمان دقیق برشگیر هر تیر به‌طور خودکار در ارسال سقف به Tekla اعمال می‌شود.</span>
+              <button class="btn btn-sm" id="btnCompFilterNG" style="display:none;border-color:#ef4444;color:#fca5a5;" onclick="CompositeUI.quickFilterStatus('NG')">🔴 فقط رد</button>
+              <button class="btn btn-sm" onclick="CompositeUI.quickFilterStatus('ALL')">نمایش همه</button>
+              <span style="font-size:11.5px;color:#38bdf8;">چیدمان برشگیرها با پنل Tekla همگام می‌شود (۲بعدی / ۳بعدی Three.js).</span>
             </div>
-            <div style="display:grid;grid-template-columns:1.55fr 1fr;gap:12px;">
-              <div class="table-wrap" style="max-height:430px;">
+            <div style="display:grid;grid-template-columns:1.2fr 1.05fr;gap:12px;">
+              <div class="table-wrap" style="max-height:480px;">
                 <table>
-                  <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع</th><th>L (m)</th><th>be</th><th>عملکرد</th><th>Mu/φMn+</th><th>برشگیرها</th><th>D/C</th><th>وضعیت</th></tr></thead>
-                  <tbody id="tblCompBeamsBody"><tr><td colspan="10" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.</td></tr></tbody>
+                  <thead><tr><th>طبقه / تیر</th><th>مقطع</th><th>طول</th><th>عملکرد</th><th>Mu/φMn+</th><th>برشگیرها</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblCompBeamsBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.</td></tr></tbody>
                 </table>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <div style="font-size:12.5px;font-weight:700;color:#7dd3fc;" id="compBeamDetailTitle">جزئیات تیر انتخابی</div>
-                <div id="compBeamSvg" class="svg-box" style="min-height:220px;display:flex;align-items:center;justify-content:center;color:var(--muted);">یک ردیف از جدول انتخاب کنید</div>
+                <div id="compBeamSvg" class="svg-box" style="height:290px;min-height:290px;">یک ردیف از جدول انتخاب کنید</div>
                 <div class="table-wrap" style="max-height:190px;">
                   <table>
                     <thead><tr><th>کنترل آیین‌نامه‌ای</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
@@ -1474,15 +1478,15 @@
           </div>
 
           <div id="comp-tab-cft" class="subtab-pane" style="display:none;">
-            <div style="display:grid;grid-template-columns:1.55fr 1fr;gap:12px;">
-              <div class="table-wrap" style="max-height:430px;">
+            <div style="display:grid;grid-template-columns:1.2fr 1.05fr;gap:12px;">
+              <div class="table-wrap" style="max-height:480px;">
                 <table>
-                  <thead><tr><th>طبقه</th><th>مقطع CFT</th><th>H×B×t</th><th>بتن</th><th>کلاس</th><th>φPn (kN)</th><th>σ / 0.5Fy</th><th>δ / L/2000</th><th>H_pour,max</th><th>وضعیت</th></tr></thead>
-                  <tbody id="tblCompCftBody"><tr><td colspan="10" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.</td></tr></tbody>
+                  <thead><tr><th>طبقه</th><th>مقطع CFT</th><th>بتن/کلاس</th><th>φPn</th><th>σ/0.5Fy</th><th>δ/Lim</th><th>H_max</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblCompCftBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «▶ اجرای تحلیل و طراحی مختلط» را بزنید.</td></tr></tbody>
                 </table>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px;">
-                <div id="compCftSvg" class="svg-box" style="min-height:210px;display:flex;align-items:center;justify-content:center;color:var(--muted);">یک ستون CFT انتخاب کنید</div>
+                <div id="compCftSvg" class="svg-box" style="height:290px;min-height:290px;">یک ستون CFT انتخاب کنید</div>
                 <div class="table-wrap" style="max-height:210px;">
                   <table>
                     <thead><tr><th>کنترل CFT</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
@@ -1562,6 +1566,7 @@
           </div>
           <div id="slabParamBar" class="toolbar" style="gap:8px;flex-wrap:wrap;padding:6px 10px;border:1px solid rgba(56,189,248,0.28);border-radius:8px;background:rgba(15,23,42,0.45);margin-top:4px;">
             <span style="font-size:11.5px;color:#7dd3fc;font-weight:700;">⚙ پارامترهای سقف Tekla:</span>
+            <label class="chk" style="color:#34d399;font-weight:600;" title="در صورت فعال بودن، گام و نوع برشگیر (گل‌میخ یا ناودانی) دقیقاً از محاسبات منوی ۱۰ خوانده می‌شود"><input type="checkbox" id="spUseCompMenu" checked onchange="App.onUseCompMenuToggle()" /> استفاده از محاسبات منوی ۱۰</label>
             <div class="field" data-slabsys="COMPOSITE_DECK,CHROMITE_JOIST,CONCRETE_JOIST,WAFFLE_SLAB,SOLID_SLAB">
               <label>بتن رویه/دال (mm):</label><input type="number" id="spToppingMm" value="60" min="45" max="350" step="5" style="width:62px;" />
             </div>
@@ -1573,7 +1578,7 @@
               <label>فاصله گل‌میخ (mm):</label><input type="number" id="spStudSpace" value="305" min="150" max="1220" step="5" style="width:68px;" />
             </div>
             <div class="field" data-slabsys="COMPOSITE_DECK">
-              <label>طول گل‌میخ (mm):</label><input type="number" id="spStudLen" value="105" min="80" max="150" step="5" style="width:64px;" />
+              <label>طول گل‌میخ (mm):</label><input type="number" id="spStudLen" value="115" min="80" max="150" step="5" style="width:64px;" />
             </div>
             <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
               <label>گام تیرچه (mm):</label><input type="number" id="spJoistPitch" value="500" min="400" max="850" step="25" style="width:68px;" />
@@ -1817,6 +1822,7 @@
 <script src="simple_bolted_ui.js"></script>
 <script src="continuous_3d.js"></script>
 <script src="continuous_ui.js"></script>
+<script src="composite_3d.js"></script>
 <script src="composite_ui.js"></script>
 <script src="app.js"></script>
 </body>

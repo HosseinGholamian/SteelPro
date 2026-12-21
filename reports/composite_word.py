@@ -176,34 +176,52 @@ def add_composite_floor_chapter(
     if beams:
         b.add_step_banner(f"{chapter_num}-۲  خلاصه نتایج طراحی تیرهای مختلط سقف و برشگیرها", "بند ۱۰-۲-۸-۱۰-۳ و ۱۰-۲-۸-۱۰-۸")
 
-        # انتخاب یک نماینده بحرانی از هر (مقطع، وضعیت مفصل/گیردار) برای خوانایی جدول خلاصه
-        rep_beams: List[Any] = []
-        seen_b = set()
+        # ۱) جدول خلاصه نتایج تیرهای مختلط به تفکیک مقطع (شفاف و واقعی برای کل سازه!)
+        sec_stats = {}
         for r in beams:
-            k = (r.beam_section, r.pin_status, r.deck_orientation)
-            if k not in seen_b:
-                seen_b.add(k)
-                rep_beams.append(r)
-
-        tbl_rows = []
-        for r in rep_beams[:30]:
-            tbl_rows.append([
-                f"{r.story} / {r.beam_label}",
-                r.beam_section,
-                f"{r.length_m:.2f}",
-                f"{r.b_eff_mm:.0f}",
-                f"{r.composite_action} ({r.composite_ratio*100:.0f}%)",
-                f"{r.mu_pos_kNm:.1f} / {r.phi_mn_pos_kNm:.1f}",
-                f"{r.deflection_live_mm:.1f} / {r.deflection_live_lim_mm:.1f}",
-                f"{r.n_total_beam}×{r.connector_label} @{r.spacing_mm:.0f}",
-                f"{r.max_dcr:.2f}",
-                "قبول" if r.is_ok else "رد",
+            g = sec_stats.get(r.beam_section)
+            if g is None:
+                sec_stats[r.beam_section] = {"sec": r.beam_section, "tot": 1, "ok": int(r.is_ok), "ng": int(not r.is_ok), "max_dcr": r.max_dcr, "rep": r, "conn": r.n_total_beam}
+            else:
+                g["tot"] += 1; g["ok"] += int(r.is_ok); g["ng"] += int(not r.is_ok); g["conn"] += r.n_total_beam
+                if r.max_dcr > g["max_dcr"]:
+                    g["max_dcr"] = r.max_dcr; g["rep"] = r
+        b.add_p("جدول زیر خلاصه نتایج تیرهای مختلط را به تفکیک هر مقطع فولادی (تعداد قبول و رد در کل سازه) نمایش می‌دهد:", size=9.5)
+        sec_rows = []
+        for g in sorted(sec_stats.values(), key=lambda x: (-x["tot"], x["sec"]))[:30]:
+            r = g["rep"]
+            pct_ok = 100.0 * g["ok"] / max(1, g["tot"])
+            sec_rows.append([
+                g["sec"], str(g["tot"]), str(g["ok"]), str(g["ng"]), f"{pct_ok:.1f}%",
+                f"{r.connector_label} @{r.spacing_mm:.0f}", f"{g['conn']:,}",
+                f"{g['max_dcr']:.2f}", getattr(r, "governing_check", "") or "-",
+                "قبول" if g["ng"] == 0 else f"نیاز به بازبینی ({g['ng']})",
             ])
         b.make_table(
-            ["طبقه / تیر", "مقطع", "L (m)", "be (mm)", "عملکرد", "Mu / φMn+ (kN·m)", "ΔL / Lim (mm)", "برشگیرها", "D/C", "وضعیت"],
-            tbl_rows,
+            ["مقطع", "تعداد کل", "قبول", "رد", "درصد قبولی", "برشگیر تیپ", "جمع برشگیر", "حداکثر D/C", "عامل حاکم", "وضعیت مقطع"],
+            sec_rows,
             status_col=9,
         )
+
+        # ۲) جدول مجزای تیرهای نیازمند بازبینی (در صورت وجود) با ذکر علت دقیق رد شدن
+        ng_beams = [r for r in beams if not r.is_ok]
+        if ng_beams:
+            b.add_p(f"تیرهای نیازمند اصلاح یا کنترل تکمیلی ({len(ng_beams)} تیر از کل {len(beams)} تیر):", bold=True, size=9.5)
+            ng_rows = []
+            for r in ng_beams[:15]:
+                ng_rows.append([
+                    f"{r.story} / {r.beam_label}", r.beam_section, f"{r.length_m:.2f}",
+                    f"{r.dcr_const:.2f}", f"{r.dcr_flexure:.2f}", f"{r.dcr_deflection:.2f}",
+                    f"{r.max_dcr:.2f}", getattr(r, "governing_check", "") or "-", "رد",
+                ])
+            b.make_table(
+                ["طبقه / تیر", "مقطع", "L (m)", "حین اجرا", "خمش+", "خیز", "D/C کل", "عامل حاکم", "وضعیت"],
+                ng_rows,
+                status_col=8,
+            )
+
+        # انتخاب نمایندگان شاخص (ترکیب مقاطع قبول پرکاربرد + بحرانی‌ترین‌ها) برای MathCAD
+        rep_beams: List[Any] = [g["rep"] for g in sorted(sec_stats.values(), key=lambda x: (-x["tot"], x["sec"]))]
 
         # شماتیک + دفترچه تشریحی OMML MathCAD برای تیرهای شاخص
         b.add_step_banner(f"{chapter_num}-۳  کنترل تشریحی (MathCAD) تیرهای مختلط بحرانی و شاخص", "بند ۱۰-۲-۸-۱۰-۳-۳ تا ۸")

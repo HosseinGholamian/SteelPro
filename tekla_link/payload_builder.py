@@ -718,6 +718,9 @@ def build_tekla_frame_payload(
                 "t_cp_mm": round(t_cp, 1),
                 "t_db_mm": round(t_db, 1),
                 "n_doublers": 2,
+                "is_cft": bool((dx_r and getattr(dx_r, "is_cft", False)) or (dy_r and getattr(dy_r, "is_cft", False)) or ("CFT" in nu_c)),
+                "cft_pour_hole_diam_mm": round(max(float(getattr(dx_r, "cft_pour_hole_diam_mm", 0.0) or 0.0) if dx_r else 0.0, float(getattr(dy_r, "cft_pour_hole_diam_mm", 0.0) or 0.0) if dy_r else 0.0), 1),
+                "cft_vent_hole_diam_mm": round(max(float(getattr(dx_r, "cft_vent_hole_diam_mm", 0.0) or 0.0) if dx_r else 0.0, float(getattr(dy_r, "cft_vent_hole_diam_mm", 0.0) or 0.0) if dy_r else 0.0), 1),
             })
 
     # ==========================================================================

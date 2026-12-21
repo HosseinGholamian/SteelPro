@@ -1024,7 +1024,8 @@ window.App = (() => {
 
   // ==================== منوی ۵: ستون قوی – تیر ضعیف (SCWB) ====================
   async function runSCWB() {
-    const d = await callApi('run_scwb_check', [Number($('scwbMinRatio').value) || 1.0], 'در حال اجرای کنترل SCWB...');
+    const useCftS = $('chkScwbCft') ? $('chkScwbCft').checked : true;
+    const d = await callApi('run_scwb_check', [Number($('scwbMinRatio').value) || 1.0, useCftS], 'در حال اجرای کنترل SCWB (با اثر CFT در صورت فعال بودن)...');
     if (!d) return;
     state.scwbRows = d.rows;
     $('kpiScwbTotal').textContent = d.total;
@@ -1067,7 +1068,8 @@ window.App = (() => {
 
   // ==================== منوی ۶: چشمه اتصال (Panel Zone) ====================
   async function runPanelZone() {
-    const d = await callApi('run_panel_zone_check', [$('chkPzModeled').checked], 'در حال طراحی چشمه اتصال کل گره‌ها...');
+    const useCftP = $('chkPzCft') ? $('chkPzCft').checked : true;
+    const d = await callApi('run_panel_zone_check', [$('chkPzModeled').checked, useCftP], 'در حال طراحی چشمه اتصال کل گره‌ها (با اثر CFT در صورت فعال بودن)...');
     if (!d) return;
     state.pzRows = d.rows;
     $('kpiPzTotal').textContent = d.total;
@@ -1090,7 +1092,7 @@ window.App = (() => {
     body.innerHTML = list.slice(0, 250).map((r) => `<tr onclick="App.selectPzRow('${r.joint_name}')" id="tr-pz-${r.joint_name}">
       <td class="ltr">${r.joint_name}</td><td class="ltr">${r.story}</td><td class="ltr">${r.bottom_col_section}</td>
       <td class="num">${(r.doubler_mode_X === "BOX_THICKER_WALL" || r.doubler_mode_Y === "BOX_THICKER_WALL") ? `<span class="pill warn">Wall:${r.box_pz_wall_X_mm||"-"}/${r.box_pz_wall_Y_mm||"-"}mm</span>` : `${r.t_doubler_each_X_mm}/${r.t_doubler_each_Y_mm} mm`}</td>
-      <td class="num">${r.t_continuity_max_mm > 0 ? `<span class="pill warn">${r.t_continuity_max_mm} mm</span>` : '-'}</td>
+      <td class="num">${r.t_continuity_max_mm > 0 ? `<span class="pill warn">${r.t_continuity_max_mm} mm${r.is_cft && r.cft_pour_hole_diam_mm ? ` (Ø${r.cft_pour_hole_diam_mm})` : ''}</span>` : '-'}</td>
     </tr>`).join('');
   }
 
@@ -1486,7 +1488,7 @@ window.App = (() => {
       topping_mm: Number($('spToppingMm') ? $('spToppingMm').value : 0) || 0,
       stud_diam_mm: Number($('spStudDiam') ? $('spStudDiam').value : 19) || 19,
       stud_spacing_mm: Number($('spStudSpace') ? $('spStudSpace').value : 305) || 305,
-      stud_len_mm: Number($('spStudLen') ? $('spStudLen').value : 105) || 105,
+      stud_len_mm: Number($('spStudLen') ? $('spStudLen').value : 115) || 115,
       joist_pitch_mm: Number($('spJoistPitch') ? $('spJoistPitch').value : 500) || 500,
       joist_height_mm: Number($('spJoistH') ? $('spJoistH').value : 200) || 200,
       joist_top_bar_mm: Number($('spJoistTopBar') ? $('spJoistTopBar').value : 12) || 12,
@@ -1496,6 +1498,14 @@ window.App = (() => {
       waffle_rib_w_mm: Number($('spWaffleW') ? $('spWaffleW').value : 150) || 150,
       waffle_rib_h_mm: Number($('spWaffleH') ? $('spWaffleH').value : 220) || 220,
     };
+  }
+
+  function onUseCompMenuToggle() {
+    const useC = $('spUseCompMenu') ? $('spUseCompMenu').checked : false;
+    ['spStudSpace'].forEach((id) => {
+      const el = $(id);
+      if (el) { el.disabled = useC; el.style.opacity = useC ? '0.45' : '1'; }
+    });
   }
 
   async function updateSlabsOnlyTekla() {
@@ -1518,6 +1528,7 @@ window.App = (() => {
       include_slabs: $('ifcSlabs') ? $('ifcSlabs').checked : true,
       slab_system: $('ifcSlabType') ? $('ifcSlabType').value : 'COMPOSITE_DECK',
       slab_params: _readSlabParams(),
+      use_composite_menu_layouts: $('spUseCompMenu') ? $('spUseCompMenu').checked : true,
       slabs_only: Boolean(slabsOnly),
     };
     const startRes = await callApi('start_send_to_tekla_live', [opts], 'آماده‌سازی اسکلت و اتصالات بومی جهت ارسال به Tekla...');

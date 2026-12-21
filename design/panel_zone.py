@@ -21,6 +21,12 @@ from core.models import (
     SectionGeometry,
     StructuralModelSnapshot,
 )
+from design.cft_seismic import (
+    compute_cft_diaphragm_holes_mm,
+    compute_cft_panel_zone_concrete_shear_kN,
+    extract_cft_fc_mpa,
+    is_cft_section_name,
+)
 from design.base import (
     CheckItem,
     ConnectionDesignResult,
@@ -56,6 +62,11 @@ class PanelZoneDirectionResult:
     t_continuity_req_mm: float = 0.0
     t_continuity_selected_mm: float = 0.0
     min_local_rn_kN: float = 0.0
+    is_cft: bool = False
+    cft_fc_mpa: float = 0.0
+    v_conc_pz_kN: float = 0.0
+    cft_pour_hole_diam_mm: float = 0.0
+    cft_vent_hole_diam_mm: float = 0.0
 
     checks: List[CheckItem] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
@@ -117,6 +128,9 @@ class JointPanelZoneResult:
             "t_continuity_Y_mm": self.dir_y.t_continuity_selected_mm if self.dir_y else 0.0,
             "t_continuity_max_mm": self.max_t_continuity_mm,
             "dir_x": self.dir_x.to_dict() if self.dir_x else None,
+            "is_cft": bool((self.dir_x and self.dir_x.is_cft) or (self.dir_y and self.dir_y.is_cft)),
+            "cft_pour_hole_diam_mm": max(self.dir_x.cft_pour_hole_diam_mm if self.dir_x else 0.0, self.dir_y.cft_pour_hole_diam_mm if self.dir_y else 0.0),
+            "v_conc_pz_max_kN": max(self.dir_x.v_conc_pz_kN if self.dir_x else 0.0, self.dir_y.v_conc_pz_kN if self.dir_y else 0.0),
             "dir_y": self.dir_y.to_dict() if self.dir_y else None,
         }
 
@@ -168,7 +182,7 @@ def get_column_axis_mapping(col: ColumnData, global_dir: str) -> Dict[str, Any]:
         ortho_m_comp = "M3"
         local_shear_axis = "V3"
 
-    if sec.shape_family in ("BOX", "DOUBLE_I"):
+    if sec.shape_family in ("BOX", "DOUBLE_I") or is_cft_section_name(col.section_name):
         tw_eff = 2.0 * tw_active
         h_clear = max(0.02, d_in_plane - 2.0 * tf_active)
         n_doubler_sides = 2
@@ -335,6 +349,18 @@ def _evaluate_panel_zone_direction(
             else:
                 rn_pz = 0.6 * fy_c * av_pz * flange_boost * max(0.0, 1.9 - 1.2 * interaction)
 
+    use_cft = bool(getattr(params, "enable_cft_composite_effects", True))
+    col_is_cft = is_cft_section_name(col_bot.section_name)
+    cft_fc_val = extract_cft_fc_mpa(col_bot.section_name, float(getattr(params, "cft_default_fc_mpa", 35.0) or 35.0)) if col_is_cft else 0.0
+    v_conc_pz = 0.0
+    if col_is_cft and use_cft:
+        ry_c = (mat_c.efy / mat_c.fy) if mat_c.fy > 1e-3 else 1.15
+        v_conc_pz, kc_pz, _ = compute_cft_panel_zone_concrete_shear_kN(
+            d_c, bf_c, tf_c, ax["tw_col"], fy_c, ry_c, cft_fc_val,
+            is_circular=(str(col_bot.section.shape_family).upper() == "PIPE"),
+        )
+        rn_pz = rn_pz + v_conc_pz
+
     # کنترل نیاز به ورق مضاعف (Doubler Plate)
     doubler_needed = vup > rn_pz + 1e-6
     t_doubler_each_m = 0.0
@@ -388,18 +414,23 @@ def _evaluate_panel_zone_direction(
         rn_web_buck *= 0.5
 
     min_local_rn = min(rn_flange_bend, rn_web_yield, rn_web_crip, rn_web_buck)
-    is_box_col = (col_bot.section.shape_family == "BOX")
-    # بند 10-3-3-3-10-الف مبحث دهم (1401): در ستون قوطی‌شکل (BOX/HSS) ورق پیوستگی همواره الزامی است و برای کل نیروی max_t طراحی می‌شود!
+    is_box_col = (col_bot.section.shape_family == "BOX") or col_is_cft
+    cft_pour_d_mm, cft_vent_d_mm = compute_cft_diaphragm_holes_mm(d_c, bf_c, tf_c, ax["tw_col"]) if col_is_cft else (0.0, 0.0)
+    # بند 10-3-3-3-10-الف و 10-3-5-7-4: در ستون BOX/CFT دیافراگم پیوستگی داخلی همواره الزامی است
     cp_needed = is_box_col or (max_t > min_local_rn + 1e-6)
 
     t_cp_req_m = 0.0
     t_cp_sel_m = 0.0
     if cp_needed:
-        b_cp_eff = max(0.04, d_c - 2.0 * tf_c) if is_box_col else max(0.04, bf_c - tw_eff)
+        if col_is_cft:
+            # کسر عرض سوراخ مرکزی بتن‌ریزی در مقطع خالص دیافراگم (بند ۱۰-۳-۵-۷-۴)
+            b_cp_eff = max(0.04, (bf_c - 2.0 * ax["tw_col"]) - (cft_pour_d_mm / 1000.0))
+        else:
+            b_cp_eff = max(0.04, d_c - 2.0 * tf_c) if is_box_col else max(0.04, bf_c - tw_eff)
         f_cp_net = max_t if is_box_col else max(0.0, max_t - min_local_rn)
         t_strength = f_cp_net / max(1e-6, fy_p * b_cp_eff)
-        # بند 10-3-3-3-10-ث-3: حداقل ضخامت ورق پیوستگی (0.50 یک‌طرفه / 0.75 دوطرفه)
-        t_code_min = (0.75 if len(beam_names) >= 2 else 0.50) * crit_lb
+        # بند 10-3-5-7-4 برای CFT: ضخامت ورق پیوستگی >= 1.0*tbf؛ برای سایر مقاطع: 0.50 یک‌طرفه / 0.75 دوطرفه
+        t_code_min = (1.00 * crit_lb) if col_is_cft else ((0.75 if len(beam_names) >= 2 else 0.50) * crit_lb)
         # بند 10-3-3-3-10-ث-6: نسبت پهنا به ضخامت با Ry*Fy (0.56 برای یک لبه مقید H و 1.49 برای دو لبه مقید BOX)
         ry_pl = getattr(params, "plate_ry", 1.15)
         if is_box_col:
@@ -445,7 +476,14 @@ def _evaluate_panel_zone_direction(
     res.mr_ortho_kNm = round(mr_ortho, 2)
     res.rn_panel_zone_kN = round(rn_pz, 2)
     res.pz_dcr = round(vup / rn_pz, 3) if rn_pz > 1e-6 else 999.0
-    is_box_col = (col_bot.section.shape_family == "BOX")
+    is_box_col = (col_bot.section.shape_family == "BOX") or col_is_cft
+    res.is_cft = col_is_cft
+    res.cft_fc_mpa = round(cft_fc_val, 1)
+    res.v_conc_pz_kN = round(v_conc_pz, 2)
+    res.cft_pour_hole_diam_mm = round(cft_pour_d_mm, 1)
+    res.cft_vent_hole_diam_mm = round(cft_vent_d_mm, 1)
+    if col_is_cft and use_cft:
+        checks[0] = CheckItem("برش چشمه اتصال CFT (فولاد + هسته بتنی)", "10-2-8-10-4-پ / 10-3-2-15-ت", vup, rn_pz, "kN", f"V_conc={v_conc_pz:.0f}kN (C{cft_fc_val:.0f})")
     res.doubler_plate_needed = doubler_needed
     if doubler_needed and is_box_col:
         res.doubler_mode = "BOX_THICKER_WALL"
@@ -465,7 +503,9 @@ def _evaluate_panel_zone_direction(
         res.t_doubler_each_mm = 0.0
 
     res.continuity_plate_needed = cp_needed
-    res.continuity_mode = ("INTERNAL_DIAPHRAGM" if is_box_col else "CONTINUITY_PLATE") if cp_needed else "NONE"
+    res.continuity_mode = ("CFT_PERFORATED_DIAPHRAGM" if col_is_cft else ("INTERNAL_DIAPHRAGM" if is_box_col else "CONTINUITY_PLATE")) if cp_needed else "NONE"
+    if col_is_cft and cp_needed:
+        res.warnings.append(f"دیافراگم داخلی CFT (بند ۱۰-۳-۵-۷-۴): سوراخ مرکزی بتن‌ریزی Ø{cft_pour_d_mm:.0f}mm + ۴ سوراخ هواگیری Ø{cft_vent_d_mm:.0f}mm الزامی است (t_cp ≥ t_bf).")
     res.t_continuity_req_mm = round(t_cp_req_m * 1000.0, 2)
     res.t_continuity_selected_mm = round(t_cp_sel_m * 1000.0, 1)
     res.min_local_rn_kN = round(min_local_rn, 2)

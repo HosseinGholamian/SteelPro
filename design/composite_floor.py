@@ -145,6 +145,11 @@ class CompositeBeamDesignResult:
 
     checks: List[CheckItem] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    governing_check: str = ""
+    d_mm: float = 0.0
+    bf_mm: float = 0.0
+    tf_mm: float = 0.0
+    tw_mm: float = 0.0
     max_dcr: float = 0.0
     is_ok: bool = True
 
@@ -194,6 +199,11 @@ class CompositeBeamDesignResult:
             "a_conc_block_mm": self.a_conc_block_mm,
             "checks": [c.to_dict() for c in self.checks],
             "warnings": list(self.warnings),
+            "governing_check": self.governing_check,
+            "d_mm": self.d_mm,
+            "bf_mm": self.bf_mm,
+            "tf_mm": self.tf_mm,
+            "tw_mm": self.tw_mm,
             "max_dcr": self.max_dcr,
             "is_ok": self.is_ok,
         }
@@ -568,10 +578,26 @@ def calc_transformed_section_props(
 # ==============================================================================
 # ۲) تشخیص خودکار فاصله تیرهای مجاور و جهت عرشه روی پلان
 # ==============================================================================
+def _pt_in_poly_xy(px: float, py: float, poly: Sequence[Tuple[float, float]]) -> bool:
+    n = len(poly)
+    if n < 3:
+        return False
+    inside = False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / ((yj - yi) or 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
 def _compute_beam_tributary_and_deck_dir(
     bm: BeamData,
     story_beams: Sequence[BeamData],
     cparams: CompositeFloorParams,
+    story_slabs: Sequence[Any] = (),
 ) -> Tuple[float, float, str]:
     """
     یافتن فاصله تا نزدیک‌ترین تیر موازی در سمت چپ و راست (s_left, s_right برحسب متر)
@@ -618,11 +644,21 @@ def _compute_beam_tributary_and_deck_dir(
         else:
             s_right = min(s_right, -d_perp)
 
-    # اگر در یک سمت تیری نبود (تیر کناری پلان): لبه آزاد دال 0.25m در نظر گرفته می‌شود
     s_l_out = s_left if s_left < 100.0 else 0.50
     s_r_out = s_right if s_right < 100.0 else 0.50
     if s_left > 100.0 and s_right > 100.0:
-        s_l_out = s_r_out = min(3.0, 0.4 * L)
+        s_l_out = s_r_out = min(2.4, 0.35 * L)
+    # کنترل وجود دال واقعی و نبود بازشو در دو سمت تیر با کمک snap.slabs (در صورت وجود)
+    if story_slabs:
+        solid_polys = [sl.points_xy_m for sl in story_slabs if not getattr(sl, 'is_opening', False) and len(getattr(sl, 'points_xy_m', ())) >= 3]
+        open_polys  = [sl.points_xy_m for sl in story_slabs if getattr(sl, 'is_opening', False) and len(getattr(sl, 'points_xy_m', ())) >= 3]
+        if solid_polys:
+            plx, ply = xm + 0.45 * nx, ym + 0.45 * ny
+            prx, pry = xm - 0.45 * nx, ym - 0.45 * ny
+            if (not any(_pt_in_poly_xy(plx, ply, p) for p in solid_polys)) or any(_pt_in_poly_xy(plx, ply, p) for p in open_polys):
+                s_l_out = 0.25
+            if (not any(_pt_in_poly_xy(prx, pry, p) for p in solid_polys)) or any(_pt_in_poly_xy(prx, pry, p) for p in open_polys):
+                s_r_out = 0.25
 
     if cparams.slab_system == "SOLID_SLAB":
         return round(s_l_out, 3), round(s_r_out, 3), "SOLID_SLAB"
@@ -681,7 +717,8 @@ def design_composite_beam(
     ec_mpa = calc_concrete_ec_mpa(cparams.fc_mpa, cparams.wc_kg_m3)
     n_mod = E_STEEL_MPA / max(1000.0, ec_mpa)
 
-    s_l_m, s_r_m, deck_ori = _compute_beam_tributary_and_deck_dir(beam, story_beams, cparams)
+    st_slabs = [sl for sl in (getattr(snap, 'slabs', None) or {}).values() if (sl.story or '').upper() == (beam.story or '').upper()]
+    s_l_m, s_r_m, deck_ori = _compute_beam_tributary_and_deck_dir(beam, story_beams, cparams, story_slabs=st_slabs)
     trib_w_m = 0.5 * (s_l_m + s_r_m)
     be_l_mm = min(L_m * 1000.0 / 8.0, 0.5 * s_l_m * 1000.0)
     be_r_mm = min(L_m * 1000.0 / 8.0, 0.5 * s_r_m * 1000.0)
@@ -889,7 +926,16 @@ def design_composite_beam(
     checks.append(CheckItem("خیز بار زنده سرویس (ΔL ≤ L/360)", "10-2-8-10-3-4", defl_live_mm, lim_l_mm, "mm", f"Ieq={i_eq_mm4/1e4:.0f} cm⁴"))
     checks.append(CheckItem("خیز کل سرویس (Δtot ≤ L/240)", "10-2-8-10-3-4", defl_tot_mm, lim_tot_mm, "mm", f"Δwet={defl_wet_mm:.1f}mm"))
 
-    max_dcr = max(dcr_const, dcr_flex, dcr_shear, dcr_defl)
+    dcr_pairs = [
+        (dcr_const, "حین اجرا (بتن تر)"),
+        (dcr_flex,  "خمش مختلط+"),
+        (dcr_shear, "برش جان"),
+        (dcr_defl,  "خیز سرویس"),
+    ]
+    max_dcr, gov_chk = max(dcr_pairs, key=lambda x: x[0])
+    failed_geom = [c.name for c in checks if not c.is_ok]
+    if failed_geom and max_dcr <= 1.0:
+        gov_chk = failed_geom[0]
     is_ok = all(c.is_ok for c in checks) and (max_dcr <= 1.0 + 1e-6)
 
     return CompositeBeamDesignResult(
@@ -937,6 +983,11 @@ def design_composite_beam(
         a_conc_block_mm=round(a_block_mm, 1),
         checks=checks,
         warnings=warnings,
+        governing_check=gov_chk,
+        d_mm=round(d_mm, 1),
+        bf_mm=round(bf_mm, 1),
+        tf_mm=round(tf_mm, 1),
+        tw_mm=round(tw_mm, 1),
         max_dcr=round(max_dcr, 3),
         is_ok=is_ok,
     )

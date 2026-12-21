@@ -1434,11 +1434,13 @@ class SteelConnBridgeAPI:
     # ==========================================================================
     # ۶. منوی ۵ (ستون قوی SCWB) و منوی ۶ (چشمه اتصال Panel Zone)
     # ==========================================================================
-    def run_scwb_check(self, min_ratio: float = 1.0) -> Dict[str, Any]:
+    def run_scwb_check(self, min_ratio: float = 1.0, enable_cft: Optional[bool] = None) -> Dict[str, Any]:
         try:
             if self.snapshot is None:
                 return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
             self.config.design.scwb_min_ratio = float(min_ratio)
+            if enable_cft is not None:
+                self.config.design.enable_cft_composite_effects = bool(enable_cft)
             conn_map = self.typ_summary.beam_results if self.typ_summary else None
             self.scwb_results = check_scwb_all_joints(self.snapshot, self.config.design, conn_map)
 
@@ -1471,11 +1473,13 @@ class SteelConnBridgeAPI:
             self.log.error(f"خطا در کنترل SCWB: {exc}")
             return _err(exc)
 
-    def run_panel_zone_check(self, panel_zone_modeled: bool = False) -> Dict[str, Any]:
+    def run_panel_zone_check(self, panel_zone_modeled: bool = False, enable_cft: Optional[bool] = None) -> Dict[str, Any]:
         try:
             if self.snapshot is None:
                 return _err("ابتدا مدل را استخراج یا بارگذاری کنید.")
             self.config.design.panel_zone_modeled = bool(panel_zone_modeled)
+            if enable_cft is not None:
+                self.config.design.enable_cft_composite_effects = bool(enable_cft)
             conn_map = self.typ_summary.beam_results if self.typ_summary else None
             self.pz_results = design_panel_zone_all_joints(self.snapshot, self.config.design, conn_map)
 
@@ -2013,7 +2017,6 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 continuous_summary=self.continuous_summary,
-                composite_floor_report=self.composite_floor_report,
             )
             self.bom_report = bom
 
@@ -2294,6 +2297,7 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 continuous_summary=self.continuous_summary,
+                composite_floor_report=self.composite_floor_report,
             )
             out_p = Path(out).resolve()
             if not out_p.exists() or out_p.stat().st_size == 0:
@@ -2421,7 +2425,6 @@ class SteelConnBridgeAPI:
                         beam_bracing_results=self.beam_bracing_results or None,
                         stair_package=self.stair_package,
                         stair_packages=self._collect_all_ready_staircases(),
-                composite_beam_layouts=(self.composite_floor_report.beam_connector_layouts if self.composite_floor_report is not None else None),
                         options=opts,
                         progress_cb=_on_prog,
                     )
@@ -2614,6 +2617,7 @@ class SteelConnBridgeAPI:
                 beam_bracing_results=self.beam_bracing_results or None,
                 stair_package=self.stair_package,
                 stair_packages=self._collect_all_ready_staircases(),
+                composite_beam_layouts=(self.composite_floor_report.beam_connector_layouts if (self.composite_floor_report is not None and bool(od.get("use_composite_menu_layouts", True))) else None),
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )
