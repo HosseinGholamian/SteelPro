@@ -689,10 +689,41 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     if bp_pl is not None:
         b.add_bolt_array(bm_obj, bp_pl, [], _pt_local(item, s_mid_b, 0.0, -0.5 * d_bm), u_in, vx_in, db, bgrade_f, n_rows, s_r, 2, g_c, story, tid)
 
-    # ۳) ورق تکی برشی جان (ذوزنقه‌ای منطبق بر دیواره مایل ستون!) + پیچ‌های جان
-    hw_p = min(d_bm - 2.0 * tf_bm - 24.0, max(100.0, float(wc.get("plate_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 200.0)))
-    bw_p = max(75.0, float(wc.get("plate_width_mm", 110.0) or 110.0))
-    tw_p = max(8.0, float(wc.get("plate_thickness_mm", 10.0) or 10.0))
+    # ۳) ورق تکی برشی جان (ذوزنقه‌ای منطبق بر دیواره مایل ستون!) + توزیع یکنواخت پیچ‌ها در کل ارتفاع ورق (۱ یا ۲ ستونه)
+    db_w = max(16.0, float(wc.get("bolt_diameter_mm", 22.0 if d_bm >= 650.0 else 20.0) or 20.0))
+    le_w = max(28.0, float(wc.get("bolt_edge_mm", max(35.0, 1.8 * db_w)) or 35.0))
+    hw_p = min(d_bm - 2.0 * tf_bm - 24.0, max(120.0, float(wc.get("plate_height_mm", d_bm - 2.0 * tf_bm - 40.0) or 240.0)))
+    n_cols_w = max(1, min(2, int(wc.get("bolt_cols", 1) or 1)))
+    nb_raw = int(wc.get("bolt_count", 0) or 0)
+    n_rows_w = int(wc.get("bolt_rows", 0) or 0)
+    if n_rows_w <= 0:
+        if nb_raw > 0:
+            n_rows_w = max(2, int(math.ceil(nb_raw / float(n_cols_w))))
+        else:
+            # فال‌بک مهندسی در صورت طراحی‌نشدن مجدد: توزیع متناسب با عمق تیر (گام ~85mm در کل ورق!)
+            n_rows_w = max(3, min(11, int((hw_p - 2.0 * le_w) // 85.0) + 1))
+    n_rows_w = max(2, min(14, n_rows_w))
+
+    # توزیع یکنواخت گام پیچ‌ها در کل ارتفاع ورق جان (حداکثر گام 135mm — هیچ فضای خالی غیرعادی بالا و پایین باقی نمی‌ماند!)
+    s_min_w = max(2.6 * db_w, 50.0)
+    s_max_w = 135.0
+    if n_rows_w > 1:
+        sw_even = (hw_p - 2.0 * le_w) / float(n_rows_w - 1)
+        if sw_even > s_max_w:
+            # افزایش تعداد ردیف برای پوشش تمیز کل ارتفاع ورق یا کوچک کردن ورق اگر بیش از حد بلند بود
+            n_rows_w = min(14, max(n_rows_w, int(math.ceil((hw_p - 2.0 * le_w) / s_max_w)) + 1))
+            sw = max(s_min_w, (hw_p - 2.0 * le_w) / float(n_rows_w - 1))
+        elif sw_even < s_min_w:
+            n_rows_w = max(2, int((hw_p - 2.0 * le_w) // s_min_w) + 1)
+            sw = max(2.2 * db_w, (hw_p - 2.0 * le_w) / float(max(1, n_rows_w - 1)))
+        else:
+            sw = sw_even
+    else:
+        sw = 70.0
+
+    sh_w = max(3.0 * db_w, float(wc.get("bolt_gage_mm", 3.0 * db_w) or (3.0 * db_w))) if n_cols_w > 1 else 0.0
+    bw_p = max(2.0 * le_w + (n_cols_w - 1) * sh_w + 25.0, float(wc.get("plate_width_mm", 110.0) or 110.0))
+    tw_p = max(10.0, float(wc.get("plate_thickness_mm", max(10.0, tw_bm)) or 12.0))
     x_wp = 0.5 * tw_bm + 0.5 * tw_p
     s_wb_bot = _face_s(item, -0.5 * hw_p)
     s_wb_top = _face_s(item, +0.5 * hw_p)
@@ -708,14 +739,8 @@ def _build_bfp_native(b: _RigidNativeBuilder, item: Dict[str, Any], col_obj: Any
     )
     if wp_pl is not None:
         b.add_weld(col_obj, wp_pl, max(6.0, 0.8 * tw_p), shop_weld=True, both_sides=True)
-        db_w = max(16.0, float(wc.get("bolt_diameter_mm", 20.0) or 20.0))
-        nb_w = min(10, max(2, int(wc.get("bolt_count", 4) or 4)))
-        sw = max(2.6 * db_w, float(wc.get("bolt_spacing_mm", 65.0) or 65.0))
-        le_w = max(28.0, float(wc.get("bolt_edge_mm", 35.0) or 35.0))
-        if (nb_w - 1) * sw > hw_p - 2.0 * le_w and nb_w > 1:
-            sw = max(2.2 * db_w, (hw_p - 2.0 * le_w) / (nb_w - 1))
-        s_wb_bolt = s_wb_front - le_w
-        b.add_bolt_array(bm_obj, wp_pl, [], _pt_local(item, s_wb_bolt, 0.5 * tw_bm, 0.0), vy_up, u_in, db_w, str(wc.get("bolt_grade", "10.9") or "10.9"), nb_w, sw, 1, 0.0, story, tid)
+        s_wb_bolt = s_wb_front - le_w - 0.5 * (n_cols_w - 1) * sh_w
+        b.add_bolt_array(bm_obj, wp_pl, [], _pt_local(item, s_wb_bolt, 0.5 * tw_bm, 0.0), vy_up, u_in, db_w, str(wc.get("bolt_grade", "10.9") or "10.9"), n_rows_w, sw, n_cols_w, sh_w, story, tid)
 
     return (tp_pl is not None) or (bp_pl is not None)
 
@@ -931,7 +956,7 @@ def _chamfered_rect_2d(w_mm: float, h_mm: float, clip_mm: float = 15.0) -> List[
 
 
 def _build_panel_zone_native(b: _RigidNativeBuilder, pz: Dict[str, Any], col_obj: Any) -> bool:
-    """ساخت بومی دیافراگم‌های داخلی BOX، ورق‌های پیوستگی H/CRS و ورق‌های مضاعف جان در Tekla."""
+    """ساخت بومی دیافراگم‌های داخلی BOX (حتی ستون‌های مایل ۲۳.۸°!)، ورق‌های پیوستگی H/CRS و ورق‌های مضاعف جان در Tekla."""
     t_cp = float(pz.get("t_cp_mm", 0.0) or 0.0)
     t_db = float(pz.get("t_db_mm", 0.0) or 0.0)
     if t_cp < 6.0 and t_db < 4.0:
@@ -946,16 +971,29 @@ def _build_panel_zone_native(b: _RigidNativeBuilder, pz: Dict[str, Any], col_obj
     mat = _tekla_mat(pz.get("material", "ST37"))
     story, jname = str(pz["story"]), str(pz["joint_name"])
 
+    # پشتیبانی کامل از ستون مایل: انتقال دقیق مرکز (cx_z, cy_z) و ابعاد مقطع افقی در هر تراز Z!
+    sx_incl = float(pz.get("col_incl_slope_x", 0.0) or 0.0)
+    sy_incl = float(pz.get("col_incl_slope_y", 0.0) or 0.0)
+    z_col_top = float(pz.get("col_incl_z_top_mm", z_top) or z_top)
+    is_incl = math.hypot(sx_incl, sy_incl) >= 0.015
+
     def _pt_col(x_bf: float, y_dc: float, z_g: float) -> Vec3:
-        return (cx + rx[0] * x_bf + ly[0] * y_dc, cy + rx[1] * x_bf + ly[1] * y_dc, z_g)
+        cx_z = cx + sx_incl * (z_g - z_col_top) if is_incl else cx
+        cy_z = cy + sy_incl * (z_g - z_col_top) if is_incl else cy
+        return (cx_z + rx[0] * x_bf + ly[0] * y_dc, cy_z + rx[1] * x_bf + ly[1] * y_dc, z_g)
 
     built_any = False
 
     # ۱) ورق‌های پیوستگی / دیافراگم داخلی در تراز بال بالا و پایین تیر
     if t_cp >= 6.0:
         if col_fam == "BOX":
-            w_in = max(50.0, bf_c - 2.0 * tw_c - 2.0)
-            h_in = max(50.0, d_c - 2.0 * tf_c - 2.0)
+            m_rx = sx_incl * rx[0] + sy_incl * rx[1]
+            m_ly = sx_incl * ly[0] + sy_incl * ly[1]
+            scale_x = math.sqrt(1.0 + m_rx * m_rx) if is_incl else 1.0
+            scale_y = math.sqrt(1.0 + m_ly * m_ly) if is_incl else 1.0
+            clr_wall = 6.0 if is_incl else 2.0
+            w_in = max(50.0, (bf_c - 2.0 * tw_c) * scale_x - clr_wall)
+            h_in = max(50.0, (d_c - 2.0 * tf_c) * scale_y - clr_wall)
             pts_2d = _chamfered_rect_2d(w_in, h_in, clip_mm=15.0)
             for lbl, z_fl in (("TOP", z_top), ("BOT", z_bot)):
                 pl = b.add_plate(

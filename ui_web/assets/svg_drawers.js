@@ -185,8 +185,11 @@ const SVGDrawers = (() => {
 
       const hwp = wb.plate_height_mm || d * 0.72, wwp = wb.plate_width_mm || 120;
       parts += `<rect x="0" y="${-hwp / 2}" width="${wwp}" height="${hwp}" fill="#10b981" fill-opacity="0.82" stroke="#ecfdf5" stroke-width="2"/>`;
-      parts += drawBolts([wwp * 0.56], lin(-hwp * 0.35, hwp * 0.35, wb.bolt_count || 4), Math.max(7, d * 0.017));
-      parts += _leader(wwp * 0.6, hwp * 0.3, wwp + d * 0.25, d / 2 + tp + fs * 1.8, wwp + d * 0.5, `Web Tab: PL ${hwp}x${wwp}x${wb.plate_thickness_mm} | ${wb.bolt_count}x${wb.bolt_type} | aw=${wb.weld_aw_mm}mm`, fs * 0.85, '#10b981');
+      const wCols2d = Math.max(1, wb.bolt_cols || 1);
+      const wRows2d = wb.bolt_rows || Math.max(2, Math.ceil((wb.bolt_count || 4) / wCols2d));
+      const wXs2d = wCols2d === 1 ? [wwp * 0.58] : lin(wwp * 0.36, wwp * 0.78, wCols2d);
+      parts += drawBolts(wXs2d, lin(-hwp * 0.40, hwp * 0.40, wRows2d), Math.max(7, d * 0.016));
+      parts += _leader(wwp * 0.6, hwp * 0.3, wwp + d * 0.25, d / 2 + tp + fs * 1.8, wwp + d * 0.5, `Web Tab: PL ${hwp}x${wwp}x${wb.plate_thickness_mm} | ${wRows2d}x${wCols2d} ${wb.bolt_type} | aw=${wb.weld_aw_mm}mm`, fs * 0.85, '#10b981');
 
     } else if (r.conn_type === 'WFP') {
       const pt = fl.plate_top || {}, pb = fl.plate_bottom || {};

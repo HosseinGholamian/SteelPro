@@ -774,7 +774,7 @@ class ModelExtractor:
                     is_op = False
                     try:
                         ro = ao.GetOpening(nm)
-                        if isinstance(ro, (list, tuple)) and len(ro) >= 1:
+                        if isinstance(ro, (list, tuple)) and len(ro) >= 2 and int(ro[-1]) == 0:
                             is_op = bool(ro[0])
                     except Exception:
                         pass

@@ -537,10 +537,13 @@ def _build_connection_mathcad_sections(
                 sh_bfp <= d_mm + 1e-3,
             ),
             (
-                "ورق تکی جان و جوش به بال ستون",
+                f"ورق تکی جان و پیچ‌ها ({wb.get('bolt_rows', wb.get('bolt_count', 0))}×{wb.get('bolt_cols', 1)} — خروج از مرکز و جوش توأم)",
                 _mr(f"PL {wb.get('plate_height_mm', 0):.0f}×{wb.get('plate_width_mm', 0):.0f}×{wb.get('plate_thickness_mm', 0):.0f} mm  |  "
-                    f"{wb.get('bolt_count', 0)}×{wb.get('bolt_type', '')}  |  Weld 2×aw={wb.get('weld_aw_mm', 0):.0f} mm"),
-                f"Vf = {vf:.1f} kN", None,
+                    f"{wb.get('bolt_rows', wb.get('bolt_count', 0))}×{wb.get('bolt_cols', 1)} {wb.get('bolt_type', '')} @{wb.get('bolt_spacing_mm', 0):.0f}mm  |  "
+                    f"ex={wb.get('eccentricity_mm', 0):.0f}mm ⇒ ")
+                + _mv("M", "u,w") + _mr(f" = {wb.get('Mu_web_kNm', 0):.1f} kN·m  |  ")
+                + _mv("R", "u,max") + _mr(f" = {wb.get('critical_bolt_ru_kN', 0):.1f} kN  |  2×aw={wb.get('weld_aw_mm', 0):.0f}mm"),
+                f"Vf = {vf:.1f} kN | Ubs={wb.get('block_shear_ubs', 1.0):.1f}", None,
             ),
         ])
 

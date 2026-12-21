@@ -40,6 +40,7 @@ def _draw_2d_plan_and_elev(
     y_plan: float,
     y_elev: float,
     col_family: str = "BOX",
+    bfp_web_cols: int = 1,
 ) -> None:
     """ترسیم پلان (TOP VIEW) و نمای جانبی (SIDE VIEW) استاندارد با ابعاد پارامتریک."""
     cw, cd, ct = 520.0, 520.0, 35.0
@@ -134,10 +135,13 @@ def _draw_2d_plan_and_elev(
         lp = 620.0
         _draw_rect(space, bx0, y_elev + bd / 2.0, lp, 24.0, layer="S-PLATE")
         _draw_rect(space, bx0, y_elev - bd / 2.0 - 24.0, lp, 24.0, layer="S-PLATE")
-        _draw_rect(space, bx0, y_elev - bd * 0.35, 140.0, bd * 0.70, layer="S-STEEL-SEC")
+        wb_vis_w = 185.0 if (conn_type == "BFP" and bfp_web_cols >= 2) else 140.0
+        _draw_rect(space, bx0, y_elev - bd * 0.36, wb_vis_w, bd * 0.72, layer="S-STEEL-SEC")
         if conn_type == "BFP":
-            for dy in (-110.0, -37.0, 37.0, 110.0):
-                space.add_blockref("BLK_BOLT", (bx0 + 80.0, y_elev + dy), dxfattribs={"xscale": 24.0, "yscale": 24.0, "layer": "S-BOLT"})
+            xs_b_vis = (bx0 + 70.0, bx0 + 135.0) if bfp_web_cols >= 2 else (bx0 + 80.0,)
+            for dx_b in xs_b_vis:
+                for dy in (-125.0, -62.0, 0.0, 62.0, 125.0):
+                    space.add_blockref("BLK_BOLT", (dx_b, y_elev + dy), dxfattribs={"xscale": 22.0, "yscale": 22.0, "layer": "S-BOLT"})
         else:
             add_fillet_weld_symbol(space, (bx0 + lp * 0.5, y_elev + bd / 2.0), dir_x=1.0, dir_y=1.0, aw_mm=10.0, scale=0.85)
     else:  # RBS
@@ -193,6 +197,7 @@ def build_connection_detail_sheets(
                 oy=box["y_max"] - 1150.0,
                 conn_type=ctype,
                 col_family=col_family,
+                bfp_web_cols=max((int((g.design_result.web_connection or {}).get("bolt_cols", 1) or 1) for g in grp_list), default=1) if ctype == "BFP" else 1,
             )
             add_detail_title(
                 msp,
@@ -289,8 +294,8 @@ def _build_schedule_rows_for_conn_type(
                 f"{fl.get('plate_length_mm', 0):.0f}",
                 f"{fl.get('sh_mm', 0):.0f}",
                 f"{fl.get('total_bolt_count', 0)}x{fl.get('bolt_type', '')}",
-                f"PL{wb.get('plate_height_mm', 0):.0f}x{wb.get('plate_thickness_mm', 0):.0f}",
-                f"{wb.get('bolt_count', 0)}x{wb.get('bolt_type', '')}",
+                f"PL{wb.get('plate_height_mm', 0):.0f}x{wb.get('plate_width_mm', 0):.0f}x{wb.get('plate_thickness_mm', 0):.0f}",
+                f"{wb.get('bolt_rows', wb.get('bolt_count', 0))}x{wb.get('bolt_cols', 1)} {wb.get('bolt_type', '')}",
                 f"2x{wb.get('weld_aw_mm', 0):.0f}",
             ])
 

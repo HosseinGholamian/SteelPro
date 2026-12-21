@@ -48,113 +48,268 @@ def _design_bfp_web_plate(
     fue: float,
     params: DesignParameters,
 ) -> Tuple[Dict[str, Any], List[CheckItem], List[str]]:
-    """طراحی ورق تکی جان با پیچ‌های اتکایی و جوش دوطرفه به ستون (بدون حلقه بی‌نهایت)."""
+    """
+    طراحی کامل و دقیق مکانیکی ورق تکی جان در اتصال BFP (بند ۱۰-۳-۷-۴ مبحث ۱۰ ۱۴۰۱ و AISC Manual Part 10):
+      ۱) اولویت با آرایش تک‌ستونه (M16..M30) برای سادگی ساخت و حذف پیچش غیرضروری؛
+         ورود به آرایش دو‌ستونه (n_cols=2) صرفاً زمانی که تک‌ستونه حتی با M30 پاسخگو نباشد!
+      ۲) در حالت دو‌ستونه (و نیز تک‌ستونه)، کنترل کامل هر ۶ حالت حدی واقعی انجام می‌شود:
+         - گروه پیچ تحت برش خارج‌از‌مرکز (Vf + Mu = Vf·ex) با ممان اینرسی قطبی Ip (روش برداری الاستیک)
+         - لهیدگی و پارگی جهت‌دار در هر دو راستای عمودی (sv, lev) و افقی بین دو ستون (sh, leh) در جان تیر و ورق
+         - گسیختگی قالبی (Block Shear — بند ۱۰-۲-۹-۴-۳) روی هر دو مسیر:
+             • مسیر A: بلوک L-شکل کامل دو ستون با ضریب غیر‌یکنواختی Ubs = 0.50
+             • مسیر B: جدایی ستون بیرونی به‌تنهایی تحت سهم برش همان ستون با Ubs = 1.0
+         - تسلیم، گسیختگی و اندرکنش برش+خمش درون‌صفحه در مقطع کل خط جوش (Von Mises) و مقطع خالص سوراخ‌دار (Z_net)
+         - کنترل کمانش صفحه‌ای ورق جان (Plate Buckling — AISC Part 10)
+         - کنترل جوش دوطرفه بر ستون تحت برش و خمش توأم: fr = sqrt((Vf/2hp)^2 + (3·Vf·ex/hp^2)^2)
+    """
     warnings: List[str] = []
     checks: List[CheckItem] = []
 
-    h_wp = max(0.10, round_down_mm(d_beam - 2.0 * tf_beam - 0.040, 10.0))
+    h_web_clear = max(0.12, d_beam - 2.0 * tf_beam)
+    h_wp_max = max(0.10, round_down_mm(h_web_clear - 0.040, 10.0))
     chosen: Optional[Dict[str, Any]] = None
 
-    st52_upgraded = False
-    for b_name in get_allowed_bolts(params, ["M16", "M20", "M22", "M24", "M27"], max_d_mm=27.0):
-        bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=False)
-        d_b = bp["d_m"]
-        d_h = bp["hole_m"]
+    # برای تیرهای عمیق (d >= 600mm) از M20 تا M30 بررسی می‌شود (هم‌سایز پیچ‌های بال در تیرورق‌های PG100)
+    all_b = get_allowed_bolts(params, ["M16", "M20", "M22", "M24", "M27", "M30"], max_d_mm=30.0)
+    if d_beam >= 0.60:
+        filt_b = [bn for bn in all_b if get_bolt_properties(bn, params.bolt_grade)["d_m"] >= 0.020 - 1e-6]
+        bolt_candidates = filt_b or all_b
+    else:
+        bolt_candidates = all_b
 
-        le = round_up_mm(2.0 * d_b, 5.0)
-        s = round_up_mm(3.0 * d_b, 5.0)
-        h_avail = h_wp - 2.0 * le
-        if h_avail < s:
-            continue
-        max_bolts = int(math.floor(h_avail / s)) + 1
-        if max_bolts < 2:
-            continue
+    def _calc_z_net_web(hp: float, tp: float, nr: int, dh: float, sv: float) -> Tuple[float, float]:
+        z_g = 0.25 * tp * (hp ** 2)
+        if nr <= 0:
+            return z_g, z_g
+        if nr % 2 == 0:
+            sum_y = 2.0 * sum((k - 0.5) * sv for k in range(1, (nr // 2) + 1))
+        else:
+            sum_y = 2.0 * sum(k * sv for k in range(1, (nr // 2) + 1))
+        z_n = max(1e-7, z_g - tp * dh * sum_y)
+        return z_g, z_n
 
-        rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=0.9)
-        rn_web_brg, rn_web_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, tw_beam, fu_beam, s, le, phi=0.9)
-        rn_per_bolt_beam = min(rn_bolt_shear, rn_web_brg, rn_web_tear)
-        if rn_per_bolt_beam <= 1e-6:
-            continue
+    def _calc_eccentric_bolt_forces(vf_kn: float, ex_m: float, nr: int, nc: int, sv: float, sh: float) -> Tuple[float, float, float, float]:
+        """
+        تحلیل برداری الاستیک گروه پیچ (nr × nc) تحت برش Vf و لنگر خروج از مرکز Mu = Vf·ex:
+        برگشت: (ru_max, rux_max, ruy_max, v_outer_col)
+        """
+        xs = [0.0] if nc == 1 else [-0.5 * sh, +0.5 * sh]
+        ys = [(i - 0.5 * (nr - 1)) * sv for i in range(nr)]
+        ip = sum(x * x + y * y for x in xs for y in ys)
+        n_tot = nr * nc
+        mu = vf_kn * ex_m
+        ru_max = rux_max = ruy_max = 0.0
+        v_outer = 0.0
+        for x in xs:
+            for y in ys:
+                rx = (mu * abs(y) / ip) if ip > 1e-9 else 0.0
+                ry = (vf_kn / float(n_tot)) + ((mu * x / ip) if ip > 1e-9 else 0.0)
+                rm = math.hypot(rx, ry)
+                if rm > ru_max:
+                    ru_max = rm
+                if rx > rux_max:
+                    rux_max = rx
+                if abs(ry) > ruy_max:
+                    ruy_max = abs(ry)
+                if nc == 2 and x > 0.0:
+                    v_outer += max(0.0, ry)
+        if nc == 1:
+            v_outer = vf_kn
+        return ru_max, rux_max, ruy_max, v_outer
 
-        n_req = max(2, int(math.ceil(vf / rn_per_bolt_beam)))
-        if n_req > max_bolts:
-            continue
+    for n_cols in (1, 2):
+        if chosen is not None:
+            break
+        for b_name in bolt_candidates:
+            bp = get_bolt_properties(b_name, params.bolt_grade, slip_critical=False)
+            d_b = bp["d_m"]
+            d_h = bp["hole_m"]
 
-        # طراحی ضخامت ورق جان (رفع حلقه بی‌نهایت Rn8 در کد قدیمی!)
-        t_wp = snap_plate_thickness_m(tw_beam, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
-        plate_ok = False
-        rn_yield = rn_rupt = rn_pl_brg = rn_pl_tear = rn_block = 0.0
+            le_v = round_up_mm(2.0 * d_b, 5.0)
+            le_h = round_up_mm(2.0 * d_b, 5.0)
+            s_min = round_up_mm(3.0 * d_b, 5.0)
+            s_h = round_up_mm(3.0 * d_b, 5.0) if n_cols == 2 else 0.0
+            # فاصله محور ستون اول پیچ تا خط جوش بر ستون (حداقل a_col = 15mm گپ + le_h)
+            a_col = round_up_mm(0.015 + le_h, 5.0)
+            # خروج از مرکزیت واقعی مرکز گروه پیچ‌ها تا خط جوش بر ستون:
+            # در اتصال تک‌ستونه متعارف (a <= 90mm) مطابق AISC Part 10 از خروج از مرکزیت جزئی a/2 استفاده می‌شود؛
+            # در اتصال دو‌ستونه (Extended Single-Plate) خروج از مرکزیت کامل ex = a_col + 0.5*s_h اعمال می‌شود!
+            ex_bolts = (0.5 * a_col) if n_cols == 1 else (a_col + 0.5 * s_h)
+            ex_weld = a_col + (0.5 * s_h if n_cols == 2 else 0.0)
+            b_wp = round_up_mm(a_col + (n_cols - 1) * s_h + le_h, 5.0)
 
-        for _ in range(12):
-            agv = h_wp * t_wp
-            anv = max(0.0, h_wp - n_req * d_h) * t_wp
-            rn_yield = 0.6 * fy_plate * agv
-            rn_rupt = 0.9 * 0.6 * fu_plate * anv
+            h_avail_max = h_wp_max - 2.0 * le_v
+            if h_avail_max < s_min:
+                continue
+            max_rows = int(math.floor(h_avail_max / s_min)) + 1
+            if max_rows < 2:
+                continue
 
-            rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, t_wp, fu_plate, s, le, phi=0.9)
+            rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=0.9)
+            s_max_code = min(0.140, 14.0 * max(0.008, tw_beam))
 
-            agv1 = max(0.0, h_wp - le) * t_wp
-            anv1 = max(0.0, h_wp - le - (n_req - 0.5) * d_h) * t_wp
-            ant1 = max(0.0, le - 0.5 * d_h) * t_wp
-            rn_block = 0.9 * (min(0.6 * fy_plate * agv1, 0.6 * fu_plate * anv1) + 1.0 * fu_plate * ant1)
+            # یافتن کمترین تعداد ردیف n_rows که هم برش خارج‌از‌مرکز پیچ‌ها و هم لهیدگی/پارگی دوجهته در جان تیر را پاس کند
+            min_rows_geo = max(2, int(math.ceil((0.55 * h_web_clear - 2.0 * le_v) / max(s_min, s_max_code))) + 1)
+            min_rows_geo = min(min_rows_geo, max_rows)
 
-            ru = vf / n_req
-            if vf <= rn_yield and vf <= rn_rupt and vf <= rn_block and ru <= rn_pl_brg and ru <= rn_pl_tear:
-                plate_ok = True
-                break
-            t_next = snap_plate_thickness_m(t_wp + 0.002, min_t_m=0.008, available_mm=params.available_plate_thicknesses_mm, max_t_mm=params.max_plate_thickness_mm)
-            if t_next <= t_wp + 1e-6:
-                break
-            t_wp = t_next
+            found_cfg = None
+            for n_rows in range(min_rows_geo, max_rows + 1):
+                n_bolts = n_rows * n_cols
+                # ارتفاع بهینه ورق متناسب با n_rows (پرشدگی یکنواخت بدون فضای خالی بالا/پایین!)
+                h_target = min(h_wp_max, max(round_up_mm((n_rows - 1) * s_min + 2.0 * le_v, 10.0), round_up_mm(0.58 * h_web_clear, 10.0)))
+                s_v = round_down_mm((h_target - 2.0 * le_v) / max(1, n_rows - 1), 5.0)
+                s_v = max(s_min, min(s_max_code, s_v))
+                h_wp = min(h_wp_max, round_up_mm((n_rows - 1) * s_v + 2.0 * le_v, 10.0))
 
-        if not plate_ok:
-            continue
+                # ۱) تحلیل دقیق نیروی پیچ بحرانی تحت برش + پیچش خروج از مرکزیت
+                ru_max, rux_max, ruy_max, v_outer = _calc_eccentric_bolt_forces(vf, ex_bolts, n_rows, n_cols, s_v, s_h)
+                if ru_max > rn_bolt_shear + 1e-6:
+                    continue
 
-        # جوش دوطرفه ورق جان به بال ستون (با حداقل 0.8*t_wp و 8mm طبق مبحث ۱۰)
-        fr_weld = vf / (2.0 * h_wp)
-        aw_sel, aw_min, aw_max, weld_ok = select_fillet_weld_size(
-            fr_weld, t_wp, t_wp, fue, min_override_m=max(0.008, 0.8 * t_wp)
-        )
-        b_wp = round_up_mm(2.0 * le + 0.025, 5.0)
-        ru = vf / n_req
+                # ۲) لهیدگی و پارگی جهت‌دار در جان تیر (کنترل بحرانی‌ترین فاصله آزاد عمودی و افقی بین پیچ‌ها و تا لبه!)
+                s_eff_dir = min(s_v, s_h) if n_cols == 2 else s_v
+                le_eff_dir = min(le_v, le_h)
+                rn_web_brg, rn_web_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, tw_beam, fu_beam, s_eff_dir, le_eff_dir, phi=0.9)
+                if ru_max > min(rn_web_brg, rn_web_tear) + 1e-6:
+                    continue
 
-        chosen = {
-            "plate_height_mm": round(h_wp * 1000.0, 1),
-            "plate_width_mm": round(b_wp * 1000.0, 1),
-            "plate_thickness_mm": round(t_wp * 1000.0, 1),
-            "bolt_type": b_name,
-            "bolt_grade": params.bolt_grade,
-            "bolt_diameter_mm": round(d_b * 1000.0, 1),
-            "bolt_hole_mm": round(d_h * 1000.0, 1),
-            "bolt_count": n_req,
-            "available_rows": max_bolts,
-            "bolt_spacing_mm": round(s * 1000.0, 1),
-            "bolt_edge_mm": round(le * 1000.0, 1),
-            "weld_aw_mm": round(aw_sel * 1000.0, 1),
-            "weld_min_mm": round(aw_min * 1000.0, 1),
-            "weld_ok": weld_ok,
-        }
+                # ۳) طراحی ضخامت ورق جان تحت تمام حالت‌های حدی (لهیدگی دوجهته، گسیختگی قالبی ۲ مسیر با Ubs=0.5، اندرکنش برش+خمش، کمانش ورق و جوش توأم)
+                t_wp = snap_plate_thickness_m(
+                    tw_beam, min_t_m=0.008,
+                    available_mm=params.available_plate_thicknesses_mm,
+                    max_t_mm=params.max_plate_thickness_mm,
+                )
+                for _ in range(16):
+                    agv = h_wp * t_wp
+                    anv = max(0.0, h_wp - n_rows * d_h) * t_wp
+                    rn_yield = 0.6 * fy_plate * agv
+                    rn_rupt = 0.9 * 0.6 * fu_plate * anv
 
-        checks.extend([
-            CheckItem("برش پیچ اتصال جان", "10-2-9-3", ru, rn_bolt_shear, "kN/bolt"),
-            CheckItem("لهیدگی و پارگی در جان تیر", "10-2-9-3", ru, min(rn_web_brg, rn_web_tear), "kN/bolt"),
-            CheckItem("لهیدگی و پارگی در ورق جان", "10-2-9-3", ru, min(rn_pl_brg, rn_pl_tear), "kN/bolt"),
-            CheckItem("تسلیم برشی ورق جان", "10-2-9-4", vf, rn_yield, "kN"),
-            CheckItem("گسیختگی برشی ورق جان", "10-2-9-4", vf, rn_rupt, "kN"),
-            CheckItem("گسیختگی قالبی ورق جان", "10-2-9-4", vf, rn_block, "kN"),
-            CheckItem("جوش ورق جان به ستون", "10-2-9-2", vf, 2.0 * h_wp * calc_fillet_weld_strength_per_m(aw_sel, fue), "kN"),
-        ])
-        if not weld_ok:
-            warnings.append("بعد جوش گوشه ورق جان به ستون بیش از ضخامت ورق است (نیاز به جوش CJP یا افزایش ضخامت ورق).")
-        break
+                    # لهیدگی و پارگی جهت‌دار در ورق جان (هم بین پیچ‌های عمودی و هم بین دو ستون پیچ!)
+                    rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h, t_wp, fu_plate, s_eff_dir, le_eff_dir, phi=0.9)
+
+                    # گسیختگی قالبی (Block Shear — بند ۱۰-۲-۹-۴-۳ / AISC J4.3):
+                    #   مسیر A: بلوک کامل L-شکل (در حالت ۲ ستونه Ubs = 0.50 به‌علت غیریکنواختی تنش کششی!)
+                    ubs_full = 0.5 if n_cols == 2 else 1.0
+                    agv_a = max(0.0, h_wp - le_v) * t_wp
+                    anv_a = max(0.0, h_wp - le_v - (n_rows - 0.5) * d_h) * t_wp
+                    ant_a = max(0.0, (le_h + (n_cols - 1) * s_h) - (n_cols - 0.5) * d_h) * t_wp
+                    rn_block_a = 0.9 * (min(0.6 * fy_plate * agv_a, 0.6 * fu_plate * anv_a) + ubs_full * fu_plate * ant_a)
+
+                    #   مسیر B (در حالت ۲ ستونه): جدایی ستون بیرونی تحت سهم برش v_outer با Ubs = 1.0
+                    if n_cols == 2:
+                        ant_b = max(0.0, le_h - 0.5 * d_h) * t_wp
+                        rn_block_b = 0.9 * (min(0.6 * fy_plate * agv_a, 0.6 * fu_plate * anv_a) + 1.0 * fu_plate * ant_b)
+                        block_ok = (vf <= rn_block_a + 1e-6) and (v_outer <= rn_block_b + 1e-6)
+                        rn_block_gov = min(rn_block_a, rn_block_b * (vf / max(1e-6, v_outer)))
+                    else:
+                        block_ok = vf <= rn_block_a + 1e-6
+                        rn_block_gov = rn_block_a
+
+                    # اندرکنش برش و خمش درون‌صفحه در خط جوش (Mu = Vf·ex_weld) و مقطع خالص سوراخ‌دار (Z_net)
+                    mu_plate = vf * ex_weld
+                    z_gross, z_net = _calc_z_net_web(h_wp, t_wp, n_rows, d_h, s_v)
+                    mn_yield = 1.0 * fy_plate * z_gross          # φ=1.0 برای تسلیم در بارگذاری E_cl (بند ۱۰-۳-۲-۴-۵-ب)
+                    mn_rupt = 0.9 * fu_plate * z_net             # φ=0.9 برای گسیختگی در بارگذاری E_cl
+                    vm_inter = ((vf / max(1e-6, rn_yield)) ** 2) + ((mu_plate / max(1e-6, mn_yield)) ** 2)
+                    # کمانش خمشی-جانبی ورق جان (AISC Part 10): اگر 2*a_col/t_wp زیاد نباشد و lambda_p <= 0.7
+                    k_buck = 475.0 + 280.0 * ((h_wp / max(0.03, a_col)) ** 2)
+                    lam_p = (h_wp * math.sqrt(fy_plate / 1000.0)) / max(1e-6, 10.0 * t_wp * 1000.0 * math.sqrt(k_buck))
+                    mn_buck = mn_yield if lam_p <= 0.7 else (mn_yield * max(0.25, 1.0 - 0.35 * (lam_p - 0.7)))
+
+                    # جوش دوطرفه ورق جان به بر ستون تحت برش Vf و خمش درون‌صفحه Mu = Vf·ex_weld!
+                    fv_w = vf / (2.0 * h_wp)
+                    fb_w = (3.0 * mu_plate) / (h_wp ** 2)        # 6*Mu / (2 * h_wp^2)
+                    fr_weld = math.hypot(fv_w, fb_w)
+                    aw_sel, aw_min, aw_max, weld_ok = select_fillet_weld_size(
+                        fr_weld, t_wp, t_wp, fue, min_override_m=max(0.008, 0.8 * t_wp)
+                    )
+
+                    if (
+                        vf <= rn_yield + 1e-6
+                        and vf <= rn_rupt + 1e-6
+                        and block_ok
+                        and ru_max <= min(rn_pl_brg, rn_pl_tear) + 1e-6
+                        and vm_inter <= 1.0 + 1e-6
+                        and mu_plate <= min(mn_rupt, mn_buck) + 1e-6
+                        and weld_ok
+                    ):
+                        found_cfg = (
+                            n_rows, n_bolts, h_wp, s_v, t_wp, ru_max, rux_max, ruy_max, v_outer,
+                            rn_web_brg, rn_web_tear, rn_pl_brg, rn_pl_tear,
+                            rn_yield, rn_rupt, rn_block_gov, ubs_full,
+                            mu_plate, mn_yield, mn_rupt, mn_buck, vm_inter,
+                            fr_weld, aw_sel, aw_min, weld_ok,
+                        )
+                        break
+
+                    t_next = snap_plate_thickness_m(
+                        t_wp + 0.002, min_t_m=0.008,
+                        available_mm=params.available_plate_thicknesses_mm,
+                        max_t_mm=params.max_plate_thickness_mm,
+                    )
+                    if t_next <= t_wp + 1e-6:
+                        break
+                    t_wp = t_next
+
+                if found_cfg is not None:
+                    break
+
+            if found_cfg is None:
+                continue
+
+            (
+                n_rows, n_bolts, h_wp, s_v, t_wp, ru_max, rux_max, ruy_max, v_outer,
+                rn_web_brg, rn_web_tear, rn_pl_brg, rn_pl_tear,
+                rn_yield, rn_rupt, rn_block_gov, ubs_full,
+                mu_plate, mn_yield, mn_rupt, mn_buck, vm_inter,
+                fr_weld, aw_sel, aw_min, weld_ok,
+            ) = found_cfg
+
+            chosen = {
+                "plate_height_mm": round(h_wp * 1000.0, 1),
+                "plate_width_mm": round(b_wp * 1000.0, 1),
+                "plate_thickness_mm": round(t_wp * 1000.0, 1),
+                "bolt_type": b_name,
+                "bolt_grade": params.bolt_grade,
+                "bolt_diameter_mm": round(d_b * 1000.0, 1),
+                "bolt_hole_mm": round(d_h * 1000.0, 1),
+                "bolt_count": n_bolts,
+                "bolt_rows": n_rows,
+                "bolt_cols": n_cols,
+                "bolt_gage_mm": round(s_h * 1000.0, 1),
+                "available_rows": max_rows,
+                "bolt_spacing_mm": round(s_v * 1000.0, 1),
+                "bolt_edge_mm": round(le_v * 1000.0, 1),
+                "eccentricity_mm": round(ex_weld * 1000.0, 1),
+                "Mu_web_kNm": round(mu_plate, 2),
+                "critical_bolt_ru_kN": round(ru_max, 2),
+                "block_shear_ubs": ubs_full,
+                "weld_aw_mm": round(aw_sel * 1000.0, 1),
+                "weld_min_mm": round(aw_min * 1000.0, 1),
+                "weld_ok": weld_ok,
+            }
+
+            weld_cap_per_m = calc_fillet_weld_strength_per_m(aw_sel, fue)
+            checks.extend([
+                CheckItem(f"برش پیچ بحرانی اتصال جان ({n_rows}×{n_cols}، با پیچش ex={ex_bolts*1000:.0f}mm)", "10-2-9-3", ru_max, rn_bolt_shear, "kN/bolt"),
+                CheckItem("لهیدگی و پارگی دوجهته در جان تیر (عمودی/افقی)", "10-2-9-3", ru_max, min(rn_web_brg, rn_web_tear), "kN/bolt"),
+                CheckItem("لهیدگی و پارگی دوجهته در ورق جان (عمودی/افقی)", "10-2-9-3", ru_max, min(rn_pl_brg, rn_pl_tear), "kN/bolt"),
+                CheckItem("تسلیم برشی ورق جان", "10-2-9-4", vf, rn_yield, "kN"),
+                CheckItem("گسیختگی برشی ورق جان", "10-2-9-4", vf, rn_rupt, "kN"),
+                CheckItem(f"گسیختگی قالبی ورق جان (Ubs={ubs_full:.1f})", "10-2-9-4-3", vf, rn_block_gov, "kN"),
+                CheckItem("اندرکنش برش و خمش ورق جان (Von Mises)", "AISC P10", round(vm_inter, 3), 1.0, "ratio"),
+                CheckItem("گسیختگی خمشی (Znet) و کمانش ورق جان", "AISC P10", mu_plate, min(mn_rupt, mn_buck), "kN·m"),
+                CheckItem("جوش دوطرفه ورق جان به ستون (برش + خمش)", "10-2-9-2", fr_weld, weld_cap_per_m, "kN/m"),
+            ])
+            break
 
     if chosen is None:
-        warnings.append("طراحی ورق تکی جان در اتصال BFP پاسخگوی برش Vf نبود.")
-        chosen = {"plate_height_mm": round(h_wp * 1000.0, 1), "plate_width_mm": 100.0, "plate_thickness_mm": 0.0, "bolt_type": "FAILED", "bolt_count": 0}
+        warnings.append("طراحی ورق تکی جان در اتصال BFP (حتی با آرایش دو‌ستونه) پاسخگوی برش و لنگر خروج از مرکز نبود.")
+        chosen = {"plate_height_mm": round(h_wp_max * 1000.0, 1), "plate_width_mm": 100.0, "plate_thickness_mm": 0.0, "bolt_type": "FAILED", "bolt_count": 0}
         checks.append(CheckItem("طراحی ورق تکی جان", "10-3-7-4", vf, 0.0, "kN", passed=False))
 
     return chosen, checks, warnings
-
 
 def design_bfp(beam: BeamData, params: DesignParameters, ductility: Optional[str] = None) -> ConnectionDesignResult:
     """طراحی کامل و بدون باگ اتصال BFP با همگرایی دقیق روی sh و انتخاب هوشمند قطر پیچ."""

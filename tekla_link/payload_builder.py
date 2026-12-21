@@ -1420,6 +1420,8 @@ def build_tekla_frame_payload(
             _incl_col_info[str(_ci["id"])] = {
                 "slope_x": _dxc / _dzc,
                 "slope_y": _dyc / _dzc,
+                "x_top": float(_p1c[0]),
+                "y_top": float(_p1c[1]),
                 "z_top": float(_p1c[2]),
                 "z_bot": float(_p0c[2]),
                 "d_mm": float(_ci.get("d_mm", 750.0) or 750.0),
@@ -1487,6 +1489,28 @@ def build_tekla_frame_payload(
                     _bo["start"] = _ep
                 else:
                     _bo["end"] = _ep
+
+        # غنی‌سازی تمام چشمه‌های اتصال (Panel Zones) روی ستون‌های مایل با شیب دقیق محور ستون
+        # تا دیافراگم‌های TOP و BOT هر کدام دقیقاً هم‌مرکز با مقطع افقی ستون در همان تراز Z باشند (صفر بیرون‌زدگی!)
+        for _pz_i in panel_zones_out:
+            _ic_pz = _incl_col_info.get(str(_pz_i.get("col_id") or ""))
+            if _ic_pz is None:
+                _px_i, _py_i, _pz_top_i = float(_pz_i["cx_mm"]), float(_pz_i["cy_mm"]), float(_pz_i["z_top_mm"])
+                for _ic_cand in _incl_col_info.values():
+                    if abs(_pz_top_i - _ic_cand["z_top"]) <= 450.0:
+                        if _m_incl.hypot(_px_i - _ic_cand["x_top"], _py_i - _ic_cand["y_top"]) <= 420.0:
+                            _ic_pz = _ic_cand
+                            break
+            if _ic_pz is not None:
+                _pz_i["col_incl_slope_x"] = round(_ic_pz["slope_x"], 6)
+                _pz_i["col_incl_slope_y"] = round(_ic_pz["slope_y"], 6)
+                _pz_i["col_incl_z_top_mm"] = round(_ic_pz["z_top"], 2)
+                _pz_i["cx_mm"] = round(_ic_pz["x_top"], 2)
+                _pz_i["cy_mm"] = round(_ic_pz["y_top"], 2)
+                # اطمینان از قرارگیری دیافراگم بالایی کاملاً پایین‌تر از برش افقی سر ستون
+                _t_cp_i = float(_pz_i.get("t_cp_mm", 20.0) or 20.0)
+                if float(_pz_i["z_top_mm"]) > _ic_pz["z_top"] - 0.5 * _t_cp_i - 5.0:
+                    _pz_i["z_top_mm"] = round(_ic_pz["z_top"] - 0.5 * _t_cp_i - 5.0, 2)
 
     floor_slabs_out: List[Dict[str, Any]] = []
     if opts.include_slabs:

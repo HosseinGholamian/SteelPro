@@ -218,13 +218,18 @@ def draw_connection_schematic(
         ax.plot([sh_mm, sh_mm], [-d * 0.72, d * 0.72], color=COLOR_WELD, ls="--", lw=1.1)
         ax.text(sh_mm, d * 0.75, f"sh={sh_mm:.0f}mm | L={lp:.0f}, t={tp:.0f}mm\n{fl.get('total_bolt_count',0)}x{fl.get('bolt_type','')}", ha="center", va="bottom", fontsize=7.5, color=COLOR_WELD, fontweight="bold")
 
-        # ورق تکی جان
+        # ورق تکی جان (با نمایش دقیق آرایش ۱ یا ۲ ستونه پیچ‌ها)
         h_wp = float(wb.get("plate_height_mm", d * 0.75))
         w_wp = float(wb.get("plate_width_mm", 120.0))
         ax.add_patch(patches.Rectangle((0, -h_wp / 2.0), w_wp, h_wp, facecolor=COLOR_WEB_TAB, edgecolor="#111", lw=1.0, alpha=0.82))
-        n_wb = int(wb.get("bolt_count", 4))
-        for by in np.linspace(-h_wp * 0.35, h_wp * 0.35, max(1, n_wb)):
-            ax.add_patch(patches.Circle((w_wp * 0.58, by), max(7.0, d * 0.018), facecolor=COLOR_BOLT))
+        n_wcols = max(1, int(wb.get("bolt_cols", 1) or 1))
+        n_wrows = int(wb.get("bolt_rows", 0) or 0) or max(2, int((int(wb.get("bolt_count", 4) or 4) + n_wcols - 1) // n_wcols))
+        xs_w = [w_wp * 0.58] if n_wcols == 1 else list(np.linspace(w_wp * 0.36, w_wp * 0.76, n_wcols))
+        ys_w = list(np.linspace(-h_wp * 0.40, h_wp * 0.40, max(2, n_wrows)))
+        for bx_w in xs_w:
+            for by in ys_w:
+                ax.add_patch(patches.Circle((bx_w, by), max(7.0, d * 0.016), facecolor=COLOR_BOLT))
+        ax.text(w_wp + 25.0, -h_wp * 0.32, f"Web: {n_wrows}x{n_wcols} {wb.get('bolt_type','')}\nPL{h_wp:.0f}x{w_wp:.0f}x{wb.get('plate_thickness_mm',0):.0f}", ha="left", va="center", fontsize=7.2, color=COLOR_DIM)
 
     elif res.conn_type == "WFP":
         pt = fl.get("plate_top", {})

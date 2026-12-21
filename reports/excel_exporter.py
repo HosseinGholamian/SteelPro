@@ -173,7 +173,7 @@ def export_full_excel_report(
                     wb_txt = f"{wb_d.get('web_mode','')}: {wb_d.get('bolt_count',0)}x{wb_d.get('bolt_type','')} t={wb_d.get('plate_thickness_mm',0):.0f}mm"
                 elif r.conn_type == "BFP":
                     fl_txt = f"PL t={fl['plate_thickness_mm']:.0f} L={fl['plate_length_mm']:.0f} | {fl['total_bolt_count']}x{fl['bolt_type']}"
-                    wb_txt = f"PL {wb_d.get('plate_height_mm',0):.0f}x{wb_d.get('plate_thickness_mm',0):.0f} | {wb_d.get('bolt_count',0)}x{wb_d.get('bolt_type','')} aw={wb_d.get('weld_aw_mm',0):.0f}"
+                    wb_txt = f"PL {wb_d.get('plate_height_mm',0):.0f}x{wb_d.get('plate_width_mm',0):.0f}x{wb_d.get('plate_thickness_mm',0):.0f} | {wb_d.get('bolt_rows',wb_d.get('bolt_count',0))}x{wb_d.get('bolt_cols',1)} {wb_d.get('bolt_type','')} @{wb_d.get('bolt_spacing_mm',0):.0f} aw={wb_d.get('weld_aw_mm',0):.0f}"
                 elif r.conn_type == "WFP":
                     pt, pb = fl["plate_top"], fl["plate_bottom"]
                     fl_txt = f"Top: t={pt['t_mm']:.0f} b1={pt['b1_mm']:.0f}/b2={pt['b2_mm']:.0f} | Bot: t={pb['t_mm']:.0f} b3={pb['b3_mm']:.0f} | L={pt['L_final_mm']:.0f}"

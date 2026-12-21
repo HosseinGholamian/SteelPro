@@ -480,12 +480,17 @@ const ThreeViewers = (() => {
       const wwp = (wb.plate_width_mm || 120) * S;
       const twp = Math.max(0.01, (wb.plate_thickness_mm || 12) * S);
       _addBox(root, wwp, hwp, twp, M.plateGreen, [wwp / 2, 0, tw / 2 + twp / 2], M.edgeCol);
-      for (const by of _lin(-hwp * 0.36, hwp * 0.36, wb.bolt_count || 4)) {
-        _addBolt(root, wwp * 0.6, by, tw / 2 + twp / 2, 0.013, tw + twp + 0.032, 'z', M.boltMat);
+      const wCols = Math.max(1, wb.bolt_cols || 1);
+      const wRows = wb.bolt_rows || Math.max(2, Math.ceil((wb.bolt_count || 4) / wCols));
+      const wXs = wCols === 1 ? [wwp * 0.58] : _lin(wwp * 0.36, wwp * 0.78, wCols);
+      for (const bxw of wXs) {
+        for (const by of _lin(-hwp * 0.40, hwp * 0.40, wRows)) {
+          _addBolt(root, bxw, by, tw / 2 + twp / 2, 0.013, tw + twp + 0.032, 'z', M.boltMat);
+        }
       }
       labels.push(
         { pos: [lp * 0.55, d / 2 + tp + 0.09, 0], text: `BFP: PL ${fl.plate_length_mm}×${fl.plate_thickness_mm}mm | ${fl.total_bolt_count}×${fl.bolt_type}`, color: '#fb923c' },
-        { pos: [wwp * 0.7, 0, bf * 0.6], text: `Web: ${wb.bolt_count || 0}×${wb.bolt_type || '-'} PL${wb.plate_thickness_mm || 0}mm`, color: '#34d399' }
+        { pos: [wwp * 0.7, 0, bf * 0.6], text: `Web: ${wRows}×${wCols} ${wb.bolt_type || '-'} PL${wb.plate_height_mm || 0}×${wb.plate_width_mm || 0}×${wb.plate_thickness_mm || 0}`, color: '#34d399' }
       );
 
     } else {
