@@ -35,8 +35,11 @@ from reports.dxf.cad_standards import (
 from reports.dxf.iso_engine import draw_iso_box, iso_pt
 
 
-def _rect(space, x: float, y: float, w: float, h: float, layer: str = "S-STEEL-MAIN") -> None:
-    space.add_lwpolyline([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True, dxfattribs={"layer": layer})
+def _rect(space, x: float, y: float, w: float, h: float, layer: str = "S-STEEL-MAIN", color: Optional[int] = None) -> None:
+    attr: Dict[str, Any] = {"layer": layer}
+    if color is not None:
+        attr["color"] = int(color)
+    space.add_lwpolyline([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True, dxfattribs=attr)
 
 
 def _break_line_v(space, x: float, y0: float, y1: float, layer: str = "S-STEEL-MAIN") -> None:
@@ -334,68 +337,157 @@ def _draw_longitudinal_pz_and_stud_zoom(space, x0: float, y_tos: float, cp: Any)
 
 
 def _draw_iso_composite_cutaway(space, ox: float, oy: float, cp: Any) -> None:
-    """دیتیل ۱ شیت S-09B: ایزومتریک ۳بعدی Cutaway عرشه فولادی + ۲ تیرچه + مش دوطرفه + گل‌میخ‌ها (سبک image_e294fd.png)."""
+    """
+    دیتیل ۱ شیت S-09B: ایزومتریک ۳بعدی Cutaway استاندارد برج زاگرس (کاملاً داخل کادر A1):
+      • دو تیرچه فولادی I-Beam افقی موازی (با ترتیب صحیح آرگومان‌های draw_iso_box)
+      • ورق ذوزنقه‌ای عرشه فولادی S.A.P.75-305-915 با ابعاد کنگره 12cm / 18cm و ارتفاع 7.5cm
+      • گل‌میخ‌های سرپهن (Headed Studs) داخل دره کنگره‌ها روی بال فوقانی تیرچه
+      • دال بتنی برش‌خورده در نیمه چپ (توصیف 6cm بتن روی کنگره) + مش حرارتی دوطرفه زرد/سبز در نیمه راست
+      • دیتیل بزرگنمایی دایره‌ای گل‌میخ (Ø19×115mm، سر Ø31.7×9.5mm) دقیقاً مطابق نقشه اجرایی زاگرس!
+    """
     has_deck = (str(cp.slab_system).upper() == "COMPOSITE_DECK")
     t_top = max(55.0, float(cp.slab_top_mm or 60.0))
-    hr = float(cp.deck_hr_mm or 70.0) if has_deck else 0.0
+    hr = float(cp.deck_hr_mm or 75.0) if has_deck else 0.0
     pitch = max(200.0, float(cp.deck_pitch_mm or 305.0))
-    bay_x = 1550.0
-    len_y = 2150.0
-    d_b, bf_b, tf_b, tw_b = 340.0, 170.0, 18.0, 12.0
+    d_stud = float(cp.stud_diam_mm or 19.0)
+    h_stud = float(cp.stud_height_mm or 115.0)
 
-    # ۱) دو تیر فولادی موازی (در امتداد Y ایزومتریک)
-    for bx in (0.0, bay_x):
-        draw_iso_box(space, bx - bf_b / 2, 0.0, -d_b, bf_b, len_y, tf_b, ox, oy, "S-STEEL-MAIN")
-        draw_iso_box(space, bx - tw_b / 2, 0.0, -d_b + tf_b, tw_b, len_y, d_b - 2 * tf_b, ox, oy, "S-STEEL-MAIN")
-        draw_iso_box(space, bx - bf_b / 2, 0.0, -tf_b, bf_b, len_y, tf_b, ox, oy, "S-STEEL-MAIN")
+    # ابعاد متناسب (mm در فضای A1) طوری‌که کل ایزومتریک + برچسب‌ها 100% داخل کادر شیت بنشیند
+    # محور X (مورب به بالا-راست): امتداد طول تیرچه‌ها (len_x = 1650)
+    # محور Y (مورب به بالا-چپ): عرض بین دو تیرچه (bay_y = 1150)
+    len_x = 1650.0
+    bay_y = 1150.0
+    d_b, bf_b, tf_b, tw_b = 240.0, 140.0, 16.0, 10.0
 
-    # ۲) کنگره‌های عرشه فولادی در امتداد X
+    # ۱) دو تیرچه I-Beam افقی موازی در y = 0 (تیرچه جلویی) و y = bay_y (تیرچه عقبی)
+    for by in (bay_y, 0.0):
+        # بال پایین، جان، بال بالا — ترتیب صحیح: draw_iso_box(space, ox, oy, x0, x1, y0, y1, z0, z1, layer)
+        draw_iso_box(space, ox, oy, 0.0, len_x, by - bf_b / 2, by + bf_b / 2, -d_b, -d_b + tf_b, layer="S-STEEL-COL")
+        draw_iso_box(space, ox, oy, 0.0, len_x, by - tw_b / 2, by + tw_b / 2, -d_b + tf_b, -tf_b, layer="S-STEEL-COL")
+        draw_iso_box(space, ox, oy, 0.0, len_x, by - bf_b / 2, by + bf_b / 2, -tf_b, 0.0, layer="S-STEEL-COL")
+
+    # ۲) عرشه فولادی کنگره‌دار (کنگره‌ها عمود بر تیرچه یعنی در امتداد Y، و موج کنگره‌ها در طول X!)
+    n_r = 6
+    ps = len_x / n_r
+    y_front = -bf_b * 0.55
+    y_back = bay_y + bf_b * 0.55
+    y_cut = bay_y * 0.48
     if has_deck:
-        n_r = 6
-        ps = len_y / n_r
         for k in range(n_r):
-            yk = k * ps
-            # خط کنگره در لبه جلو (x=bay_x+bf/2) و لبه عقب (x=-bf/2)
-            for xx in (-bf_b / 2, bay_x + bf_b / 2):
-                p_list = [
-                    iso_pt(xx, yk, 0.0, ox, oy),
-                    iso_pt(xx, yk + 0.25 * ps, 0.0, ox, oy),
-                    iso_pt(xx, yk + 0.38 * ps, hr, ox, oy),
-                    iso_pt(xx, yk + 0.72 * ps, hr, ox, oy),
-                    iso_pt(xx, yk + 0.85 * ps, 0.0, ox, oy),
-                    iso_pt(xx, yk + ps, 0.0, ox, oy),
+            xk = k * ps
+            # پروفیل موجی در لبه جلویی (y = y_front) و لبه عقبی (y = y_back)
+            for yy_e in (y_front, y_back):
+                p_wave = [
+                    iso_pt(xk, yy_e, 0.0, ox, oy),
+                    iso_pt(xk + 0.24 * ps, yy_e, 0.0, ox, oy),
+                    iso_pt(xk + 0.36 * ps, yy_e, hr, ox, oy),
+                    iso_pt(xk + 0.72 * ps, yy_e, hr, ox, oy),
+                    iso_pt(xk + 0.84 * ps, yy_e, 0.0, ox, oy),
+                    iso_pt(xk + ps, yy_e, 0.0, ox, oy),
                 ]
-                space.add_lwpolyline(p_list, close=False, dxfattribs={"layer": "S-PLATE"})
-            # خطوط یال بالایی کنگره‌ها بین دو تیر
-            for dy_r in (0.38 * ps, 0.72 * ps):
-                space.add_line(iso_pt(-bf_b / 2, yk + dy_r, hr, ox, oy), iso_pt(bay_x + bf_b / 2, yk + dy_r, hr, ox, oy), dxfattribs={"layer": "S-PLATE"})
+                space.add_lwpolyline(p_wave, close=False, dxfattribs={"layer": "S-PLATE", "color": 2})
+                # خط ضخامت زیرین کنگره جلویی برای جلوه ۳بعدی
+                if yy_e == y_front:
+                    p_w2 = [(px, py - 9.0) for px, py in p_wave]
+                    space.add_lwpolyline(p_w2, close=False, dxfattribs={"layer": "S-PLATE", "color": 2})
+            # خطوط یال‌های بالا و پایین کنگره‌ها در عرض Y (بخش برش‌خورده جلویی تا y_cut و کل تا y_back)
+            for dx_r, zz in ((0.24 * ps, 0.0), (0.36 * ps, hr), (0.72 * ps, hr), (0.84 * ps, 0.0)):
+                space.add_line(iso_pt(xk + dx_r, y_front, zz, ox, oy), iso_pt(xk + dx_r, y_cut, zz, ox, oy), dxfattribs={"layer": "S-PLATE", "color": 2})
 
-    # ۳) دال بتنی برش‌خورده (نیمه چپ دال کامل + نیمه راست باز برای دیدن شبکه میلگرد و گل‌میخ‌ها)
+    # ۳) گل‌میخ‌های سرپهن (Headed Studs) داخل دره‌های کنگره روی تیرچه جلویی (y = 0)
+    z_stud_top = min(hr + t_top - 15.0, max(hr + 28.0, h_stud))
+    for k in range(n_r):
+        xs_c = k * ps + 0.12 * ps
+        # ساقه و سر گل‌میخ
+        draw_iso_box(space, ox, oy, xs_c - 8.0, xs_c + 8.0, -8.0, 8.0, 0.0, z_stud_top - 12.0, layer="S-STEEL-COL")
+        draw_iso_box(space, ox, oy, xs_c - 15.0, xs_c + 15.0, -15.0, 15.0, z_stud_top - 12.0, z_stud_top, layer="S-PLATE")
+
+    # ۴) شبکه مش حرارتی دوطرفه در بخش باز جلویی (y از y_front تا y_cut) — زرد در X و سبز در Y (مطابق زاگرس!)
     z_top = hr + t_top
-    cut_x = bay_x * 0.52
-    draw_iso_box(space, -bf_b / 2, 0.0, hr, cut_x + bf_b / 2, len_y, t_top, ox, oy, "S-HATCH-CONC")
+    z_mesh = hr + t_top * 0.58
+    for ix in range(1, 10):
+        xm = ix * (len_x / 10.0)
+        space.add_line(iso_pt(xm, y_front + 20.0, z_mesh, ox, oy), iso_pt(xm, y_cut, z_mesh, ox, oy), dxfattribs={"layer": "S-STIFF", "color": 2})
+    for iy in range(1, 6):
+        ym = y_front + iy * (y_cut - y_front) / 6.0
+        space.add_line(iso_pt(25.0, ym, z_mesh + 5.0, ox, oy), iso_pt(len_x - 25.0, ym, z_mesh + 5.0, ox, oy), dxfattribs={"layer": "S-STEEL-MAIN", "color": 3})
 
-    # ۴) شبکه میلگرد حرارتی Ø8@15cm در بخش برش‌خورده سمت راست
-    z_mesh = z_top - 22.0
-    for yy in range(180, int(len_y - 120), 210):
-        space.add_line(iso_pt(cut_x, float(yy), z_mesh, ox, oy), iso_pt(bay_x + bf_b / 2, float(yy), z_mesh, ox, oy), dxfattribs={"layer": "S-BOLT"})
-    for xx in range(int(cut_x + 120), int(bay_x + bf_b / 2 - 60), 190):
-        space.add_line(iso_pt(float(xx), 80.0, z_mesh - 6.0, ox, oy), iso_pt(float(xx), len_y - 80.0, z_mesh - 6.0, ox, oy), dxfattribs={"layer": "S-WELD-DIM"})
+    # ۵) دال بتنی Cutaway در نیمه عقبی (y از y_cut تا y_back) با لبه برش پله‌ای + هاشور آبی
+    cut_pts_top = [
+        iso_pt(0.0, y_cut, z_top, ox, oy),
+        iso_pt(len_x * 0.36, y_cut - 90.0, z_top, ox, oy),
+        iso_pt(len_x * 0.54, y_cut + 70.0, z_top, ox, oy),
+        iso_pt(len_x * 0.78, y_cut - 45.0, z_top, ox, oy),
+        iso_pt(len_x, y_cut + 40.0, z_top, ox, oy),
+        iso_pt(len_x, y_back, z_top, ox, oy),
+        iso_pt(0.0, y_back, z_top, ox, oy),
+    ]
+    space.add_lwpolyline(cut_pts_top, close=True, dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+    h_sl = space.add_hatch(color=5, dxfattribs={"layer": "S-HATCH"})
+    h_sl.set_pattern_fill("ANSI31", scale=14.0, angle=30.0)
+    h_sl.paths.add_polyline_path(cut_pts_top, is_closed=True)
+    # ضخامت دال روی لبه‌های قابل مشاهده
+    cut_front_bot = [
+        iso_pt(0.0, y_cut, hr, ox, oy),
+        iso_pt(len_x * 0.36, y_cut - 90.0, hr, ox, oy),
+        iso_pt(len_x * 0.54, y_cut + 70.0, hr, ox, oy),
+        iso_pt(len_x * 0.78, y_cut - 45.0, hr, ox, oy),
+        iso_pt(len_x, y_cut + 40.0, hr, ox, oy),
+    ]
+    space.add_lwpolyline(cut_front_bot, close=False, dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+    for pt_t, pt_b in zip(cut_pts_top[:5], cut_front_bot):
+        space.add_line(pt_t, pt_b, dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+    space.add_line(iso_pt(0.0, y_back, hr, ox, oy), iso_pt(0.0, y_back, z_top, ox, oy), dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+    space.add_line(iso_pt(0.0, y_cut, hr, ox, oy), iso_pt(0.0, y_back, hr, ox, oy), dxfattribs={"layer": "S-STEEL-COL", "color": 5})
 
-    # ۵) گل‌میخ‌ها روی تیر جلویی (x = bay_x)
-    for k in range(6):
-        ys = (k + 0.12) * (len_y / 6.0)
-        draw_iso_box(space, bay_x - 14.0, ys - 14.0, 0.0, 28.0, 28.0, hr + t_top - 20.0, ox, oy, "S-BOLT")
+    # ۶) برچسب‌ها و اندازه‌گذاری‌های تمیز (مطابق image_26c8de.png)
+    p_j1 = iso_pt(0.0, bay_y, -d_b * 0.5, ox, oy)
+    p_j2 = iso_pt(0.0, 0.0, -d_b * 0.5, ox, oy)
+    space.add_line(p_j1, p_j2, dxfattribs={"layer": "S-WELD-DIM", "color": 1})
+    add_text(space, "Be shown at plan", 0.5 * (p_j1[0] + p_j2[0]), 0.5 * (p_j1[1] + p_j2[1]) + 28.0, 20.0, layer="S-TEXT-NOTE", center=True, rotation=-30.0)
+    add_leader_callout(space, iso_pt(len_x * 0.10, bay_y, -d_b * 0.6, ox, oy), (p_j1[0] - 80.0, p_j1[1] - 180.0), -220.0, "JOIST", text_h=22.0)
+    add_leader_callout(space, iso_pt(len_x * 0.30, 0.0, -d_b * 0.6, ox, oy), (p_j2[0] + 100.0, p_j2[1] - 210.0), 220.0, "JOIST", text_h=22.0)
 
-    # برچسب‌های تمیز ایزومتریک
-    p_stud_lbl = iso_pt(bay_x, len_y * 0.65, hr + t_top - 25.0, ox, oy)
-    add_leader_callout(space, p_stud_lbl, (p_stud_lbl[0] + 240.0, p_stud_lbl[1] + 200.0), 660.0, f"STUD D{cp.stud_diam_mm:.0f}x{cp.stud_height_mm:.0f}mm (SEC 10-2-8-10-8)", text_h=24.0)
-    p_mesh_lbl = iso_pt(bay_x * 0.80, len_y * 0.85, z_mesh, ox, oy)
-    add_leader_callout(space, p_mesh_lbl, (p_mesh_lbl[0] + 180.0, p_mesh_lbl[1] + 280.0), 560.0, "TEMP. MESH D8@150mm BOTH WAYS", text_h=24.0)
-    p_deck_lbl = iso_pt(bay_x + bf_b / 2, len_y * 0.25, hr * 0.5, ox, oy)
-    add_leader_callout(space, p_deck_lbl, (p_deck_lbl[0] + 320.0, p_deck_lbl[1] - 120.0), 560.0, f"S.A.P.75-{pitch:.0f}-{3*pitch:.0f} DECK", text_h=24.0)
+    p_mesh1 = iso_pt(len_x * 0.65, y_cut * 0.45, z_mesh, ox, oy)
+    add_leader_callout(space, p_mesh1, (p_mesh1[0] + 80.0, p_mesh1[1] + 290.0), 460.0, "TEMP. MESH D8@150mm TOP (BOTH WAYS)", text_h=21.0, dot_head=True)
 
-    add_detail_title(space, "3D ISOMETRIC CUTAWAY VIEW — COMPOSITE STEEL DECK FLOOR", "N.T.S.", ox + 650.0, oy - 780.0, 2250.0, title_h=32.0)
+    p_stud = iso_pt(len_x * 0.78, 0.0, z_stud_top, ox, oy)
+    add_leader_callout(space, p_stud, (p_stud[0] + 220.0, p_stud[1] + 95.0), 460.0, f"STUD D{d_stud:.0f}x{h_stud:.0f} @{pitch:.0f}mm", text_h=21.0)
+
+    p_deck = iso_pt(len_x * 0.68, y_front, hr * 0.4, ox, oy)
+    add_leader_callout(space, p_deck, (p_deck[0] + 250.0, p_deck[1] - 140.0), 440.0, f"S.A.P.{hr:.0f}-{pitch:.0f}-{3*pitch:.0f} DECK", text_h=21.0)
+
+    # نمایش ضخامت دال 6cm و کنگره 7.5cm روی لبه راست
+    p_thk_b = iso_pt(len_x + 40.0, y_front, 0.0, ox, oy)
+    p_thk_m = iso_pt(len_x + 40.0, y_front, hr, ox, oy)
+    p_thk_t = iso_pt(len_x + 40.0, y_front, z_top, ox, oy)
+    space.add_line(p_thk_b, p_thk_t, dxfattribs={"layer": "S-WELD-DIM", "color": 1})
+    add_text(space, f"{t_top/10:.1f}cm", p_thk_t[0] + 45.0, 0.5 * (p_thk_m[1] + p_thk_t[1]), 19.0, layer="S-TEXT-NOTE")
+    add_text(space, f"{hr/10:.1f}cm", p_thk_m[0] + 45.0, 0.5 * (p_thk_b[1] + p_thk_m[1]), 19.0, layer="S-TEXT-NOTE")
+
+    # ۷) دیتیل بزرگنمایی دایره‌ای گل‌میخ (Headed Stud Detail Bubble — دقیقاً مثل image_26c8de.png!)
+    p_focus = iso_pt(len_x * 0.35, 0.0, z_stud_top * 0.5, ox, oy)
+    space.add_circle(p_focus, radius=55.0, dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+    zx, zy = ox + 1780.0, oy - 35.0
+    zr = 250.0
+    space.add_circle((zx, zy), radius=zr, dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+    space.add_line((p_focus[0] + 48.0, p_focus[1] - 25.0), (zx - zr * 0.88, zy + zr * 0.45), dxfattribs={"layer": "S-STEEL-COL", "color": 5})
+
+    # ترسیم گل‌میخ مقیاس‌دار داخل دایره بزرگنمایی
+    st_sc = 2.6
+    sh_w = d_stud * st_sc
+    sh_h = h_stud * st_sc
+    hd_w = (d_stud * 1.67) * st_sc
+    hd_h = 9.5 * st_sc
+    sy_bot = zy - sh_h * 0.50
+    _rect(space, zx - sh_w / 2, sy_bot, sh_w, sh_h - hd_h, layer="S-STEEL-COL", color=5)
+    _rect(space, zx - hd_w / 2, sy_bot + sh_h - hd_h, hd_w, hd_h, layer="S-PLATE", color=2)
+    add_linear_dim(space, (zx - hd_w / 2, sy_bot + sh_h), (zx + hd_w / 2, sy_bot + sh_h), distance=38.0, angle=0.0, override_text=f"{d_stud*1.67:.1f}mm")
+    add_linear_dim(space, (zx - sh_w / 2, sy_bot), (zx + sh_w / 2, sy_bot), distance=-42.0, angle=0.0, override_text=f"{d_stud:.0f}mm")
+    add_linear_dim(space, (zx - hd_w / 2, sy_bot), (zx - hd_w / 2, sy_bot + sh_h), distance=-55.0, angle=90.0, override_text=f"{h_stud:.0f}mm")
+    add_text(space, f"{9.5:.1f}", zx + hd_w / 2 + 24.0, sy_bot + sh_h - hd_h / 2, 18.0, layer="S-TEXT-NOTE")
+
+    add_detail_title(space, "3D ISOMETRIC CUTAWAY VIEW — COMPOSITE STEEL DECK FLOOR", "N.T.S.", ox + 420.0, oy - 485.0, 2150.0, title_h=30.0)
 
 
 def _draw_cft_diaphragm_and_hydro_detail(space, xc: float, yc: float, gov_cft: Any) -> None:
@@ -481,7 +573,7 @@ def build_composite_floor_dxf_sheets(
     x1, x2 = a2["x_min"], a2["x_max"]
     y1, y2 = a2["y_min"], a2["y_max"]
 
-    _draw_iso_composite_cutaway(msp, x1 + 1750.0, y2 - 1550.0, cp)
+    _draw_iso_composite_cutaway(msp, x1 + 1450.0, y2 - 1780.0, cp)
     _draw_cft_diaphragm_and_hydro_detail(msp, x2 - 1750.0, y2 - 1250.0, cfts[0] if cfts else None)
 
     # جدول تیپ‌بندی‌شده کوتاه و کارگاهی سبک زاگرس (۲ تا ۴ تیپ اجرایی: TYPE-1 .. TYPE-4)

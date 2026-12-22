@@ -468,9 +468,59 @@ def execute_send_frame(
 
     _prog(3, f"متصل به Tekla {rt.tekla_version} ({rt.model_name})...")
 
-    # اسکن اعضای موجود در مدل باز Tekla: اگر قبلاً اسکلت فرستاده شده، دوباره تکرار نمی‌شود و مستقیم استفاده می‌شود!
-    _prog(4, "بررسی اعضای موجود در مدل باز Tekla (ضد تکرار اسکلت)...")
-    part_obj_by_id: Dict[str, Any] = index_existing_tekla_parts(rt)
+    # فعال‌سازی AutoFetch در Tekla Open API (افزایش ۱۰ تا ۴۰ برابری سرعت اسکن آبجکت‌ها در مدل‌های بزرگ!)
+    try:
+        rt.TSM.ModelObjectEnumerator.AutoFetch = True
+    except Exception:
+        pass
+
+    # تعیین نقش‌های فعال در این ارسال جهت پاکسازی یکپارچه در یک اسکن واحد (به‌جای ۹ اسکن جداگانه!)
+    _sf_u = str(payload.get("story_filter", "ALL") or "ALL").strip().upper()
+    _roles_to_clean = set()
+    if payload.get("simple_connections") or payload.get("cantilever_end_plates"):
+        _roles_to_clean.add("SIMPLE_CONN")
+    if payload.get("rigid_connections") or payload.get("panel_zones"):
+        _roles_to_clean.update(("RIGID_CONN", "PANEL_ZONE"))
+    if payload.get("continuous_connections"):
+        _roles_to_clean.add("CONTINUOUS_CONN")
+    if payload.get("gusset_plates") or payload.get("fly_braces") or payload.get("web_stiffeners"):
+        _roles_to_clean.update(("BRACE_GUSSET", "FLY_BRACE", "WEB_STIFFENER"))
+    if payload.get("floor_slabs") or payload.get("cleanup_slabs_if_empty", False):
+        _roles_to_clean.add("FLOOR_SLAB")
+    if payload.get("staircases") or payload.get("cleanup_staircases_if_empty", False):
+        _roles_to_clean.add("STAIRCASE")
+    if payload.get("base_plates"):
+        _roles_to_clean.add("BASE_PLATE")
+    if payload.get("column_splices"):
+        _roles_to_clean.add("COLUMN_SPLICE")
+
+    _prog(4, "اسکن سریع یکپارچه مدل Tekla (AutoFetch — نمایه‌سازی اسکلت + پاکسازی قبلی)...")
+    part_obj_by_id: Dict[str, Any] = {}
+    _to_del_batch: List[Any] = []
+    try:
+        en_all = rt.model.GetModelObjectSelector().GetAllObjects()
+        while en_all.MoveNext():
+            obj = en_all.Current
+            if obj is None:
+                continue
+            scp_id = _safe_get_uda_str(obj, "SCP_ID")
+            if scp_id:
+                part_obj_by_id[scp_id] = obj
+                continue
+            if _roles_to_clean:
+                role = _safe_get_uda_str(obj, "SCP_ROLE")
+                if role in _roles_to_clean:
+                    if _sf_u in ("", "ALL") or _safe_get_uda_str(obj, "SCP_STORY").upper() == _sf_u:
+                        _to_del_batch.append(obj)
+        if _to_del_batch:
+            _prog(5, f"پاکسازی سریع {len(_to_del_batch)} قطعه قبلی در یک مرحله...")
+            for _ob in _to_del_batch:
+                try:
+                    _ob.Delete()
+                except Exception:
+                    pass
+    except Exception:
+        part_obj_by_id = index_existing_tekla_parts(rt)
     reused_count = 0
 
     grid_created = False
@@ -555,13 +605,17 @@ def execute_send_frame(
 
     simple_items = payload.get("simple_connections") or []
     sc_stats_dict: Dict[str, Any] = {}
-    if simple_items:
-        _prog(52, f"ثبت اسکلت و ساخت بومی {len(simple_items)} اتصال مفصلی (تمام ۱۶ خانواده + برش Cope)...")
+    # یک Commit واحد پس از ساخت/به‌روزرسانی اسکلت (برای ثبت Identifier اعضای اصلی جهت اتصال پیچ و جوش)
+    if cols or beams or braces or _to_del_batch:
+        _prog(51, "ثبت یکپارچه اسکلت اصلی در Tekla...")
         rt.model.CommitChanges()
+
+    if simple_items:
+        _prog(52, f"ساخت بومی {len(simple_items)} اتصال مفصلی (تمام ۱۶ خانواده + برش Cope)...")
         sc_st = apply_all_simple_connections_native(
             rt, simple_items, part_by_scp_id=part_obj_by_id,
-            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
-            progress_cb=_prog, pct_start=52, pct_end=95,
+            replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
+            progress_cb=_prog, pct_start=52, pct_end=77,
             extra_copes=payload.get("beam_copes") or [],
             neighbor_flange_cuts=payload.get("neighbor_flange_cuts") or [],
         )
@@ -578,10 +632,9 @@ def execute_send_frame(
     rc_stats_dict: Dict[str, Any] = {}
     if rigid_items or pz_items:
         _prog(78, f"ساخت بومی {len(rigid_items)} اتصال صلب (WFP/BFP/RBS/Tree) و {len(pz_items)} چشمه اتصال ستون...")
-        rt.model.CommitChanges()
         rc_st = apply_all_rigid_and_panel_zones_native(
             rt, rigid_items, pz_items, part_by_scp_id=part_obj_by_id,
-            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=78, pct_end=95,
         )
         rc_stats_dict = rc_st.to_dict()
@@ -590,10 +643,9 @@ def execute_send_frame(
     cc_stats_dict: Dict[str, Any] = {}
     if cont_items:
         _prog(88, f"ساخت بومی {len(cont_items)} اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2)...")
-        rt.model.CommitChanges()
         cc_st = apply_all_continuous_connections_native(
             rt, cont_items, part_by_scp_id=part_obj_by_id,
-            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=88, pct_end=95,
         )
         cc_stats_dict = cc_st.to_dict()
@@ -604,10 +656,9 @@ def execute_send_frame(
     bf_stats_dict: Dict[str, Any] = {}
     if gus_items or fb_items or ws_items:
         _prog(91, f"ساخت بومی گاست مهاربند ({len(gus_items)})، Fly-Brace ({len(fb_items)}) و سخت‌کننده جان ({len(ws_items)})...")
-        rt.model.CommitChanges()
         bf_st = apply_all_bracing_flybrace_stiffeners_native(
             rt, gus_items, fb_items, ws_items, part_by_scp_id=part_obj_by_id,
-            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=91, pct_end=96,
         )
         bf_stats_dict = bf_st.to_dict()
@@ -617,9 +668,8 @@ def execute_send_frame(
     if slab_items or payload.get("cleanup_slabs_if_empty", False):
         if slab_items:
             _prog(94, f"ساخت بومی سقف و دال طبقات ({len(slab_items)} چشمه — {slab_items[0].get('slab_system', '')})...")
-        rt.model.CommitChanges()
         sl_st = apply_all_floor_slabs_native(
-            rt, slab_items, replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            rt, slab_items, replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=94, pct_end=97,
         )
         slab_stats_dict = sl_st.to_dict()
@@ -629,9 +679,8 @@ def execute_send_frame(
     if stair_items or payload.get("cleanup_staircases_if_empty", False):
         if stair_items:
             _prog(96, f"ساخت بومی دستگاه‌های راهپله فولادی ({len(stair_items)} طبقه/دستگاه با برش فارسی و نرده)...")
-        rt.model.CommitChanges()
         st_res = apply_all_staircases_native(
-            rt, stair_items, replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            rt, stair_items, replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=96, pct_end=99,
         )
         stair_stats_dict = st_res.to_dict()
@@ -640,10 +689,9 @@ def execute_send_frame(
     bp_stats_dict: Dict[str, Any] = {}
     if bp_items:
         _prog(97, f"ساخت بومی {len(bp_items)} کف‌ستون (ورق، میل‌مهار، لچکی و کلید برشی)...")
-        rt.model.CommitChanges()
         bp_res = apply_all_base_plates_native(
             rt, bp_items, part_by_scp_id=part_obj_by_id,
-            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=97, pct_end=99,
         )
         bp_stats_dict = bp_res.to_dict()
@@ -652,10 +700,9 @@ def execute_send_frame(
     cs_stats_dict: Dict[str, Any] = {}
     if cs_items:
         _prog(98, f"ساخت بومی {len(cs_items)} وصله ستون (CJP / پوششی جوشی و پیچی / کله‌قندی ۱:۶)...")
-        rt.model.CommitChanges()
         cs_res = apply_all_column_splices_native(
             rt, cs_items, part_by_scp_id=part_obj_by_id,
-            replace_existing=True, story_filter=str(payload.get("story_filter", "ALL")),
+            replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=98, pct_end=99,
         )
         cs_stats_dict = cs_res.to_dict()

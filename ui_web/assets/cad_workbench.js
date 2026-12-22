@@ -14,6 +14,7 @@ window.CadWorkbench = (() => {
     staircase: 'rtab-special',
     composite: 'rtab-special',
     baseplate: 'rtab-special',
+    colsplice: 'rtab-special',
     bom: 'rtab-export',
   };
 
@@ -32,6 +33,7 @@ window.CadWorkbench = (() => {
     { label: 'طراحی راه‌پله فولادی (شمشیری / باکس)', keys: 'stair staircase راه پله راهپله پله', tag: 'SPECIAL', run: () => openPage('staircase') },
     { label: 'اعضای مختلط سقف، عرشه فولادی و ستون CFT', keys: 'composite cft slab deck stud سقف مختلط گل میخ', tag: 'SPECIAL', run: () => openPage('composite') },
     { label: 'طراحی کف‌ستون (Base Plate / میل‌مهار / کلید برشی)', keys: 'base plate anchor shear key بیس پلیت کف ستون میل مهار', tag: 'BASE', run: () => openPage('baseplate') },
+    { label: 'طراحی و تیپ‌بندی وصله ستون‌ها (CJP / پوششی / کله‌قندی ۱:۶)', keys: 'column splice cjp taper وصله ستون کله قندی', tag: 'SPLICE', run: () => openPage('colsplice') },
     { label: 'لیستوفر BOM، شیت برش CNC و خروجی‌ها', keys: 'bom nesting cutmap لیستوفر برش', tag: 'EXPORT', run: () => openPage('bom') },
     { label: 'ارسال بومی مدل به Tekla Structures', keys: 'tekla bim api تکلا ارسال', tag: 'BIM', run: () => openPage('bom') },
     { label: 'خروجی نقشه اتوکد DXF / دفترچه Word / Excel', keys: 'dxf autocad word excel اتوکد ورد اکسل', tag: 'EXPORT', run: () => openPage('bom') },

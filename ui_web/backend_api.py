@@ -2117,8 +2117,12 @@ class SteelConnBridgeAPI:
 
     def run_bom_and_nesting(self, sheet_size: str = "6000x1500", include_pz: bool = True) -> Dict[str, Any]:
         try:
-            if self.typ_summary is None and self.simple_summary is None and not self.pz_results:
-                return _err("ابتدا طراحی اتصالات (منوی ۳) یا چشمه اتصال (منوی ۶) را اجرا کنید.")
+            if not any([
+                self.typ_summary, self.simple_summary, self.simple_bolted_summary,
+                self.continuous_summary, self.pz_results, self.base_plate_summary,
+                self.column_splice_summary, self.gusset_results, self.beam_bracing_results,
+            ]):
+                return _err("ابتدا حداقل یکی از ماژول‌های طراحی (اتصالات، چشمه اتصال، کف‌ستون یا وصله ستون) را اجرا کنید.")
             sh_l, sh_w = [float(x) for x in sheet_size.lower().split("x")]
             self.config.design.sheet_length_mm = sh_l
             self.config.design.sheet_width_mm = sh_w
@@ -2129,6 +2133,10 @@ class SteelConnBridgeAPI:
                 simple_summary=self.simple_summary,
                 simple_bolted_summary=self.simple_bolted_summary,
                 continuous_summary=self.continuous_summary,
+                base_plate_summary=self.base_plate_summary,
+                column_splice_summary=self.column_splice_summary,
+                gusset_results=self.gusset_results or None,
+                beam_bracing_results=self.beam_bracing_results or None,
             )
             self.bom_report = bom
 
@@ -2819,7 +2827,7 @@ class SteelConnBridgeAPI:
             if not str(fpath).lower().endswith(".dxf"):
                 fpath = str(fpath) + ".dxf"
             from reports.dxf.sheet_base_plates import export_base_plates_dxf
-            out = export_base_plates_dxf(self.base_plate_summary, fpath, project_name=self.config.project_name)
+            out = export_base_plates_dxf(self.base_plate_summary, fpath, project_name=self.config.project_name, snap=self.snapshot)
             return _ok({"path": str(Path(out).resolve())})
         except Exception as exc:
             return _err(exc)
@@ -2835,10 +2843,10 @@ class SteelConnBridgeAPI:
             opts = TeklaTransferOptions(
                 story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
                 include_grid=False if slabs_only else bool(od.get("include_grid", True)),
-                include_columns=not slabs_only,
-                include_beams=not slabs_only,
-                include_braces=not slabs_only,
-                include_roof_caps=not slabs_only,
+                include_columns=False if slabs_only else bool(od.get("include_columns", True)),
+                include_beams=False if slabs_only else bool(od.get("include_beams", True)),
+                include_braces=False if slabs_only else bool(od.get("include_braces", True)),
+                include_roof_caps=False if slabs_only else bool(od.get("include_columns", True)),
                 include_simple_connections=False if slabs_only else bool(od.get("include_simple_connections", True)),
                 include_rigid_connections=False if slabs_only else bool(od.get("include_rigid_connections", True)),
                 include_panel_zones=False if slabs_only else bool(od.get("include_panel_zones", True)),
@@ -2892,6 +2900,12 @@ class SteelConnBridgeAPI:
                     self.stiffener_results = analyze_beam_stiffeners_all(self.snapshot, self.config.design, _cm_ws)
                 except Exception as _ws_exc:
                     self.log.warning(f'خطا در محاسبه خودکار سخت‌کننده جان تیر: {_ws_exc}')
+            if opts.include_base_plates and self.base_plate_summary is None:
+                try:
+                    from grouping.base_plate_typifier import run_base_plate_typification
+                    self.base_plate_summary = run_base_plate_typification(self.snapshot, self.config.design)
+                except Exception as _bp_exc:
+                    self.log.warning(f'خطا در محاسبه خودکار کف‌ستون‌ها: {_bp_exc}')
             if opts.include_column_splices and self.column_splice_summary is None:
                 try:
                     from grouping.column_splice_typifier import run_column_splice_typification

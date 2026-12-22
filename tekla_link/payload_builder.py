@@ -155,6 +155,23 @@ def build_tekla_frame_payload(
                 "label_z": lbl_z,
             }
 
+    # نقشه اصلاح تراز قطع ستون‌های دارای وصله (ستون پایین تا z_splice - taper_L امتداد یافته و ستون بالا از z_splice شروع می‌شود — صفر هم‌پوشانی!)
+    _cs_bot_new_top_z: Dict[str, float] = {}
+    _cs_top_new_bot_z: Dict[str, float] = {}
+    if opts.include_column_splices and column_splice_summary is not None and getattr(column_splice_summary, "types", None):
+        for _g_cs in column_splice_summary.types:
+            _r_cs = _g_cs.design_result
+            if _r_cs is None:
+                continue
+            _tap_l = float(_r_cs.taper_length_mm or 0.0) if bool(_r_cs.has_taper_1_6) else 0.0
+            for _m_cs in (_g_cs.member_records or []):
+                _cb_id = str(_m_cs.get("col_bot_name", "") or "")
+                _ct_id = str(_m_cs.get("col_top_name", "") or "")
+                _z_sp = float(_m_cs.get("z_splice_m", 0.0) or 0.0) * 1000.0
+                if _cb_id and _ct_id and _z_sp != 0.0:
+                    _cs_bot_new_top_z[_cb_id] = _z_sp - _tap_l
+                    _cs_top_new_bot_z[_ct_id] = _z_sp
+
     columns_out: List[Dict[str, Any]] = []
     roof_caps_out: List[Dict[str, Any]] = []
 
@@ -181,8 +198,14 @@ def build_tekla_frame_payload(
                         if bnm_j in rigid_type_by_beam:
                             top_rise = max(top_rise, rigid_type_by_beam[bnm_j][2])
 
-            p_bot = [round(rc.p_bot_mm[0], 2), round(rc.p_bot_mm[1], 2), round(rc.p_bot_mm[2], 2)]
-            p_top_z = rc.p_top_mm[2] + top_rise - t_cap
+            p_bot_z = float(rc.p_bot_mm[2])
+            p_top_z = float(rc.p_top_mm[2]) + top_rise - t_cap
+            if not rc.is_inclined:
+                if col.name in _cs_top_new_bot_z and _cs_top_new_bot_z[col.name] < p_top_z - 200.0:
+                    p_bot_z = _cs_top_new_bot_z[col.name]
+                if col.name in _cs_bot_new_top_z and _cs_bot_new_top_z[col.name] > p_bot_z + 200.0:
+                    p_top_z = _cs_bot_new_top_z[col.name]
+            p_bot = [round(rc.p_bot_mm[0], 2), round(rc.p_bot_mm[1], 2), round(p_bot_z, 2)]
             p_top = [round(rc.p_top_mm[0], 2), round(rc.p_top_mm[1], 2), round(p_top_z, 2)]
 
             columns_out.append({

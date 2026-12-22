@@ -148,6 +148,22 @@ class BasePlateProjectSummary:
         }
 
 
+def _detect_col_is_cft(col: ColumnData) -> bool:
+    """تشخیص هوشمند ستون CFT (پر از بتن) از روی نام مقطع، متریال یا زیرشکل‌های Section Designer در ETABS."""
+    sn_u = str(col.section_name or "").upper()
+    if any(k in sn_u for k in ("CFT", "CFST", "CONC", "FILLED", "-C25", "-C30", "-C35", "-C40", "-C45", "-C50", "-C60")):
+        return True
+    sec = col.section
+    if sec is not None:
+        if "CONC" in str(getattr(sec, "material_name", "") or "").upper():
+            return True
+        for sub in (getattr(sec, "sd_subshapes", None) or []):
+            s_txt = " ".join(str(v) for v in (sub.values() if isinstance(sub, dict) else [sub])).upper()
+            if any(ck in s_txt for ck in ("CONC", "C25", "C30", "C35", "C40", "C45", "C50", "REBAR")):
+                return True
+    return False
+
+
 def _find_braces_at_column_bottom(col: ColumnData, snap: StructuralModelSnapshot) -> List[BraceData]:
     bx, by, bz = col.coord_i if col.coord_i[2] <= col.coord_j[2] else col.coord_j
     hits: List[BraceData] = []
@@ -230,6 +246,7 @@ def run_base_plate_typification(
             gov_combo=gov_d["gov_combo"],
             demand_source=gov_d["source"],
             is_demand_critical_weld=gov_d["is_demand_critical_weld"],
+            detected_is_cft=_detect_col_is_cft(rep_col),
         )
 
         st_counts: Dict[str, int] = {}
@@ -282,6 +299,7 @@ def run_base_plate_typification(
                 "col_height_m": h_eff, "brace_horiz_kN": max_br_h,
                 "gov_combo": gov_d["gov_combo"], "demand_source": gov_d["source"],
                 "is_demand_critical_weld": gov_d["is_demand_critical_weld"],
+                "detected_is_cft": _detect_col_is_cft(rep_col),
             },
         )
         summary.types.append(grp)
@@ -351,6 +369,7 @@ def override_base_plate_type(
         gov_combo=str(env["gov_combo"]),
         demand_source=str(env["demand_source"]),
         is_demand_critical_weld=bool(env["is_demand_critical_weld"]),
+        detected_is_cft=env.get("detected_is_cft", None),
     )
     new_res.is_custom_override = (not reset_to_auto)
     grp.design_result = new_res

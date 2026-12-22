@@ -120,6 +120,7 @@ class BasePlateParams:
     override_stiffener_height_mm: float = 0.0
     override_shear_key_profile: str = ""
     override_shear_key_length_mm: float = 0.0
+    override_is_cft: str = "AUTO"           # "AUTO" | "YES" | "NO"
 
     @classmethod
     def from_dict(cls, d: Optional[Dict[str, Any]]) -> "BasePlateParams":
@@ -1377,13 +1378,23 @@ def design_single_base_plate(
     gov_combo: str = "Manual/Envelope",
     demand_source: str = "Direct",
     is_demand_critical_weld: bool = True,
+    detected_is_cft: Optional[bool] = None,
 ) -> BasePlateDesignResult:
     """
     طراحی کامل و خودکار یک کف‌ستون (اندازه‌گذاری B×D، تعادل اتکا، ضخامت ورق/سخت‌کننده،
     میل‌مهارها با اندرکنش برش+کشش+خمش موضعی، کلید برشی و جوش‌ها).
     قرارداد: Pu_kN > 0 فشاری، Pu_kN < 0 کششی.
     """
-    is_cft = ("CFT" in section_name.upper()) or ("CFST" in section_name.upper())
+    _ov_cft = str(getattr(bp_params, "override_is_cft", "AUTO") or "AUTO").strip().upper()
+    if _ov_cft == "YES":
+        is_cft = True
+    elif _ov_cft == "NO":
+        is_cft = False
+    elif detected_is_cft is not None:
+        is_cft = bool(detected_is_cft)
+    else:
+        _sn_u = str(section_name or "").upper()
+        is_cft = any(k in _sn_u for k in ("CFT", "CFST", "CONC", "FILLED", "-C25", "-C30", "-C35", "-C40", "-C45", "-C50", "-C60"))
     fam = "BOX" if is_cft else str(shape_family or "I").upper()
     is_pinned = (str(bp_params.fixity_mode or "FIXED").upper() == "PINNED")
     meth = str(bp_params.bearing_method or "UNIFORM").upper()

@@ -137,6 +137,7 @@
             <button class="nav-btn" data-page="staircase"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M3 19h5v-4h4v-4h4V7h5"/><path class="ic-acc" d="M3 21l18-12"/></svg><span>راه‌پله<br/>فولادی</span></button>
             <button class="nav-btn" data-page="composite"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M2 11l3-3h3l2 3h4l2-3h3l3 3"/><path d="M2 5h20v6"/><path class="ic-acc" d="M7 11V7M12 11V7M17 11V7M5 7h4M10 7h4M15 7h4"/><path d="M9 13h6v8H9zM6 13h12M6 21h12"/></svg><span>سقف مختلط<br/>و ستون CFT</span></button>
             <button class="nav-btn" data-page="baseplate"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M8.5 3v12M15.5 3v12"/><rect class="ic-acc" x="3.5" y="15" width="17" height="2.6"/><path d="M2 19h20"/><path class="ic-acc" d="M6 13v8M18 13v8M8.5 9L5 15M15.5 9l3.5 6"/></svg><span>طراحی کف‌ستون<br/>Base Plate</span></button>
+            <button class="nav-btn" data-page="colsplice"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M7 2v9M17 2v9M6 13v9M18 13v9"/><path class="ic-acc" d="M4.5 8h15v8h-15z"/><line class="ic-acc" x1="3" y1="12" x2="21" y2="12"/></svg><span>وصله ستون‌ها<br/>Column Splice</span></button>
           </div>
           <div class="cad-rgroup-cap">اجزای ویژه، سقف و شالوده</div>
         </div>
@@ -210,6 +211,7 @@
               <button class="cad-tree-btn" data-page="staircase"><span>راه‌پله فولادی</span><span class="cad-tree-badge">09</span></button>
               <button class="cad-tree-btn" data-page="composite"><span>سقف مختلط و CFT</span><span class="cad-tree-badge">10</span></button>
               <button class="cad-tree-btn" data-page="baseplate"><span>کف‌ستون (Base Plate)</span><span class="cad-tree-badge">11</span></button>
+              <button class="cad-tree-btn" data-page="colsplice"><span>وصله ستون (Column Splice)</span><span class="cad-tree-badge">12</span></button>
             </div>
           </details>
 
@@ -1771,7 +1773,7 @@
         <div class="card">
           <div class="subtabs">
             <button class="subtab-btn active" id="btnBpSubtabProject" onclick="App.switchSubtab(this,'bp-tab-project')">۱. طراحی خودکار، ویرایش تکی و تیپ‌بندی پروژه</button>
-            <button class="subtab-btn" id="btnBpSubtabManual" onclick="App.switchSubtab(this,'bp-tab-manual')">۲. ماشین‌حساب دستی تک‌ستون (مثال‌های فصل ۱۷ اصغری)</button>
+            <button class="subtab-btn" id="btnBpSubtabManual" onclick="App.switchSubtab(this,'bp-tab-manual')">۲. طراحی دستی و سریع تک‌ستون (Standalone Design)</button>
             <button class="subtab-btn" id="btnBpSubtabPlan" onclick="App.switchSubtab(this,'bp-tab-plan');BasePlateUI.renderPlanSVG()">۳. پلان موقعیت کف‌ستون‌ها (Plan Locator)</button>
           </div>
 
@@ -1886,16 +1888,26 @@
 
           <!-- تب ۲: ماشین‌حساب دستی و مثال‌های کتاب اصغری -->
           <div id="bp-tab-manual" class="subtab-pane" style="display:none;">
-            <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
-              <span style="font-size:12px;color:var(--muted);">بارگذاری سریع مثال‌های فصل ۱۷ اصغری:</span>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-7')">مثال ۱۷-۷</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-9')">مثال ۱۷-۹ (لچکی)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-10')">مثال ۱۷-۱۰ (کششی)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-11')">مثال ۱۷-۱۱ (کلید برشی)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-12')">مثال ۱۷-۱۲ (باکس ۴طرفه)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-15')">مثال ۱۷-۱۵ (مثلثی)</button>
-              <button class="btn btn-outline" onclick="BasePlateUI.loadAsghariPreset('17-53')">شکل ۱۷-۵۳ (کششی مثلثی)</button>
-              <button class="btn btn-success" onclick="BasePlateUI.runManualCalc()">▶ محاسبه دستی</button>
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:8px;">
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
+                <span style="font-size:12px;color:#7dd3fc;font-weight:700;">قالب آماده سریع:</span>
+                <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('fixed-ipb')">ستون IPB گیردار (لچکی‌دار)</button>
+                <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('cft-biaxial')">ستون باکس / CFT سنگین ۴طرفه</button>
+                <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('pinned-light')">ستون مفصلی سبک</button>
+                <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('shear-key')">برش بالا + کلید برشی</button>
+                <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('uplift')">ستون تحت کشش (Uplift)</button>
+                <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('custom')">↺ ورودی آزاد</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <div class="field"><label>تکیه‌گاه:</label>
+                  <select id="bpManFixity" style="width:118px;">
+                    <option value="BIAXIAL_FIXED" selected>گیردار دوطرفه</option>
+                    <option value="FIXED">گیردار یک‌طرفه</option>
+                    <option value="PINNED">مفصلی (Pinned)</option>
+                  </select>
+                </div>
+                <button class="btn btn-success" onclick="BasePlateUI.runManualCalc()">▶ طراحی و کنترل کف‌ستون</button>
+              </div>
             </div>
             <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
               <div class="field"><label>مقطع:</label><input type="text" id="bpManSec" value="IPB300" class="ltr" style="width:92px;"/></div>
@@ -1923,7 +1935,7 @@
             </div>
             <div class="grid-5-7">
               <div style="display:flex;flex-direction:column;gap:8px;">
-                <div id="bpManTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">دکمه «▶ محاسبه دستی» یا یکی از مثال‌های اصغری را بزنید</div>
+                <div id="bpManTitle" style="font-weight:700;font-size:12.5px;color:#38bdf8;">مقطع و نیروهای پای ستون (Pu, Mux, Muy, Vx, Vy) را وارد کرده و «▶ طراحی و کنترل کف‌ستون» را بزنید</div>
                 <div class="table-wrap" style="max-height:300px;">
                   <table>
                     <thead><tr><th>کنترل آیین‌نامه‌ای (LRFD)</th><th>بند</th><th>تقاضا / ظرفیت</th><th>نتیجه</th></tr></thead>
@@ -1947,6 +1959,233 @@
             </div>
             <div id="bpPlanSelectionInfo" style="font-size:12px;color:#7dd3fc;margin-bottom:8px;">روی هر ستون در پلان کلیک کنید تا شماره ستون، مقطع و مشخصات کف‌ستون نمایش داده شود.</div>
             <div id="bpPlanSvgHost" class="svg-box" style="height:520px;min-height:520px;">پلان کف‌ستون‌ها اینجا نمایش داده می‌شود</div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- ==================== صفحه ۱۲: طراحی و تیپ‌بندی وصله ستون‌ها (Column Splice) ==================== -->
+      <section id="page-colsplice" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">طراحی، تیپ‌بندی و دیتیلینگ وصله ستون‌ها (Column Splices — LRFD)</div>
+            <div class="page-sub">مبحث دهم ۱۴۰۱ (بندهای ۱۰-۲-۹-۵، ۱۰-۳-۲-۱۲، ۱۰-۳-۳-۳-۱۱، ۱۰-۳-۵-۷-۸ C-SMF) — مستقیم CJP + پوششی جوشی/پیچی + کله‌قندی ۱:۶</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-primary" id="btnRunCsDesign" onclick="ColumnSpliceUI.runDesign()">▶ اسکن و طراحی وصله ستون‌ها</button>
+            <button class="btn btn-outline" onclick="ColumnSpliceUI.exportWord()">📄 Word (OMML)</button>
+            <button class="btn btn-outline" onclick="ColumnSpliceUI.exportExcel()">📊 Excel</button>
+            <button class="btn btn-outline" onclick="ColumnSpliceUI.exportDXF()">📐 DXF (S-11)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs" style="margin-bottom:10px;">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'cs-tab-project')">۱. طراحی کل پروژه و تیپ‌بندی (CS-1..N)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'cs-tab-manual')">۲. طراحی دستی و سریع تک‌وصله (Standalone Design)</button>
+          </div>
+
+          <!-- زیرتب ۱: پروژه -->
+          <div id="cs-tab-project" class="subtab-pane active">
+            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div class="field"><label>روش وصله:</label>
+                <select id="csMethod" style="width:155px;">
+                  <option value="AUTO" selected>هوشمند (AUTO — CJP لرزه‌ای)</option>
+                  <option value="DIRECT_CJP">مستقیم CJP + پشت‌بند</option>
+                  <option value="INDIRECT_WELDED">غیرمستقیم پوششی جوشی</option>
+                  <option value="INDIRECT_BOLTED">غیرمستقیم پوششی پیچی</option>
+                </select>
+              </div>
+              <div class="field"><label>سیستم لرزه‌ای:</label>
+                <select id="csSeismicSys" style="width:130px;">
+                  <option value="SMF" selected>SMF / C-SMF</option>
+                  <option value="IMF">IMF (متوسط)</option>
+                  <option value="OMF">OMF (معمولی)</option>
+                  <option value="SCBF">SCBF (همگرا ویژه)</option>
+                  <option value="EBF">EBF (واگرا)</option>
+                  <option value="OCBF">OCBF (همگرا معمولی)</option>
+                  <option value="NON_SEISMIC">غیرلرزه‌ای (۱۰-۲-۹-۶)</option>
+                </select>
+              </div>
+              <div class="field"><label>مبنای محاسبه:</label>
+                <select id="csDesignBasis" style="width:140px;">
+                  <option value="EXACT" selected>دقیق (تحلیلی + آیین‌نامه)</option>
+                  <option value="APPROX_CAPACITY">تقریبی ظرفیتی</option>
+                </select>
+              </div>
+              <div class="field"><label>محل اجرا:</label>
+                <select id="csLocation" style="width:115px;">
+                  <option value="FIELD" selected>کارگاهی (Field)</option>
+                  <option value="SHOP">کارخانه‌ای (Shop)</option>
+                </select>
+              </div>
+              <div class="field"><label>فولاد ورق:</label>
+                <select id="csPlateSteel" style="width:105px;">
+                  <option value="240" selected>ST37 (240)</option>
+                  <option value="355">ST52 (355)</option>
+                </select>
+              </div>
+              <div class="field"><label>الکترود:</label>
+                <select id="csElectrode" style="width:76px;">
+                  <option value="E70" selected>E70</option>
+                  <option value="E60">E60</option>
+                  <option value="E80">E80</option>
+                </select>
+              </div>
+              <div class="field"><label>پیچ:</label>
+                <select id="csBoltGrade" style="width:78px;">
+                  <option value="10.9" selected>10.9</option>
+                  <option value="8.8">8.8</option>
+                  <option value="A490">A490</option>
+                  <option value="A325">A325</option>
+                </select>
+              </div>
+              <div class="field"><label>عملکرد پیچ:</label>
+                <select id="csBoltMode" style="width:128px;">
+                  <option value="SLIP_CRITICAL" selected>لغزش بحرانی</option>
+                  <option value="PRE_TENSIONED">اتکایی پیش‌تنیده</option>
+                </select>
+              </div>
+              <div class="field"><label>آستانه کله‌قندی (mm):</label><input type="number" id="csTaperThresh" value="25" min="12" max="60" class="ltr" style="width:62px;" /></div>
+              <div class="field"><label>طبقه:</label><select id="csStoryFilter" style="width:120px;"><option value="ALL">همه طبقات</option></select></div>
+              <label class="chk"><input type="checkbox" id="csInclude12m" /> افزودن وصله دوره‌ای شاخه ۱۲m</label>
+              <label class="chk"><input type="checkbox" id="csAllowBearing" /> لحاظ ۵۰٪ اتکای مستقیم (غیرلرزه‌ای)</label>
+            </div>
+
+            <div class="kpi-row" style="margin-bottom:10px;">
+              <div class="kpi info"><div class="k-lbl">کل موقعیت‌های وصله</div><div class="k-val" id="csKpiTotal">-</div></div>
+              <div class="kpi"><div class="k-lbl">تعداد تیپ‌ها (CS)</div><div class="k-val" id="csKpiTypes">-</div></div>
+              <div class="kpi warn"><div class="k-lbl">کله‌قندی ۱:۶</div><div class="k-val" id="csKpiTaper">-</div></div>
+              <div class="kpi"><div class="k-lbl">انتقال CFT→Box</div><div class="k-val" id="csKpiCft">-</div></div>
+              <div class="kpi ok"><div class="k-lbl">قبول / رد</div><div class="k-val" id="csKpiOk">-</div></div>
+              <div class="kpi"><div class="k-lbl">وزن کل فولاد وصله‌ها</div><div class="k-val" id="csKpiWeight">-</div></div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:12px;margin-bottom:12px;">
+              <div class="card" style="margin:0;padding:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <div>
+                    <strong id="csSelTitle" style="font-size:13px;color:var(--accent);">نمای ۳بعدی تعاملی وصله ستون</strong>
+                    <div id="csSelSubtitle" style="font-size:11px;color:var(--muted);">ابتدا دکمه «▶ اسکن و طراحی وصله ستون‌ها» را بزنید.</div>
+                  </div>
+                </div>
+                <div id="cs3dHost" class="svg-box" style="height:390px;min-height:390px;">نمای ۳بعدی و ۲بعدی وصله ستون اینجا نمایش داده می‌شود</div>
+              </div>
+
+              <div class="card" style="margin:0;padding:10px;display:flex;flex-direction:column;gap:8px;">
+                <div style="background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:8px;padding:8px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <strong style="font-size:12px;color:#38bdf8;">🔧 ویرایش و بازکنترل تکی تیپ انتخاب‌شده</strong>
+                    <div style="display:flex;gap:6px;">
+                      <button class="btn btn-success" style="padding:3px 10px;font-size:11px;" onclick="ColumnSpliceUI.applySingleOverride()">✔ اعمال دستی</button>
+                      <button class="btn btn-outline" style="padding:3px 8px;font-size:11px;" onclick="ColumnSpliceUI.resetSingleOverride()">↺ خودکار</button>
+                    </div>
+                  </div>
+                  <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
+                    <div class="field"><label>روش:</label>
+                      <select id="csOvMethod" style="width:122px;">
+                        <option value="DIRECT_CJP">CJP مستقیم</option>
+                        <option value="INDIRECT_WELDED">پوششی جوشی</option>
+                        <option value="INDIRECT_BOLTED">پوششی پیچی</option>
+                      </select>
+                    </div>
+                    <div class="field"><label>محل:</label>
+                      <select id="csOvLoc" style="width:88px;"><option value="FIELD">FIELD</option><option value="SHOP">SHOP</option></select>
+                    </div>
+                    <div class="field"><label>الکترود:</label>
+                      <select id="csOvElec" style="width:68px;"><option value="E70">E70</option><option value="E60">E60</option><option value="E80">E80</option></select>
+                    </div>
+                    <div class="field"><label>ت.بال(mm):</label><input type="number" id="csOvFlT" placeholder="خودکار" class="ltr" style="width:62px;" /></div>
+                    <div class="field"><label>aw بال:</label><input type="number" id="csOvFlAw" placeholder="خودکار" class="ltr" style="width:58px;" /></div>
+                    <div class="field"><label>ت.جان:</label><input type="number" id="csOvWebT" placeholder="خودکار" class="ltr" style="width:58px;" /></div>
+                    <div class="field"><label>پیچ:</label>
+                      <select id="csOvBoltName" style="width:74px;">
+                        <option value="">خودکار</option><option value="M20">M20</option><option value="M22">M22</option>
+                        <option value="M24">M24</option><option value="M27">M27</option><option value="M30">M30</option><option value="M36">M36</option>
+                      </select>
+                    </div>
+                    <div class="field"><label>گرید:</label>
+                      <select id="csOvBoltGrade" style="width:68px;"><option value="10.9">10.9</option><option value="8.8">8.8</option><option value="A490">A490</option><option value="A325">A325</option></select>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="csWarningsBox" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:6px 9px;font-size:11.5px;color:#fcd34d;"></div>
+
+                <div class="table-wrap" style="max-height:230px;overflow:auto;">
+                  <table>
+                    <thead><tr><th>کنترل آیین‌نامه‌ای</th><th>مرجع</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th><th>توضیحات</th></tr></thead>
+                    <tbody id="csChecksBody"><tr><td colspan="7" style="text-align:center;color:var(--muted);">یک تیپ وصله را از جدول پایین انتخاب کنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;gap:6px;">
+                <button id="btnCsTabTypes" class="btn btn-primary" style="padding:4px 12px;font-size:11.5px;" onclick="ColumnSpliceUI.switchBottomTab('types')">📋 لیست تیپ‌های وصله ستون (CS)</button>
+                <button id="btnCsTabMembers" class="btn btn-outline" style="padding:4px 12px;font-size:11.5px;" onclick="ColumnSpliceUI.switchBottomTab('members')">📍 فهرست تمام موقعیت‌های ستون‌ها</button>
+              </div>
+              <input type="text" id="csSearch" placeholder="جستجوی تیپ (مثلاً CS-1) یا مقطع ستون..." oninput="ColumnSpliceUI.renderTable()" style="width:280px;" />
+            </div>
+            <div class="table-wrap" style="max-height:280px;overflow:auto;">
+              <table>
+                <thead id="csTableHead"></thead>
+                <tbody id="csTableBody"><tr><td colspan="12" style="text-align:center;color:var(--muted);">برای شروع دکمه «▶ اسکن و طراحی وصله ستون‌ها» را بزنید.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- زیرتب ۲: طراحی دستی تک‌وصله (Standalone) -->
+          <div id="cs-tab-manual" class="subtab-pane" style="display:none;">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:8px;">
+              <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
+                <span style="font-size:12px;color:#7dd3fc;font-weight:700;">قالب آماده سریع:</span>
+                <button class="btn btn-outline btn-sm" onclick="ColumnSpliceUI.loadAsghariPreset('15-40')">ستون H پوششی جوشی (+ پرکننده)</button>
+                <button class="btn btn-outline btn-sm" onclick="ColumnSpliceUI.loadAsghariPreset('15-41')">ستون باکس پوششی جوشی</button>
+                <button class="btn btn-outline btn-sm" onclick="ColumnSpliceUI.loadAsghariPreset('bolted-imf')">ستون H پیچی لرزه‌ای (IMF)</button>
+                <button class="btn btn-outline btn-sm" onclick="ColumnSpliceUI.loadAsghariPreset('cjp-taper')">ستون CFT مستقیم CJP + کله‌قندی ۱:۶</button>
+                <button class="btn btn-outline btn-sm" onclick="ColumnSpliceUI.loadAsghariPreset('15-42')">طراحی ظرفیتی سریع (بدون نیرو)</button>
+              </div>
+              <button class="btn btn-success" onclick="ColumnSpliceUI.runManualCalc()">▶ طراحی و کنترل وصله</button>
+            </div>
+            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div class="field"><label>مقطع:</label><select id="csmShape" style="width:82px;"><option value="I">I / H</option><option value="BOX">BOX / CFT</option></select></div>
+              <div class="field"><label>روش:</label><select id="csmMethod" style="width:130px;"><option value="INDIRECT_WELDED">پوششی جوشی</option><option value="INDIRECT_BOLTED">پوششی پیچی</option><option value="DIRECT_CJP">CJP مستقیم</option></select></div>
+              <div class="field"><label>سیستم:</label><select id="csmSys" style="width:118px;"><option value="NON_SEISMIC">غیرلرزه‌ای</option><option value="OMF">OMF</option><option value="IMF">IMF</option><option value="SMF">SMF</option><option value="C_SMF">C-SMF</option><option value="SCBF">SCBF</option></select></div>
+              <div class="field"><label>مبنا:</label><select id="csmBasis" style="width:110px;"><option value="EXACT">دقیق</option><option value="APPROX_CAPACITY">تقریبی</option></select></div>
+              <div class="field"><label>پایین d/bf/tf/tw:</label>
+                <input type="number" id="csmDBot" value="340" class="ltr" style="width:58px;" />
+                <input type="number" id="csmBfBot" value="300" class="ltr" style="width:58px;" />
+                <input type="number" id="csmTfBot" value="21.5" step="0.5" class="ltr" style="width:52px;" />
+                <input type="number" id="csmTwBot" value="12" step="0.5" class="ltr" style="width:48px;" />
+              </div>
+              <div class="field"><label>بالا d/bf/tf/tw:</label>
+                <input type="number" id="csmDTop" value="300" class="ltr" style="width:58px;" />
+                <input type="number" id="csmBfTop" value="300" class="ltr" style="width:58px;" />
+                <input type="number" id="csmTfTop" value="19" step="0.5" class="ltr" style="width:52px;" />
+                <input type="number" id="csmTwTop" value="11" step="0.5" class="ltr" style="width:48px;" />
+              </div>
+              <div class="field"><label>Nu (kN):</label><input type="number" id="csmNu" value="1500" class="ltr" style="width:72px;" /></div>
+              <div class="field"><label>Mu (kN·m):</label><input type="number" id="csmMu" value="180" class="ltr" style="width:68px;" /></div>
+              <div class="field"><label>Vu (kN):</label><input type="number" id="csmVu" value="240" class="ltr" style="width:64px;" /></div>
+              <div class="field"><label>H (m):</label><input type="number" id="csmH" value="4.0" step="0.1" class="ltr" style="width:56px;" /></div>
+              <div class="field"><label>Fy ستون:</label><input type="number" id="csmFyCol" value="240" class="ltr" style="width:58px;" /></div>
+              <div class="field"><label>الکترود:</label><select id="csmElec" style="width:68px;"><option value="E60">E60</option><option value="E70" selected>E70</option><option value="E80">E80</option></select></div>
+              <div class="field"><label>پیچ:</label><select id="csmBoltGrade" style="width:68px;"><option value="10.9" selected>10.9</option><option value="8.8">8.8</option><option value="A490">A490</option></select></div>
+              <div class="field"><label>عملکرد پیچ:</label><select id="csmBoltMode" style="width:118px;"><option value="SLIP_CRITICAL" selected>لغزش بحرانی</option><option value="PRE_TENSIONED">اتکایی</option></select></div>
+            </div>
+            <div id="csmSummaryBanner" style="padding:8px 12px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);margin-bottom:10px;font-size:12.5px;">مشخصات دو ستون و نیروهای درز وصله را وارد کرده و روی «▶ طراحی و کنترل وصله» کلیک کنید.</div>
+            <div id="csmWarningsBox" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:6px 9px;font-size:11.5px;color:#fcd34d;margin-bottom:10px;"></div>
+            <div style="display:grid;grid-template-columns:1fr 1.15fr;gap:12px;">
+              <div id="csm3dHost" class="svg-box" style="height:380px;min-height:380px;">پیش‌نمایش ۳بعدی و ۲بعدی طراحی دستی وصله</div>
+              <div class="table-wrap" style="max-height:360px;overflow:auto;">
+                <table>
+                  <thead><tr><th>کنترل آیین‌نامه‌ای</th><th>مرجع</th><th>نیاز</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th><th>توضیحات</th></tr></thead>
+                  <tbody id="csmChecksBody"><tr><td colspan="7" style="text-align:center;color:var(--muted);">-</td></tr></tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -1985,102 +2224,6 @@
           <div class="field"><label>ادغام طبقات تیپ:</label><input type="checkbox" id="dxfGrpTyp" checked /></div>
         </div>
 
-        <div class="card toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;border-color:rgba(56,189,248,0.45);">
-          <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
-            <strong style="font-size:12px;color:#38bdf8;">مدل سه‌بعدی BIM استاندارد IFC4 (Tekla Structures &amp; Autodesk Revit):</strong>
-            <div class="field"><label>محدوده طبقات:</label>
-              <select id="ifcStoryFilter" style="width:140px;">
-                <option value="ALL" selected>کل ساختمان (همه طبقات)</option>
-              </select>
-            </div>
-            <label class="chk"><input type="checkbox" id="ifcGrid" checked /> آکس‌بندی (IfcGrid)</label>
-            <label class="chk"><input type="checkbox" id="ifcCopeRbs" checked /> برش‌های Cope و RBS</label>
-            <label class="chk"><input type="checkbox" id="ifcGusset" checked /> ورق گاست مهاربند</label>
-            <label class="chk"><input type="checkbox" id="ifcFlyBrace" checked /> مهار جانبی تیر (Fly-Brace)</label>
-            <label class="chk"><input type="checkbox" id="ifcWebStiff" checked /> سخت‌کننده جان تیر</label>
-            <label class="chk"><input type="checkbox" id="ifcRigid" checked /> ورق‌های اتصالات صلب</label>
-            <label class="chk"><input type="checkbox" id="ifcSimple" checked /> اتصالات مفصلی (جوشی/پیچی)</label>
-            <label class="chk"><input type="checkbox" id="ifcPz" checked /> ورق‌های چشمه اتصال</label>
-            <label class="chk"><input type="checkbox" id="ifcBolts" checked /> پیچ‌های سه‌بعدی</label>
-            <label class="chk"><input type="checkbox" id="ifcWelds" checked /> جوش‌های سه‌بعدی (Fillet/CJP)</label>
-            <label class="chk"><input type="checkbox" id="ifcClashMarkers" /> نشانگر تداخل‌ها در ۳بعدی</label>
-            <label class="chk"><input type="checkbox" id="ifcStair" checked /> راهپله</label>
-            <label class="chk"><input type="checkbox" id="ifcBasePlates" checked /> کف‌ستون‌ها (Base Plates)</label>
-            <label class="chk"><input type="checkbox" id="ifcSlabs" checked /> بتن سقف و دال طبقات</label>
-            <div class="field"><label>سیستم سقف:</label>
-              <select id="ifcSlabType" style="width:195px;" onchange="App.onSlabTypeChange()">
-                <option value="COMPOSITE_DECK" selected>عرشه فولادی (S.A.P. 75-305)</option>
-                <option value="CHROMITE_JOIST">تیرچه کرومیت + یونولیت</option>
-                <option value="CONCRETE_JOIST">تیرچه بلوک بتنی پاشنه‌دار</option>
-                <option value="WAFFLE_SLAB">دال مجوف دوطرفه (وافل)</option>
-                <option value="SOLID_SLAB">دال بتنی توپر (Solid Slab)</option>
-              </select>
-            </div>
-          </div>
-          <div id="slabParamBar" class="toolbar" style="gap:8px;flex-wrap:wrap;padding:6px 10px;border:1px solid rgba(56,189,248,0.28);border-radius:8px;background:rgba(15,23,42,0.45);margin-top:4px;">
-            <span style="font-size:11.5px;color:#7dd3fc;font-weight:700;">⚙ پارامترهای سقف Tekla:</span>
-            <label class="chk" style="color:#34d399;font-weight:600;" title="در صورت فعال بودن، گام و نوع برشگیر (گل‌میخ یا ناودانی) دقیقاً از محاسبات منوی ۱۰ خوانده می‌شود"><input type="checkbox" id="spUseCompMenu" checked onchange="App.onUseCompMenuToggle()" /> استفاده از محاسبات منوی ۱۰</label>
-            <div class="field" data-slabsys="COMPOSITE_DECK,CHROMITE_JOIST,CONCRETE_JOIST,WAFFLE_SLAB,SOLID_SLAB">
-              <label>بتن رویه/دال (mm):</label><input type="number" id="spToppingMm" value="60" min="45" max="350" step="5" style="width:62px;" />
-            </div>
-            <div class="field" data-slabsys="COMPOSITE_DECK">
-              <label>قطر گل‌میخ:</label>
-              <select id="spStudDiam" style="width:68px;"><option value="16">Ø16</option><option value="19" selected>Ø19</option><option value="22">Ø22</option></select>
-            </div>
-            <div class="field" data-slabsys="COMPOSITE_DECK">
-              <label>فاصله گل‌میخ (mm):</label><input type="number" id="spStudSpace" value="305" min="150" max="1220" step="5" style="width:68px;" />
-            </div>
-            <div class="field" data-slabsys="COMPOSITE_DECK">
-              <label>طول گل‌میخ (mm):</label><input type="number" id="spStudLen" value="115" min="80" max="150" step="5" style="width:64px;" />
-            </div>
-            <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
-              <label>گام تیرچه (mm):</label><input type="number" id="spJoistPitch" value="500" min="400" max="850" step="25" style="width:68px;" />
-            </div>
-            <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
-              <label>ارتفاع تیرچه (mm):</label><input type="number" id="spJoistH" value="200" min="150" max="350" step="10" style="width:68px;" />
-            </div>
-            <div class="field" data-slabsys="CONCRETE_JOIST" style="display:none;">
-              <label>میلگرد بالا/پایین:</label>
-              <select id="spJoistTopBar" style="width:68px;"><option value="10">Ø10</option><option value="12" selected>Ø12</option><option value="14">Ø14</option><option value="16">Ø16</option></select>
-            </div>
-            <div class="field" data-slabsys="CHROMITE_JOIST,CONCRETE_JOIST" style="display:none;">
-              <label>زیگزاگ:</label>
-              <select id="spJoistZzBar" style="width:64px;"><option value="8" selected>Ø8</option><option value="10">Ø10</option><option value="12">Ø12</option></select>
-            </div>
-            <div class="field" data-slabsys="WAFFLE_SLAB" style="display:none;">
-              <label>گام وافل (mm):</label><input type="number" id="spWafflePitch" value="800" min="600" max="1000" step="50" style="width:68px;" />
-            </div>
-            <div class="field" data-slabsys="WAFFLE_SLAB" style="display:none;">
-              <label>عرض/ارتفاع عصب:</label>
-              <input type="number" id="spWaffleW" value="150" min="100" max="220" step="10" style="width:56px;" />×
-              <input type="number" id="spWaffleH" value="220" min="160" max="380" step="10" style="width:56px;" />
-            </div>
-            <button class="btn btn-info" style="padding:4px 10px;font-size:11.5px;" onclick="App.updateSlabsOnlyTekla()">🔄 فقط آپدیت سریع سقف در Tekla</button>
-          </div>
-          <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-info" id="btnExportIfc4" onclick="App.exportIFC4()">🏗 خروجی BIM سه‌بعدی (IFC4 — Tekla / Revit)</button>
-            <button class="btn btn-warn" onclick="App.runBimClashCheck()">🔍 بررسی تداخل‌های سازه‌ای و ناحیه حفاظت‌شده (Clash Check)</button>
-            <button class="btn btn-success" onclick="App.sendToTeklaLive()">⚡ ارسال بومی به Tekla Structures</button>
-            <span id="bimClashBadge" class="pill info" style="display:none;">-</span>
-          </div>
-          <div id="bimClashReportBox" style="display:none;width:100%;margin-top:8px;max-height:260px;overflow:auto;border:1px solid rgba(244,63,94,0.35);border-radius:8px;background:rgba(15,23,42,0.75);padding:6px;">
-            <table style="width:100%;font-size:11.5px;border-collapse:collapse;">
-              <thead><tr style="color:#fda4af;border-bottom:1px solid rgba(148,163,184,0.25);">
-                <th>کد</th><th>شدت</th><th>طبقه</th><th>نوع تداخل</th><th>المان‌ها</th><th>توضیح و پیشنهاد اصلاح</th>
-              </tr></thead>
-              <tbody id="bimClashTbody"></tbody>
-            </table>
-          </div>
-          <div id="ifcProgressWrap" style="display:none;width:100%;margin-top:4px;">
-            <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#7dd3fc;margin-bottom:4px;">
-              <span id="ifcProgressText">در حال آماده‌سازی...</span>
-              <strong id="ifcProgressPct" class="ltr">0%</strong>
-            </div>
-            <div style="width:100%;height:7px;background:rgba(15,23,42,0.85);border-radius:6px;overflow:hidden;border:1px solid rgba(56,189,248,0.35);">
-              <div id="ifcProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#0ea5e9,#22c55e);transition:width 0.25s ease;"></div>
-            </div>
-          </div>
-        </div>
 
         <div class="kpi-row">
           <div class="kpi info"><div class="k-lbl">کل شیت‌های مصرفی</div><div class="k-val" id="kpiBomSheets">-</div></div>
@@ -2280,6 +2423,8 @@
 <script src="composite_ui.js"></script>
 <script src="base_plate_3d.js"></script>
 <script src="base_plate_ui.js"></script>
+<script src="column_splice_3d.js"></script>
+<script src="column_splice_ui.js"></script>
 <script src="building_3d.js"></script>
 <script src="cad_workbench.js"></script>
 <script src="app.js"></script>

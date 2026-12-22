@@ -475,6 +475,12 @@ class NestingOptimizer:
         snap: Optional[StructuralModelSnapshot] = None,
         ends_per_beam: int = 2,
         simple_summary: Optional[Any] = None,
+        simple_bolted_summary: Optional[Any] = None,
+        continuous_summary: Optional[Any] = None,
+        base_plate_summary: Optional[Any] = None,
+        column_splice_summary: Optional[Any] = None,
+        gusset_results: Optional[List[Any]] = None,
+        beam_bracing_results: Optional[List[Any]] = None,
     ) -> Tuple[List[PlatePiece], List[AnglePiece], Dict[str, int]]:
         """استخراج تمام ورق‌ها، نبشی‌ها و پیچ‌های پروژه با ضریب تکرار دقیق."""
         plates: List[PlatePiece] = []
@@ -630,6 +636,131 @@ class NestingOptimizer:
                             quantity=tot_q,
                         ))
 
+        # ۴) اتصالات ساده پیچی (Simple Bolted — ورق‌ها، نبشی‌ها و پیچ‌های پرمقاومت)
+        if simple_bolted_summary is not None and getattr(simple_bolted_summary, "types", None):
+            import re as _re_sb
+            for grp in simple_bolted_summary.types:
+                dr = grp.design_result
+                n_ends = int(getattr(grp, "end_count", 0) or 0)
+                if dr is None or n_ends <= 0:
+                    continue
+                tid = grp.type_id
+                g = dr.geometry or {}
+                for item in (dr.bom_items or []):
+                    cat = str(item.get("category", "")).upper()
+                    tot_q = int(item.get("qty", 1) or 1) * n_ends
+                    if tot_q <= 0:
+                        continue
+                    nm = str(item.get("item", "Part"))
+                    l_mm = float(item.get("length_mm", 0.0) or 0.0)
+                    w_mm = float(item.get("width_mm", 0.0) or 0.0)
+                    t_mm = float(item.get("thickness_mm", 0.0) or 0.0)
+                    if cat == "PLATE" and t_mm > 0 and l_mm > 10 and w_mm > 10:
+                        tag = nm.split("(")[0].strip().replace(" ", "_")[:24]
+                        plates.append(PlatePiece(f"{tid}:{tag}", tid, "SIMPLE_BOLTED_PL", t_mm, max(l_mm, w_mm), min(l_mm, w_mm), tot_q))
+                    elif cat in ("ANGLE", "TEE") and l_mm > 10:
+                        m_a = _re_sb.search(r"\b(L\d+[x×]\d+(?:[x×]\d+)?)", nm, flags=_re_sb.I)
+                        prof = m_a.group(1).upper().replace("×", "x") if m_a else nm.split("(")[0].strip()[:22]
+                        nums = [float(x) for x in _re_sb.findall(r"\d+(?:\.\d+)?", prof)]
+                        angles.append(AnglePiece(tid, prof, l_mm, nums[-1] if len(nums) >= 2 else 8.0, nums[0] if nums else 80.0, tot_q))
+                    elif cat == "BOLT":
+                        m_b = _re_sb.search(r"(M\d+)", nm, flags=_re_sb.I)
+                        b_lbl = f"{m_b.group(1).upper()}-{dr.bolt_grade}" if m_b else f"{nm[:14]}-{dr.bolt_grade}"
+                        bolts[b_lbl] = bolts.get(b_lbl, 0) + tot_q
+
+        # ۵) اتصالات پیوسته تیر روی تیر (Continuous Beam-Over-Beam — ورق‌های بال، سخت‌کننده و نبشی جان)
+        if continuous_summary is not None and getattr(continuous_summary, "types", None):
+            import re as _re_cb
+            for grp in continuous_summary.types:
+                dr = grp.design_result
+                n_cnt = int(getattr(grp, "crossing_count", 0) or getattr(grp, "member_count", 0) or 0)
+                if dr is None or n_cnt <= 0:
+                    continue
+                tid = grp.type_id
+                for item in (dr.bom_items or []):
+                    cat = str(item.get("category", "")).upper()
+                    tot_q = int(item.get("qty", 1) or 1) * n_cnt
+                    if tot_q <= 0:
+                        continue
+                    nm = str(item.get("item", "Part"))
+                    l_mm = float(item.get("length_mm", 0.0) or 0.0)
+                    w_mm = float(item.get("width_mm", 0.0) or 0.0)
+                    t_mm = float(item.get("thickness_mm", 0.0) or 0.0)
+                    if cat == "PLATE" and t_mm > 0 and l_mm > 10 and w_mm > 10:
+                        tag = nm.split("(")[0].strip().replace(" ", "_")[:24]
+                        plates.append(PlatePiece(f"{tid}:{tag}", tid, "CONTINUOUS_PL", t_mm, max(l_mm, w_mm), min(l_mm, w_mm), tot_q))
+                    elif cat == "ANGLE" and l_mm > 10:
+                        m_a = _re_cb.search(r"\b(L\d+[x×]\d+(?:[x×]\d+)?)", nm, flags=_re_cb.I)
+                        prof = m_a.group(1).upper().replace("×", "x") if m_a else nm.split("(")[0].strip()[:22]
+                        nums = [float(x) for x in _re_cb.findall(r"\d+(?:\.\d+)?", prof)]
+                        angles.append(AnglePiece(tid, prof, l_mm, nums[-1] if len(nums) >= 2 else 8.0, nums[0] if nums else 80.0, tot_q))
+
+        # ۶) کف‌ستون‌ها (Base Plates — ورق کف‌ستون، سخت‌کننده‌ها و ورق‌های انتهایی میل‌مهار)
+        if base_plate_summary is not None and getattr(base_plate_summary, "types", None):
+            for grp in base_plate_summary.types:
+                r = grp.design_result
+                qty_c = int(getattr(grp, "member_count", 0) or 0)
+                if r is None or qty_c <= 0:
+                    continue
+                tid = grp.type_id
+                plates.append(PlatePiece(f"{tid}:BASE_PLATE", tid, "BASE_PLATE", float(r.tp_mm), max(float(r.B_mm), float(r.D_mm)), min(float(r.B_mm), float(r.D_mm)), qty_c))
+                if r.has_stiffeners and int(r.stiffener_count_total or 0) > 0 and float(r.stiffener_thk_mm or 0) > 0:
+                    b1 = max(50.0, 0.5 * (float(r.B_mm) - float(r.col_d_mm)))
+                    hs = max(120.0, float(r.stiffener_height_mm or 250.0))
+                    plates.append(PlatePiece(f"{tid}:BP_STIFF", tid, "BP_STIFFENER", float(r.stiffener_thk_mm), max(b1, hs), min(b1, hs), qty_c * int(r.stiffener_count_total)))
+                if str(r.anchor_end_type or "").startswith("HEADED") and int(r.n_anchors_total or 0) > 0:
+                    w_hd = max(110.0, float(r.anchor_diam_draw_mm or 24.0) * 4.5)
+                    t_hd = 20.0 if float(r.anchor_diam_draw_mm or 24.0) > 28.0 else 15.0
+                    plates.append(PlatePiece(f"{tid}:ANCHOR_HEAD", tid, "ANCHOR_HEAD_PL", t_hd, w_hd, w_hd, qty_c * int(r.n_anchors_total)))
+                anc_k = f"ANCHOR-Ø{int(round(float(r.anchor_diam_draw_mm or 24.0)))}-{r.anchor_grade}"
+                bolts[anc_k] = bolts.get(anc_k, 0) + qty_c * int(r.n_anchors_total or 0)
+
+        # ۷) وصله ستون‌ها (Column Splices — ورق‌های پوششی بال/جان، پرکننده، پشت‌بند، درپوش CFT و کله‌قندی ۱:۶ + پیچ‌ها)
+        if column_splice_summary is not None and getattr(column_splice_summary, "types", None):
+            for grp in column_splice_summary.types:
+                r = grp.design_result
+                qty_s = int(getattr(grp, "member_count", 0) or 0)
+                if r is None or qty_s <= 0:
+                    continue
+                tid = grp.type_id
+                meth = str(r.splice_method or "DIRECT_CJP").upper()
+                if r.has_taper_1_6 and float(r.taper_length_mm or 0) >= 80.0:
+                    t_tap = max(12.0, float(r.tf_top_mm or 20.0))
+                    n_f = 4 if str(r.shape_family).upper() == "BOX" else 2
+                    w_t = max(float(r.d_bot_mm), float(r.bf_bot_mm))
+                    plates.append(PlatePiece(f"{tid}:TAPER_1_6", tid, "SPLICE_TAPER", t_tap, max(float(r.taper_length_mm), w_t), min(float(r.taper_length_mm), w_t), qty_s * n_f))
+                if bool(getattr(r, "is_cft_to_steel", False)):
+                    plates.append(PlatePiece(f"{tid}:CFT_CAP", tid, "SPLICE_CFT_CAP", 20.0, max(float(r.d_bot_mm), float(r.bf_bot_mm)), min(float(r.d_bot_mm), float(r.bf_bot_mm)), qty_s))
+                if meth != "DIRECT_CJP":
+                    if float(r.flange_plate_t_mm or 0) > 0 and float(r.flange_plate_b_mm or 0) > 20:
+                        lf = max(120.0, 2.0 * float(r.flange_plate_L_half_mm or 250.0))
+                        plates.append(PlatePiece(f"{tid}:FL_COVER", tid, "SPLICE_FLANGE", float(r.flange_plate_t_mm), max(lf, float(r.flange_plate_b_mm)), min(lf, float(r.flange_plate_b_mm)), qty_s * 2))
+                    if float(r.flange_filler_t_mm or 0) >= 4.0 and float(r.flange_filler_b_mm or 0) > 20:
+                        plates.append(PlatePiece(f"{tid}:FL_FILLER", tid, "SPLICE_FILLER", float(r.flange_filler_t_mm), max(float(r.flange_filler_L_mm or 250.0), float(r.flange_filler_b_mm)), min(float(r.flange_filler_L_mm or 250.0), float(r.flange_filler_b_mm)), qty_s * 2))
+                    if float(r.web_plate_t_mm or 0) > 0 and float(r.web_plate_b_mm or 0) > 20:
+                        lw = max(120.0, 2.0 * float(r.web_plate_L_half_mm or 200.0))
+                        plates.append(PlatePiece(f"{tid}:WEB_COVER", tid, "SPLICE_WEB", float(r.web_plate_t_mm), max(lw, float(r.web_plate_b_mm)), min(lw, float(r.web_plate_b_mm)), qty_s * 2))
+                    if meth == "INDIRECT_BOLTED" and int(r.total_bolts_per_splice or 0) > 0:
+                        bk = f"{r.bolt_name}-{r.bolt_grade}"
+                        bolts[bk] = bolts.get(bk, 0) + qty_s * int(r.total_bolts_per_splice)
+
+        # ۸) ورق‌های گاست مهاربند و مهار جانبی (Fly-Brace)
+        if gusset_results:
+            for gs in gusset_results:
+                tg = float(getattr(gs, "t_gusset_mm", 0.0) or 0.0)
+                lg = float(getattr(gs, "l_gusset_mm", 0.0) or 0.0)
+                wg = float(getattr(gs, "w_gusset_mm", 0.0) or 0.0)
+                if tg > 0 and lg > 40 and wg > 40:
+                    nm = str(getattr(gs, "brace_name", "BR"))
+                    plates.append(PlatePiece(f"GUS:{nm}", nm, "BRACE_GUSSET", tg, max(lg, wg), min(lg, wg), 2))
+        if beam_bracing_results:
+            for fb in beam_bracing_results:
+                n_fb = int(getattr(fb, "n_fly_braces", 0) or 0)
+                if n_fb > 0:
+                    prof = str(getattr(fb, "angle_profile", "L50x5") or "L50x5")
+                    l_fb = float(getattr(fb, "fly_brace_length_mm", 700.0) or 700.0)
+                    angles.append(AnglePiece(str(getattr(fb, "beam_name", "FB")), prof, l_fb, 5.0, 50.0, n_fb))
+
         return plates, angles, bolts
 
     def _suggest_consolidations(
@@ -715,10 +846,25 @@ class NestingOptimizer:
         ends_per_beam: int = 2,
         angle_bar_length_mm: float = 6000.0,
         simple_summary: Optional[Any] = None,
+        simple_bolted_summary: Optional[Any] = None,
+        continuous_summary: Optional[Any] = None,
+        base_plate_summary: Optional[Any] = None,
+        column_splice_summary: Optional[Any] = None,
+        gusset_results: Optional[List[Any]] = None,
+        beam_bracing_results: Optional[List[Any]] = None,
     ) -> ProjectBOMReport:
-        """اجرای کامل BOM، چیدمان ۲بعدی شیت‌ها، چیدمان نبشی و بهینه‌سازی تجمیع ضخامت‌ها."""
+        """اجرای کامل BOM، چیدمان ۲بعدی شیت‌ها، چیدمان نبشی و بهینه‌سازی تجمیع ضخامت‌ها برای تمام ماژول‌ها."""
         with debug_step("تولید لیستوفر (BOM) و بهینه‌سازی چیدمان شیت (2D Nesting)", "Nesting"):
-            plates, angles, bolts = self.extract_bom(typ_summary, pz_results, snap, ends_per_beam=ends_per_beam, simple_summary=simple_summary)
+            plates, angles, bolts = self.extract_bom(
+                typ_summary, pz_results, snap, ends_per_beam=ends_per_beam,
+                simple_summary=simple_summary,
+                simple_bolted_summary=simple_bolted_summary,
+                continuous_summary=continuous_summary,
+                base_plate_summary=base_plate_summary,
+                column_splice_summary=column_splice_summary,
+                gusset_results=gusset_results,
+                beam_bracing_results=beam_bracing_results,
+            )
 
             grouped: Dict[float, List[PlatePiece]] = {}
             for pc in plates:

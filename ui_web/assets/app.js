@@ -94,6 +94,7 @@ window.App = (() => {
         if (key === 'staircase' && window.StairUI) StairUI.onPageOpen();
         if (key === 'composite' && window.CompositeUI) CompositeUI.onPageOpen();
         if (key === 'baseplate' && window.BasePlateUI) BasePlateUI.onPageOpen();
+        if (key === 'colsplice' && window.ColumnSpliceUI) ColumnSpliceUI.onPageOpen();
         if (window.CadWorkbench) CadWorkbench.syncNavUI(key);
       });
     });
@@ -1378,6 +1379,7 @@ window.App = (() => {
       include_welds: $('ifcWelds') ? $('ifcWelds').checked : true,
       include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
       include_base_plates: $('ifcBasePlates') ? $('ifcBasePlates').checked : true,
+      include_column_splices: $('ifcColumnSplices') ? $('ifcColumnSplices').checked : true,
       include_clash_markers: $('ifcClashMarkers') ? $('ifcClashMarkers').checked : false,
     };
 

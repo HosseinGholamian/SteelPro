@@ -1,5 +1,125 @@
 {
-  "ok": false,
-  "error": "[Errno 13] Permission denied: 'Report\\\\TeklaLink\\\\tekla_progress.json.tmp'",
-  "traceback": "Traceback (most recent call last):\n  File \"D:\\uni\\fooladProject\\SteelConnPro\\tekla_link\\worker.py\", line 719, in main\n    stats = execute_send_frame(payload, rt, progress_file=prog_path)\n  File \"D:\\uni\\fooladProject\\SteelConnPro\\tekla_link\\worker.py\", line 527, in execute_send_frame\n    sc_st = apply_all_simple_connections_native(\n        rt, simple_items, part_by_scp_id=part_obj_by_id,\n    ...<3 lines>...\n        neighbor_flange_cuts=payload.get(\"neighbor_flange_cuts\") or [],\n    )\n  File \"D:\\uni\\fooladProject\\SteelConnPro\\tekla_link\\conn_simple_native.py\", line 1581, in apply_all_simple_connections_native\n    progress_cb(\n    ~~~~~~~~~~~^\n        pct,\n        ^^^^\n        f\"ساخت بومی اتصالات مفصلی ({idx+1}/{n_tot} | برش Cope:{stats.cope_cuts}، ورق:{stats.plates}، نبشی:{stats.angles}، پیچ:{stats.bolt_groups})...\",\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\n  File \"D:\\uni\\fooladProject\\SteelConnPro\\tekla_link\\worker.py\", line 433, in _prog\n    _write_json_atomic(progress_file, {\"running\": True, \"done\": False, \"pct\": int(pct), \"msg\": msg})\n    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\uni\\fooladProject\\SteelConnPro\\tekla_link\\worker.py\", line 35, in _write_json_atomic\n    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding=\"utf-8\")\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\User\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\pathlib\\_local.py\", line 555, in write_text\n    return PathBase.write_text(self, data, encoding, errors, newline)\n           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\User\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\pathlib\\_abc.py\", line 651, in write_text\n    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:\n         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\User\\AppData\\Local\\Programs\\Python\\Python313\\Lib\\pathlib\\_local.py\", line 537, in open\n    return io.open(self, mode, buffering, encoding, errors, newline)\n           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nPermissionError: [Errno 13] Permission denied: 'Report\\\\TeklaLink\\\\tekla_progress.json.tmp'\n"
+  "ok": true,
+  "stats": {
+    "tekla_version": "2023 Service Pack 8",
+    "model_name": "New model.db1",
+    "model_path": "D:\\uni\\fooladProject\\autocadtest\\teklamodeltest\\New model",
+    "bin_dir": "D:\\Program Files\\Tekla Structure\\2023.0\\bin",
+    "story_filter": "ALL",
+    "grid_created": false,
+    "columns": 0,
+    "roof_caps": 0,
+    "cantilever_end_plates": 11,
+    "beams": 0,
+    "braces": 0,
+    "reused_members": 14422,
+    "simple_connections": {
+      "total_requested": 15614,
+      "built_ends": 15614,
+      "cope_cuts": 14814,
+      "plates": 47918,
+      "angles": 16050,
+      "bolt_groups": 0,
+      "welds": 73027,
+      "skipped_missing_part": 0,
+      "skipped_free_end": 0,
+      "replaced_old": 75670,
+      "by_family": {
+        "SIMPLE_STIFF_SEAT": 928,
+        "SIMPLE_2L": 7223,
+        "SIMPLE_SKEW_TEE": 1341,
+        "SIMPLE_TEE": 5366,
+        "SIMPLE_1L": 748,
+        "SIMPLE_SEAT": 8
+      }
+    },
+    "rigid_and_pz": {
+      "rigid_requested": 3938,
+      "rigid_built": 3938,
+      "rbs_cuts": 0,
+      "weld_access_cuts": 4038,
+      "rigid_plates": 23904,
+      "rigid_bolts": 17853,
+      "rigid_welds": 11814,
+      "pz_joints_built": 1257,
+      "pz_plates": 2514,
+      "pz_welds": 2514,
+      "replaced_old": 26418,
+      "by_type": {
+        "TREE_SPLICE": 2019,
+        "BFP": 1919
+      }
+    },
+    "continuous_connections": {
+      "total_requested": 40,
+      "built_crossings": 40,
+      "alt1_built": 34,
+      "alt2_built": 6,
+      "plates": 500,
+      "angles": 160,
+      "cope_cuts": 92,
+      "welds": 886,
+      "replaced_old": 500,
+      "skipped_missing_part": 0
+    },
+    "bracing_and_flybrace": {
+      "gussets_requested": 630,
+      "gussets_built": 630,
+      "gussets_chevron": 208,
+      "gussets_corner": 422,
+      "flybraces_requested": 304,
+      "flybraces_built": 304,
+      "flybrace_angles": 341,
+      "flybrace_plates": 1282,
+      "web_stiff_beams": 2,
+      "web_stiff_plates": 8,
+      "welds": 5824,
+      "replaced_old": 4989
+    },
+    "floor_slabs": {
+      "slab_system": "SOLID_SLAB",
+      "source": "ETABS_AREA",
+      "concrete_material_used": "C25/30",
+      "bays_requested": 4293,
+      "concrete_plates": 4293,
+      "deck_sheets": 0,
+      "deck_notched_for_rigid": 0,
+      "joists_or_ribs": 0,
+      "blocks_or_studs": 72533,
+      "replaced_old": 172922
+    },
+    "staircases": {
+      "staircases_built": 3,
+      "story_flights_built": 105,
+      "stringer_segments": 1698,
+      "miter_cuts": 2100,
+      "landing_beams": 105,
+      "plates_and_angles": 5880,
+      "slabs_and_steps": 2888,
+      "railing_members": 1860,
+      "bolts_and_welds": 8178,
+      "replaced_old": 13749
+    },
+    "base_plates": {
+      "requested": 84,
+      "built": 84,
+      "plates": 2764,
+      "anchors": 1572,
+      "stiffeners": 1028,
+      "shear_keys": 78,
+      "welds": 3804,
+      "replaced_old": 4922
+    },
+    "column_splices": {
+      "requested": 304,
+      "built": 304,
+      "plates": 1288,
+      "taper_plates": 584,
+      "bolt_groups": 0,
+      "welds": 2182,
+      "replaced_old": 0
+    },
+    "failed": 0,
+    "elapsed_sec": 21915.21
+  }
 }

@@ -197,7 +197,7 @@ def export_dxf_package(
             from reports.dxf.sheet_base_plates import build_base_plate_dxf_sheets
             doc_bp = create_standard_dxf_doc(units_mm=True)
             mgr_bp = A1SheetManager(doc_bp, scale=10.0, project_name=project_name, consultant_name=opts.consultant_name)
-            n_bp = build_base_plate_dxf_sheets(mgr_bp, base_plate_summary, sheet_code_prefix="S-10")
+            n_bp = build_base_plate_dxf_sheets(mgr_bp, base_plate_summary, sheet_code_prefix="S-10", snap=snap)
             if n_bp > 0:
                 fp = out_path / "07_Base_Plates_S10.dxf"
                 doc_bp.saveas(fp)

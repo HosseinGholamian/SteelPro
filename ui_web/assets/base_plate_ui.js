@@ -460,13 +460,12 @@ window.BasePlateUI = (() => {
 
   function loadAsghariPreset(code) {
     const map = {
-      '17-7':  { sec: 'IPB300',   fam: 'I',   d: 300, bf: 300, tf: 19, tw: 11, pu: 2400, mx: 96,   my: 0,   vx: 45,    vy: 0, fc: 20, h: 700,  loc: 'EDGE',   c: 100,  grade: 'S240', meth: 'UNIFORM',    B: 500, D: 500, edge: 50, st: 'NEVER',  sk: 'NEVER',  pat: 'TWO_SIDED' },
-      '17-9':  { sec: 'H360x350', fam: 'I',   d: 360, bf: 350, tf: 30, tw: 30, pu: 2100, mx: 672,  my: 0,   vx: 345,   vy: 0, fc: 25, h: 1500, loc: 'CENTER', c: 3000, grade: 'CK45', meth: 'UNIFORM',    B: 650, D: 650, edge: 65, st: 'AUTO',   sk: 'NEVER',  pat: 'TWO_SIDED' },
-      '17-10': { sec: 'H230x200', fam: 'I',   d: 230, bf: 200, tf: 15, tw: 15, pu: -420, mx: 88.2, my: 0,   vx: 45,    vy: 0, fc: 25, h: 800,  loc: 'CORNER', c: 0,    grade: 'CK45', meth: 'UNIFORM',    B: 450, D: 450, edge: 55, st: 'NEVER',  sk: 'NEVER',  pat: 'TWO_SIDED' },
-      '17-11': { sec: 'H290x250', fam: 'I',   d: 290, bf: 250, tf: 20, tw: 20, pu: 0,    mx: 360,  my: 0,   vx: 112.5, vy: 0, fc: 25, h: 1200, loc: 'CENTER', c: 2000, grade: 'CK45', meth: 'UNIFORM',    B: 600, D: 600, edge: 60, st: 'NEVER',  sk: 'ALWAYS', pat: 'TWO_SIDED' },
-      '17-12': { sec: 'BOX264x270',fam:'BOX', d: 264, bf: 270, tf: 15, tw: 15, pu: 600,  mx: 180,  my: 90,  vx: 105,   vy: 0, fc: 20, h: 600,  loc: 'CENTER', c: 750,  grade: 'S240', meth: 'UNIFORM',    B: 500, D: 500, edge: 60, st: 'ALWAYS', sk: 'NEVER',  pat: 'PERIMETER_4' },
-      '17-15': { sec: 'H360x350', fam: 'I',   d: 360, bf: 350, tf: 30, tw: 30, pu: 2100, mx: 672,  my: 0,   vx: 345,   vy: 0, fc: 25, h: 1500, loc: 'CENTER', c: 3000, grade: 'CK45', meth: 'TRIANGULAR', B: 650, D: 650, edge: 65, st: 'NEVER',  sk: 'NEVER',  pat: 'PERIMETER_4' },
-      '17-53': { sec: 'H230x200', fam: 'I',   d: 230, bf: 200, tf: 15, tw: 15, pu: -420, mx: 88.2, my: 0,   vx: 45,    vy: 0, fc: 25, h: 800,  loc: 'CORNER', c: 0,    grade: 'CK45', meth: 'TRIANGULAR', B: 450, D: 450, edge: 55, st: 'NEVER',  sk: 'NEVER',  pat: 'TWO_SIDED' },
+      'fixed-ipb':    { sec: 'IPB360',       fam: 'I',   d: 360, bf: 300, tf: 22.5, tw: 12.5, pu: 2200, mx: 480, my: 140, vx: 220, vy: 80,  fc: 25, loc: 'CENTER', c: 1500, grade: 'CK45', meth: 'UNIFORM', B: 0, D: 0, edge: 0, st: 'AUTO',   sk: 'AUTO',   pat: 'AUTO',        fix: 'BIAXIAL_FIXED' },
+      'cft-biaxial':  { sec: 'CFT-60x60x2.5',fam: 'BOX', d: 600, bf: 600, tf: 25,   tw: 25,   pu: 6500, mx: 1450,my: 950, vx: 420, vy: 280, fc: 30, loc: 'CENTER', c: 2000, grade: 'CK45', meth: 'UNIFORM', B: 0, D: 0, edge: 0, st: 'ALWAYS', sk: 'AUTO',   pat: 'PERIMETER_4', fix: 'BIAXIAL_FIXED' },
+      'pinned-light': { sec: 'IPB260',       fam: 'I',   d: 260, bf: 260, tf: 17.5, tw: 10,   pu: 1200, mx: 0,   my: 0,   vx: 65,  vy: 30,  fc: 25, loc: 'CENTER', c: 1200, grade: 'S240', meth: 'UNIFORM', B: 0, D: 0, edge: 0, st: 'NEVER',  sk: 'NEVER',  pat: 'TWO_SIDED',   fix: 'PINNED' },
+      'shear-key':    { sec: 'BOX450x450x25',fam: 'BOX', d: 450, bf: 450, tf: 25,   tw: 25,   pu: 2800, mx: 620, my: 220, vx: 580, vy: 180, fc: 25, loc: 'CENTER', c: 1500, grade: 'CK45', meth: 'UNIFORM', B: 0, D: 0, edge: 0, st: 'AUTO',   sk: 'ALWAYS', pat: 'PERIMETER_4', fix: 'BIAXIAL_FIXED' },
+      'uplift':       { sec: 'IPB300',       fam: 'I',   d: 300, bf: 300, tf: 19,   tw: 11,   pu: -550, mx: 160, my: 0,   vx: 95,  vy: 0,   fc: 25, loc: 'EDGE',   c: 400,  grade: 'CK45', meth: 'UNIFORM', B: 0, D: 0, edge: 0, st: 'AUTO',   sk: 'AUTO',   pat: 'TWO_SIDED',   fix: 'FIXED' },
+      'custom':       { sec: 'BOX400x400x20',fam: 'BOX', d: 400, bf: 400, tf: 20,   tw: 20,   pu: 1500, mx: 250, my: 100, vx: 120, vy: 50,  fc: 25, loc: 'CENTER', c: 1500, grade: 'CK45', meth: 'UNIFORM', B: 0, D: 0, edge: 0, st: 'AUTO',   sk: 'AUTO',   pat: 'AUTO',        fix: 'BIAXIAL_FIXED' },
     };
     const p = map[code];
     if (!p) return;
@@ -477,7 +476,8 @@ window.BasePlateUI = (() => {
     set('bpManFc', p.fc); set('bpManLoc', p.loc); set('bpManC', p.c); set('bpManGrade', p.grade);
     set('bpManMeth', p.meth); set('bpManB', p.B); set('bpManDpl', p.D); set('bpManEdge', p.edge);
     set('bpManStiff', p.st); set('bpManSk', p.sk); set('bpManPattern', p.pat || 'AUTO');
-    runManualCalc();
+    if ($('bpManFixity') && p.fix) $('bpManFixity').value = p.fix;
+    if (code !== 'custom') runManualCalc();
   }
 
   async function runManualCalc() {
@@ -499,7 +499,7 @@ window.BasePlateUI = (() => {
       edge_clearance_c_mm: Number($('bpManC').value) || 500,
       anchor_grade: $('bpManGrade').value || 'CK45',
       bearing_method: $('bpManMeth').value || 'UNIFORM',
-      fixity_mode: myVal > 0.1 ? 'BIAXIAL_FIXED' : 'FIXED',
+      fixity_mode: $('bpManFixity') ? $('bpManFixity').value : (myVal > 0.1 ? 'BIAXIAL_FIXED' : 'FIXED'),
       anchor_layout_pattern: $('bpManPattern') ? $('bpManPattern').value : 'AUTO',
       override_B_mm: Number($('bpManB').value) || 0,
       override_D_mm: Number($('bpManDpl').value) || 0,
