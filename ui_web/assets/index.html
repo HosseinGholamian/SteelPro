@@ -65,6 +65,7 @@
         <button class="cad-rtab" data-rtab="rtab-conn">اتصالات قاب</button>
         <button class="cad-rtab" data-rtab="rtab-special">اعضای ویژه و کف‌ستون</button>
         <button class="cad-rtab" data-rtab="rtab-export">نقشه‌ها، گزارش و BIM</button>
+        <button class="cad-rtab" data-rtab="rtab-standalone">طراحی و کنترل تکی (بدون ETABS)</button>
       </div>
 
       <div class="cad-tabbar-tools">
@@ -143,6 +144,21 @@
         </div>
       </div>
 
+      <!-- تب ۵: استودیوی طراحی و کنترل تکی (بدون نیاز به ETABS) -->
+      <div id="rtab-standalone" class="cad-rpanel">
+        <div class="cad-rgroup">
+          <div class="cad-rgroup-btns">
+            <button class="nav-btn" data-page="standalone"><svg class="cad-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path class="ic-acc" d="M7 8h10M7 12h6M7 16h8"/></svg><span>استودیوی تکی<br/>(کل ۱۰ ماژول)</span></button>
+            <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('RIGID_MOMENT')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M4 3v18M8 3v18M8 9h13v6H8"/><path class="ic-acc" d="M8 7h8v2H8zM8 15h8v2H8z"/></svg><span>کنترل صلب<br/>WFP/BFP/RBS</span></button>
+            <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('SIMPLE_BOLTED')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M5 4v16M9 8h11v8H9"/><circle class="ic-acc" cx="12" cy="10" r="1.2"/><circle class="ic-acc" cx="12" cy="14" r="1.2"/></svg><span>کنترل مفصلی<br/>جوشی / پیچی</span></button>
+            <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('BASE_PLATE')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M8.5 3v12M15.5 3v12"/><rect class="ic-acc" x="3.5" y="15" width="17" height="2.6"/><path d="M2 19h20"/></svg><span>طراحی/کنترل<br/>کف‌ستون</span></button>
+            <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('COLUMN_SPLICE')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M7 2v9M17 2v9M6 13v9M18 13v9"/><path class="ic-acc" d="M4.5 8h15v8h-15z"/></svg><span>طراحی/کنترل<br/>وصله ستون</span></button>
+            <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('PANEL_ZONE')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M6 2v20M18 2v20M2 8h20M2 16h20"/><rect class="ic-acc" x="7" y="9" width="10" height="6"/></svg><span>چشمه اتصال<br/>و SCWB</span></button>
+          </div>
+          <div class="cad-rgroup-cap">ماشین‌حساب و کنترلر مستقل مهندس ناظر (بدون نیاز به فایل ETABS)</div>
+        </div>
+      </div>
+
       <!-- تب ۴: نقشه‌ها، گزارش و BIM -->
       <div id="rtab-export" class="cad-rpanel">
         <div class="cad-rgroup">
@@ -185,6 +201,13 @@
       </div>
       <div class="cad-exp-body">
         <div id="cadPaneExplorer">
+          <details class="cad-tree-sec" open>
+            <summary>طراحی و کنترل مستقل (بدون ETABS)</summary>
+            <div class="cad-tree-items">
+              <button class="cad-tree-btn" data-page="standalone"><span>استودیوی طراحی و کنترل ناظر</span><span class="cad-tree-badge">FREE</span></button>
+            </div>
+          </details>
+
           <details class="cad-tree-sec" open>
             <summary>مدل و نمای سازه</summary>
             <div class="cad-tree-items">
@@ -2428,6 +2451,42 @@
         </div>
       </section>
 
+
+      <!-- ==================== صفحه ۰۰: استودیوی طراحی و کنترل تکی (بدون نیاز به ETABS) ==================== -->
+      <section id="page-standalone" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">استودیوی مستقل طراحی و کنترل تکی (بدون نیاز به ETABS — LRFD مبحث دهم ۱۴۰۱)</div>
+            <div class="page-sub">طراحی خودکار یا کنترل دستی ابعاد موجود نقشه (حالت مهندس ناظر / کنترلر) برای کل ۱۰ خانواده اتصال و عضو فولادی با نمایشگر ۳بعدی و خروجی Word</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-primary" id="stBtnModeDesign" onclick="StandaloneUI.setMode('DESIGN')">⚡ حالت طراحی خودکار</button>
+            <button class="btn btn-outline" id="stBtnModeCheck" onclick="StandaloneUI.setMode('CHECK')">🔍 حالت کنترل ناظر (Check)</button>
+            <label class="chk" style="margin-left:6px;color:#4ade80;font-weight:700;"><input type="checkbox" id="stLiveUpdate" checked/> ⚡ آپدیت زنده</label>
+            <button class="btn btn-success" onclick="StandaloneUI.runCalc()">▶ اجرا و کنترل آیین‌نامه‌ای</button>
+            <button class="btn btn-outline" onclick="StandaloneUI.exportWord()">📄 گزارش Word تکی</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="stModTabs" class="subtabs" style="flex-wrap:wrap;margin-bottom:10px;"></div>
+          <div id="stFormHost" style="margin-bottom:10px;"></div>
+          <div id="stVerdictBanner" style="padding:9px 13px;border-radius:8px;border:1px solid var(--border);background:rgba(15,23,42,0.55);margin-bottom:10px;font-size:12.5px;">
+            مقطع، نیروها و (در حالت کنترل ناظر) ابعاد نقشه را وارد کرده و روی «▶ اجرا و کنترل آیین‌نامه‌ای» کلیک کنید.
+          </div>
+          <div id="stWarningsBox" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:7px 10px;font-size:11.5px;color:#fcd34d;margin-bottom:10px;"></div>
+          <div style="display:grid;grid-template-columns:1.05fr 1.15fr;gap:12px;">
+            <div id="st3dHost" class="svg-box" style="height:410px;min-height:410px;">پیش‌نمایش ۳بعدی و ۲بعدی اتصال</div>
+            <div class="table-wrap" style="max-height:410px;overflow:auto;">
+              <table>
+                <thead><tr><th>کنترل آیین‌نامه‌ای (LRFD)</th><th>مرجع</th><th>تقاضا</th><th>ظرفیت</th><th>D/C</th><th>نتیجه</th><th>توضیحات</th></tr></thead>
+                <tbody id="stChecksBody"><tr><td colspan="7" style="text-align:center;color:var(--muted);">-</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <!-- کنسول زنده لاگ و وضعیت -->
@@ -2578,6 +2637,7 @@
 <script src="base_plate_ui.js"></script>
 <script src="column_splice_3d.js"></script>
 <script src="column_splice_ui.js"></script>
+<script src="standalone_ui.js"></script>
 <script src="building_3d.js"></script>
 <script src="cad_workbench.js"></script>
 <script src="app.js"></script>

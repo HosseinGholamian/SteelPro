@@ -17,9 +17,11 @@ window.CadWorkbench = (() => {
     colsplice: 'rtab-special',
     bom: 'rtab-export',
     tekla: 'rtab-export',
+    standalone: 'rtab-standalone',
   };
 
   const QUICK_COMMANDS = [
+    { label: 'استودیوی طراحی و کنترل تکی ناظر (بدون ETABS — کل ۱۰ ماژول)', keys: 'standalone manual check ناظر کنترل تکی بدون ایتبس', tag: 'CHECK', run: () => openStandalone('RIGID_MOMENT') },
     { label: 'اتصال به ETABS و نگاشت بارها', keys: 'etabs connect load mapping اتصال بار', tag: 'MODEL', run: () => openPage('connect') },
     { label: 'بارگذاری Snapshot آفلاین (JSON)', keys: 'snapshot json open load باز کردن', tag: 'FILE', run: () => { openPage('connect'); if (window.App) App.loadSnapshot(); } },
     { label: 'Pre-Processor و کلونر استاندارد ۲۸۰۰', keys: 'preprocessor 2800 clone کلونر پیش پردازش', tag: 'MODEL', run: () => openPage('preprocessor') },
@@ -315,7 +317,12 @@ window.CadWorkbench = (() => {
 
   document.addEventListener('DOMContentLoaded', init);
 
-  return {
+  function openStandalone(modId) {
+    openPage('standalone');
+    if (window.StandaloneUI) StandaloneUI.onPageOpen(modId);
+  }
+
+  return { openStandalone,
     switchRibbonTab, toggleRibbonFold, openPage, openViewportMode, openDesignTab,
     syncNavUI, openSidePane, toggleExplorer, setTheme, toggleThemeMode,
     toggleFileMenu, closeFileMenu, filterQuickLaunch,

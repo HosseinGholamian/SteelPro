@@ -3290,3 +3290,39 @@ class SteelConnBridgeAPI:
             return _ok({"path": str(Path(out_p).resolve()), "sheets": n_sh})
         except Exception as exc:
             return _err(exc)
+    # ==========================================================================
+    # فاز ۵-۱: استودیوی مستقل طراحی و کنترل تکی (بدون نیاز به ETABS)
+    # ==========================================================================
+    def get_standalone_catalog(self) -> Dict[str, Any]:
+        try:
+            from design.standalone_studio import get_standalone_catalog
+            return _ok(get_standalone_catalog())
+        except Exception as exc:
+            return _err(exc)
+
+    def run_standalone_studio(self, module: str, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            from design.standalone_studio import run_standalone_calculation
+            res = run_standalone_calculation(str(module or "RIGID_MOMENT"), dict(payload or {}))
+            self._last_standalone_result = res
+            return _ok(res)
+        except Exception as exc:
+            self.log.error(f"خطا در استودیوی طراحی/کنترل تکی ({module}): {exc}")
+            return _err(exc)
+
+    def export_standalone_word_dialog(self) -> Dict[str, Any]:
+        try:
+            res = getattr(self, "_last_standalone_result", None)
+            if not res:
+                return _err("ابتدا یک محاسبه در استودیوی تکی اجرا کنید.")
+            from design.standalone_studio import export_standalone_word_docx
+            mod = str(res.get("module", "Standalone"))
+            fpath = self._save_file_dialog(f"{self.config.project_name}_{mod}_CheckReport.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            out = export_standalone_word_docx(res, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)

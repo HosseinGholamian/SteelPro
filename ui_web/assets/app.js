@@ -95,6 +95,7 @@ window.App = (() => {
         if (key === 'composite' && window.CompositeUI) CompositeUI.onPageOpen();
         if (key === 'baseplate' && window.BasePlateUI) BasePlateUI.onPageOpen();
         if (key === 'colsplice' && window.ColumnSpliceUI) ColumnSpliceUI.onPageOpen();
+        if (key === 'standalone' && window.StandaloneUI) StandaloneUI.onPageOpen();
         if (window.CadWorkbench) CadWorkbench.syncNavUI(key);
       });
     });

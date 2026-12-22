@@ -1669,7 +1669,12 @@ function _buildFlyBrace3D(item) {
         grid.scale.set(gScale, 1, gScale);
       }
 
-      this.orbit.setDefaults(built.radius || 2.5, Math.PI / 3.0, Math.PI / 4.2, new THREE.Vector3(0, 0, 0));
+      const _sameLive = (this.hostId === 'st3dHost' && this._lastLiveBuilder === this._threeBuilder && this._hasRenderedOnce);
+      this._lastLiveBuilder = this._threeBuilder;
+      this._hasRenderedOnce = true;
+      if (!_sameLive) {
+        this.orbit.setDefaults(built.radius || 2.5, Math.PI / 3.0, Math.PI / 4.2, new THREE.Vector3(0, 0, 0));
+      }
       this._buildLabelNodes(built.labels || []);
       this._resizeThree();
       this._updateLabelsProjection();
@@ -1873,7 +1878,7 @@ function _buildFlyBrace3D(item) {
 
   return {
     showConnection(hostId, grp) {
-      const vp = _getOrCreate(hostId, { supports3D: true, enableEditDrawer: true });
+      const vp = _getOrCreate(hostId, { supports3D: true, enableEditDrawer: hostId !== 'st3dHost' });
       vp.render({ svgHtml: SVGDrawers.drawConnection(grp), threeBuilder: _buildConnection3D, data: grp });
     },
     showPanelZone(hostId, row) {
@@ -1921,3 +1926,4 @@ function _buildFlyBrace3D(item) {
     },
   };
 })();
+window.ThreeViewers = ThreeViewers;
