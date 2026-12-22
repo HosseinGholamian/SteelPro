@@ -1523,20 +1523,33 @@ window.App = (() => {
     await sendToTeklaLive(true);
   }
 
+  function selectAllTeklaChecks(val) {
+    ['ifcGrid', 'tkColumns', 'tkBeams', 'tkBraces', 'ifcRigid', 'ifcPz', 'ifcSimple', 'tkContinuous',
+     'ifcGusset', 'ifcFlyBrace', 'ifcWebStiff', 'ifcBasePlates', 'ifcColumnSplices', 'ifcStair'].forEach((id) => {
+      if ($(id)) $(id).checked = Boolean(val);
+    });
+  }
+
   async function sendToTeklaLive(slabsOnly = false) {
     if (!window.pywebview || !window.pywebview.api) return;
     if (_teklaPollTimer) { toast('ارسال به Tekla هم‌اکنون در حال اجرا است...', 'warn'); return; }
     const opts = {
       story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
+      include_columns: $('tkColumns') ? $('tkColumns').checked : true,
+      include_beams: $('tkBeams') ? $('tkBeams').checked : true,
+      include_braces: $('tkBraces') ? $('tkBraces').checked : true,
       include_simple_connections: $('ifcSimple') ? $('ifcSimple').checked : true,
       include_rigid_connections: $('ifcRigid') ? $('ifcRigid').checked : true,
       include_panel_zones: $('ifcPz') ? $('ifcPz').checked : true,
+      include_continuous_connections: $('tkContinuous') ? $('tkContinuous').checked : true,
       include_gussets: $('ifcGusset') ? $('ifcGusset').checked : true,
       include_fly_braces: $('ifcFlyBrace') ? $('ifcFlyBrace').checked : true,
       include_web_stiffeners: $('ifcWebStiff') ? $('ifcWebStiff').checked : true,
       include_staircase: $('ifcStair') ? $('ifcStair').checked : true,
-      include_slabs: $('ifcSlabs') ? $('ifcSlabs').checked : true,
+      include_base_plates: $('ifcBasePlates') ? $('ifcBasePlates').checked : true,
+      include_column_splices: $('ifcColumnSplices') ? $('ifcColumnSplices').checked : true,
+      include_slabs: $('ifcSlabs') ? $('ifcSlabs').checked : false,
       slab_system: $('ifcSlabType') ? $('ifcSlabType').value : 'COMPOSITE_DECK',
       slab_params: _readSlabParams(),
       use_composite_menu_layouts: $('spUseCompMenu') ? $('spUseCompMenu').checked : true,
@@ -1578,8 +1591,18 @@ window.App = (() => {
             const bf = s.bracing_and_flybrace || {};
             const sl = s.floor_slabs || {};
             const stc = s.staircases || {};
+            const bp = s.base_plates || {};
+            const cs = s.column_splices || {};
             if (bar) bar.style.width = '100%'; if (pctEl) pctEl.textContent = '100%';
-            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | مفصلی:${sc.built_ends || 0}، صلب:${rc.rigid_built || 0}، چشمه:${rc.pz_joints_built || 0}، پیوسته:${cc.built_crossings || 0}، گاست:${bf.gussets_built || 0}، FlyBrace:${bf.flybraces_built || 0}، سقف:${sl.concrete_plates || 0}، راهپله:${stc.story_flights_built || 0}، Cope:${sc.cope_cuts || 0}، نبشی:${sc.angles || 0}، ورق:${sc.plates || 0}، پیچ:${sc.bolt_groups || 0}، جوش:${sc.welds || 0})`);
+            if ($('teklaStatsGrid')) {
+              $('teklaStatsGrid').style.display = '';
+              if ($('tkStatFrame')) $('tkStatFrame').textContent = `${s.columns || 0} / ${s.beams || 0} / ${s.braces || 0}`;
+              if ($('tkStatConns')) $('tkStatConns').textContent = `${rc.rigid_built || 0} / ${sc.built_ends || 0} / ${cc.built_crossings || 0}`;
+              if ($('tkStatBpCs')) $('tkStatBpCs').textContent = `${bp.built || 0} / ${cs.built || 0}`;
+              if ($('tkStatSpec')) $('tkStatSpec').textContent = `${bf.gussets_built || 0} / ${bf.flybraces_built || 0} / ${sl.concrete_plates || 0} / ${stc.story_flights_built || 0}`;
+              if ($('tkStatTime')) $('tkStatTime').textContent = `${s.elapsed_sec}s`;
+            }
+            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | صلب:${rc.rigid_built || 0}، مفصلی:${sc.built_ends || 0}، پیوسته:${cc.built_crossings || 0}، کف‌ستون:${bp.built || 0}، وصله ستون:${cs.built || 0}، سقف:${sl.concrete_plates || 0}، راهپله:${stc.story_flights_built || 0})`);
           }
         }
       } catch (e) {
@@ -1635,6 +1658,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
+    selectAllTeklaChecks, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
   };
 })();

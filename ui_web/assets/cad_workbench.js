@@ -16,6 +16,7 @@ window.CadWorkbench = (() => {
     baseplate: 'rtab-special',
     colsplice: 'rtab-special',
     bom: 'rtab-export',
+    tekla: 'rtab-export',
   };
 
   const QUICK_COMMANDS = [
@@ -35,9 +36,9 @@ window.CadWorkbench = (() => {
     { label: 'طراحی کف‌ستون (Base Plate / میل‌مهار / کلید برشی)', keys: 'base plate anchor shear key بیس پلیت کف ستون میل مهار', tag: 'BASE', run: () => openPage('baseplate') },
     { label: 'طراحی و تیپ‌بندی وصله ستون‌ها (CJP / پوششی / کله‌قندی ۱:۶)', keys: 'column splice cjp taper وصله ستون کله قندی', tag: 'SPLICE', run: () => openPage('colsplice') },
     { label: 'لیستوفر BOM، شیت برش CNC و خروجی‌ها', keys: 'bom nesting cutmap لیستوفر برش', tag: 'EXPORT', run: () => openPage('bom') },
-    { label: 'ارسال بومی مدل به Tekla Structures', keys: 'tekla bim api تکلا ارسال', tag: 'BIM', run: () => openPage('bom') },
+    { label: 'لینک بومی Tekla Structures (ارسال سریع و انتخاب اجزا)', keys: 'tekla bim api تکلا ارسال', tag: 'BIM', run: () => openPage('tekla') },
     { label: 'خروجی نقشه اتوکد DXF / دفترچه Word / Excel', keys: 'dxf autocad word excel اتوکد ورد اکسل', tag: 'EXPORT', run: () => openPage('bom') },
-    { label: 'تغییر تم روشن Tekla / تیره CAD', keys: 'theme dark light tekla تم روشن تیره', tag: 'UI', run: () => toggleThemeMode() },
+    { label: 'تغییر تم روشن / تیره', keys: 'theme dark light تم روشن تیره', tag: 'UI', run: () => toggleThemeMode() },
   ];
 
   let storiesCache = [];

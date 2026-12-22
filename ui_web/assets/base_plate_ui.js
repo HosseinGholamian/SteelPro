@@ -244,6 +244,7 @@ window.BasePlateUI = (() => {
     set('bpOvGrout', Math.round(r.grout_mm || 50));
     set('bpOvFixity', r.fixity_mode || 'BIAXIAL_FIXED');
     set('bpOvMethod', r.bearing_method || 'UNIFORM');
+    set('bpOvIsCft', r.is_cft ? 'YES' : 'NO');
     set('bpOvStiffMode', r.has_stiffeners ? 'ALWAYS' : 'NEVER');
     set('bpOvStiffTs', Math.round(r.stiffener_thk_mm || 20));
     set('bpOvStiffHs', Math.round(r.stiffener_height_mm || 300));
@@ -324,6 +325,7 @@ window.BasePlateUI = (() => {
       grout_thickness_mm: Number($('bpOvGrout').value) || 50,
       fixity_mode: $('bpOvFixity').value || 'BIAXIAL_FIXED',
       bearing_method: $('bpOvMethod').value || 'UNIFORM',
+      override_is_cft: $('bpOvIsCft') ? $('bpOvIsCft').value : 'AUTO',
       stiffener_mode: $('bpOvStiffMode').value || 'AUTO',
       override_stiffener_thk_mm: $('bpOvStiffMode').value === 'ALWAYS' ? (Number($('bpOvStiffTs').value) || 0) : 0,
       override_stiffener_height_mm: $('bpOvStiffMode').value === 'ALWAYS' ? (Number($('bpOvStiffHs').value) || 0) : 0,
@@ -506,6 +508,7 @@ window.BasePlateUI = (() => {
       override_edge_dist_mm: Number($('bpManEdge').value) || 0,
       stiffener_mode: $('bpManStiff').value || 'AUTO',
       shear_key_mode: $('bpManSk').value || 'AUTO',
+      override_is_cft: $('bpManIsCft') ? $('bpManIsCft').value : 'AUTO',
       grout_thickness_mm: 50,
     };
     const r = await _call('run_manual_base_plate_calc', [payload], 'در حال حل دستی کف‌ستون (LRFD)...');
