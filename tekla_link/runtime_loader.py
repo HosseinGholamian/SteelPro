@@ -87,13 +87,23 @@ def _find_running_tekla_exe_paths() -> List[Path]:
     return found
 
 
-def _candidate_bin_dirs(custom_bin_dir: Optional[str] = None) -> List[Path]:
-    """تولید لیست اولویت‌بندی‌شده پوشه‌های حاوی DLLهای Tekla Open API."""
+def _has_tekla_dlls(d: Path) -> bool:
+    try:
+        return (d / "Tekla.Structures.Model.dll").exists() and (d / "Tekla.Structures.dll").exists()
+    except OSError:
+        return False
+
+
+def _candidate_bin_dirs(custom_bin_dir: Optional[str] = None, scan_drives: bool = True) -> List[Path]:
+    """تولید لیست اولویت‌بندی‌شده پوشه‌های حاوی DLLهای Tekla Open API (مقاوم در برابر درایو/فلش خراب WinError 1392)."""
     cands: List[Path] = []
 
     def _add(p: Path) -> None:
-        if p.exists() and p.is_dir() and p not in cands:
-            cands.append(p)
+        try:
+            if p.exists() and p.is_dir() and p not in cands:
+                cands.append(p)
+        except OSError:
+            return
 
     # ۱) مسیر دستی یا متغیر محیطی (در صورت تنظیم کاربر)
     for raw in (custom_bin_dir, os.environ.get("TEKLA_BIN_DIR")):
@@ -113,25 +123,39 @@ def _candidate_bin_dirs(custom_bin_dir: Optional[str] = None) -> List[Path]:
         _add(parent.parent / "bin")
         _add(parent.parent / "bin" / "Net48Runtime")
 
-    # ۳) جستجوی پشتیبان در پوشه‌های استاندارد نصب تکلا روی درایوهای C, D, E
+    # اگر از مسیر دستی یا پروسس در حال اجرا پوشه معتبر پیدا شد، اصلاً نیازی به اسکن درایوها نیست!
+    if not scan_drives or any(_has_tekla_dlls(d) for d in cands):
+        return cands
+
+    # ۳) جستجوی پشتیبان در پوشه‌های استاندارد نصب تکلا روی درایوهای C..H (با محافظ OSError برای فلش/درایو خراب)
     if os.name == "nt":
-        for drv in ("C:", "D:", "E:"):
-            base = Path(f"{drv}/Program Files/Tekla Structures")
-            if base.exists():
-                # مرتب‌سازی از جدیدترین نسخه به قدیمی‌ترین
-                for ver_dir in sorted(base.iterdir(), reverse=True):
+        for drv in ("C:", "D:", "E:", "F:", "G:", "H:"):
+            try:
+                base = Path(f"{drv}/Program Files/Tekla Structures")
+                if not base.exists():
+                    continue
+                entries = sorted(base.iterdir(), reverse=True)
+            except OSError:
+                continue
+            for ver_dir in entries:
+                try:
                     if not ver_dir.is_dir():
                         continue
                     _add(ver_dir / "bin")
                     _add(ver_dir / "bin" / "Net48Runtime")
                     _add(ver_dir / "nt" / "bin")
+                except OSError:
+                    continue
     return cands
 
 
 def discover_tekla_bin_dir(custom_bin_dir: Optional[str] = None) -> Optional[Path]:
     """یافتن پوشه معتبر دارای Tekla.Structures.Model.dll و Tekla.Structures.dll."""
-    for d in _candidate_bin_dirs(custom_bin_dir):
-        if (d / "Tekla.Structures.Model.dll").exists() and (d / "Tekla.Structures.dll").exists():
+    for d in _candidate_bin_dirs(custom_bin_dir, scan_drives=False):
+        if _has_tekla_dlls(d):
+            return d
+    for d in _candidate_bin_dirs(custom_bin_dir, scan_drives=True):
+        if _has_tekla_dlls(d):
             return d
     return None
 
