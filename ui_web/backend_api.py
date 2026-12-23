@@ -2635,6 +2635,36 @@ class SteelConnBridgeAPI:
         except Exception as exc:
             return _err(exc)
 
+    def scan_or_lock_tekla_edits(
+        self,
+        action: str = "SCAN",
+        selected_stories: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """فاز ۶-۲: اسکن اصلاحات دستی مهندس در پنجره باز Tekla و قفل/بازکردن قفل قطعات (SCP_LOCKED=1)."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            from tekla_link import scan_tekla_manual_edits
+            act_u = str(action or "SCAN").strip().upper()
+            res = scan_tekla_manual_edits(
+                snap=self.snapshot,
+                project_name=self.config.project_name,
+                action=act_u,
+                selected_stories=list(selected_stories or []),
+                column_splice_summary=self.column_splice_summary,
+            )
+            if not res.get("ok"):
+                return _err(res.get("error") or "خطا در اسکن مدل باز Tekla.")
+            self.log.info(
+                f"✔ ممیزی Tekla ({act_u}) در {res.get('elapsed_sec', 0)}s | "
+                f"اعضا:{res.get('total_members_in_tekla', 0)}، جزئیات:{res.get('total_details_in_tekla', 0)}، "
+                f"ویرایش دستی:{res.get('modified_count', 0)}، قفل کل:{res.get('total_locked', 0)} "
+                f"(+{res.get('newly_locked', 0)} قفل / -{res.get('newly_unlocked', 0)} باز)"
+            )
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
     def run_composite_floor_design(self, params_dict: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """اجرای تحلیل و طراحی تیرهای مختلط سقف (گل‌میخ/ناودانی) و کنترل ستون‌های CFT (بخش ۱۰-۲-۸-۱۰ مبحث دهم ۱۴۰۱)."""
         try:
@@ -2840,8 +2870,14 @@ class SteelConnBridgeAPI:
             from tekla_link import TeklaTransferOptions
             od = opts_dict or {}
             slabs_only = bool(od.get("slabs_only", False))
+            _sel_stories = [str(s).strip() for s in (od.get("selected_stories") or []) if str(s).strip()]
+            _sync_mode = str(od.get("sync_mode", "UPDATE_UNLOCKED") or "UPDATE_UNLOCKED").strip().upper()
+            _respect_locks = bool(od.get("respect_manual_locks", True))
             opts = TeklaTransferOptions(
                 story_filter=str(od.get("story_filter", "ALL") or "ALL").strip(),
+                selected_stories=_sel_stories,
+                sync_mode=_sync_mode,
+                respect_manual_locks=_respect_locks,
                 include_grid=False if slabs_only else bool(od.get("include_grid", True)),
                 include_columns=False if slabs_only else bool(od.get("include_columns", True)),
                 include_beams=False if slabs_only else bool(od.get("include_beams", True)),
@@ -2912,6 +2948,10 @@ class SteelConnBridgeAPI:
                     self.column_splice_summary = run_column_splice_typification(self.snapshot, self.config.design)
                 except Exception as _cs_exc:
                     self.log.warning(f'خطا در محاسبه خودکار وصله ستون‌ها: {_cs_exc}')
+            _st_lbl = (", ".join(_sel_stories) if _sel_stories else opts.story_filter)
+            self.log.info(
+                f"▶ همگام‌سازی مرحله‌ای Tekla | حالت: {_sync_mode} | محافظت قفل دستی: {'روشن' if _respect_locks else 'خاموش'} | طبقات: {_st_lbl}"
+            )
             res = self._tekla_bridge.start_send_frame(
                 snap=self.snapshot,
                 project_name=self.config.project_name,

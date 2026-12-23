@@ -1531,11 +1531,83 @@ window.App = (() => {
     });
   }
 
+  function onTeklaSyncModeChange() {
+    const mode = $('tkSyncMode') ? $('tkSyncMode').value : 'UPDATE_UNLOCKED';
+    const hint = $('tkSyncHint');
+    if (!hint) return;
+    if (mode === 'APPEND_ONLY') {
+      hint.style.color = '#4ade80';
+      hint.textContent = '🟢 حالت امن افزودن (APPEND_ONLY): صفر حذف از مدل باز Tekla؛ بهترین حالت پس از اصلاحات دستی روی طبقات قبلی برای افزودن طبقات جدید.';
+    } else if (mode === 'REPLACE_SELECTED') {
+      hint.style.color = '#fbbf24';
+      hint.textContent = '🟠 بازسازی طبقات انتخابی (REPLACE_SELECTED): فقط اتصالات/جزئیات طبقات تیک‌خورده بازسازی می‌شوند؛ سایر طبقات ۱۰۰٪ دست‌نخورده می‌مانند.';
+    } else {
+      hint.style.color = '#38bdf8';
+      hint.textContent = '🔵 فقط طبقات تیک‌خورده آپدیت می‌شوند؛ سایر طبقات و قطعات قفل‌شده (SCP_LOCKED=1) کاملاً دست‌نخورده می‌مانند.';
+    }
+  }
+
+  function _getSelectedTeklaStories() {
+    const cbs = document.querySelectorAll('#tkStoryChips input[type="checkbox"][data-story]');
+    if (!cbs || !cbs.length) return [];
+    const all = [];
+    const picked = [];
+    cbs.forEach((cb) => {
+      const s = cb.getAttribute('data-story');
+      if (s) {
+        all.push(s);
+        if (cb.checked) picked.push(s);
+      }
+    });
+    return { all, picked };
+  }
+
+  function _syncHiddenStoryFilter() {
+    const sel = $('ifcStoryFilter');
+    const info = _getSelectedTeklaStories();
+    if (!sel || !info || !info.all) return;
+    if (info.picked.length === 0 || info.picked.length === info.all.length) {
+      sel.value = 'ALL';
+    } else {
+      sel.value = info.picked[0];
+    }
+  }
+
+  function setTeklaStoriesPreset(preset) {
+    const cbs = [...document.querySelectorAll('#tkStoryChips input[type="checkbox"][data-story]')];
+    if (!cbs.length) return;
+    cbs.forEach((cb, idx) => {
+      if (preset === 'ALL') cb.checked = true;
+      else if (preset === 'NONE') cb.checked = false;
+      else if (preset === 'FIRST3') cb.checked = (idx < 3);
+    });
+    _syncHiddenStoryFilter();
+  }
+
   async function sendToTeklaLive(slabsOnly = false) {
     if (!window.pywebview || !window.pywebview.api) return;
     if (_teklaPollTimer) { toast('ارسال به Tekla هم‌اکنون در حال اجرا است...', 'warn'); return; }
+    const stInfo = _getSelectedTeklaStories();
+    let selectedStories = [];
+    let storyFilterStr = $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL';
+    if (stInfo && stInfo.all && stInfo.all.length > 0) {
+      if (stInfo.picked.length === 0) {
+        toast('حداقل یک طبقه را از نوار طبقات انتخاب کنید (یا دکمه «همه طبقات» را بزنید).', 'warn');
+        return;
+      }
+      if (stInfo.picked.length < stInfo.all.length) {
+        selectedStories = stInfo.picked;
+        storyFilterStr = stInfo.picked.join(',');
+      } else {
+        selectedStories = [];
+        storyFilterStr = 'ALL';
+      }
+    }
     const opts = {
-      story_filter: $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL',
+      story_filter: storyFilterStr,
+      selected_stories: selectedStories,
+      sync_mode: $('tkSyncMode') ? $('tkSyncMode').value : 'UPDATE_UNLOCKED',
+      respect_manual_locks: $('tkRespectLocks') ? $('tkRespectLocks').checked : true,
       include_grid: $('ifcGrid') ? $('ifcGrid').checked : true,
       include_columns: $('tkColumns') ? $('tkColumns').checked : true,
       include_beams: $('tkBeams') ? $('tkBeams').checked : true,
@@ -1601,9 +1673,13 @@ window.App = (() => {
               if ($('tkStatConns')) $('tkStatConns').textContent = `${rc.rigid_built || 0} / ${sc.built_ends || 0} / ${cc.built_crossings || 0}`;
               if ($('tkStatBpCs')) $('tkStatBpCs').textContent = `${bp.built || 0} / ${cs.built || 0}`;
               if ($('tkStatSpec')) $('tkStatSpec').textContent = `${bf.gussets_built || 0} / ${bf.flybraces_built || 0} / ${sl.concrete_plates || 0} / ${stc.story_flights_built || 0}`;
-              if ($('tkStatTime')) $('tkStatTime').textContent = `${s.elapsed_sec}s`;
+              if ($('tkStatTime')) $('tkStatTime').textContent = `🔒${s.skipped_locked || 0} / ⏭${s.skipped_existing_append || 0} / ${s.elapsed_sec}s`;
             }
-            toast(`✔ مدل بومی در Tekla ${s.tekla_version} به‌روز شد (${s.elapsed_sec}s | صلب:${rc.rigid_built || 0}، مفصلی:${sc.built_ends || 0}، پیوسته:${cc.built_crossings || 0}، کف‌ستون:${bp.built || 0}، وصله ستون:${cs.built || 0}، سقف:${sl.concrete_plates || 0}، راهپله:${stc.story_flights_built || 0})`);
+            const bh = s.boundary_handoff || {};
+            const bhNote = (bh.requested || (bh.missing && bh.missing.length))
+              ? ` | مرز فازها: متصل=${bh.matched || 0}، تنظیم ارتفاع=${bh.trimmed || 0}${bh.missing && bh.missing.length ? `، ⚠ ستون مرزی ناموجود=${bh.missing.length}` : ''}`
+              : '';
+            toast(`✔ همگام‌سازی Tekla ${s.tekla_version} (${s.sync_mode || 'UPDATE_UNLOCKED'}) تکمیل شد (${s.elapsed_sec}s | صلب:${rc.rigid_built || 0}، مفصلی:${sc.built_ends || 0}، پیوسته:${cc.built_crossings || 0}، کف‌ستون:${bp.built || 0}، وصله:${cs.built || 0} | قفل حفظ‌شده:${s.skipped_locked || 0}${bhNote})`, (bh.missing && bh.missing.length) ? 'warn' : 'ok');
           }
         }
       } catch (e) {
@@ -1615,11 +1691,97 @@ window.App = (() => {
 
   function _populateIfcStories(stories) {
     const sel = $('ifcStoryFilter');
-    if (!sel || !Array.isArray(stories)) return;
-    const prev = sel.value || 'ALL';
-    sel.innerHTML = '<option value="ALL">کل ساختمان (همه طبقات)</option>' +
-      stories.map((s) => `<option value="${s}">فقط طبقه ${s}</option>`).join('');
-    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    if (sel && Array.isArray(stories)) {
+      const prev = sel.value || 'ALL';
+      sel.innerHTML = '<option value="ALL">کل ساختمان (همه طبقات)</option>' +
+        stories.map((s) => `<option value="${s}">فقط طبقه ${s}</option>`).join('');
+      if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    }
+    const chips = $('tkStoryChips');
+    if (chips && Array.isArray(stories) && stories.length) {
+      const prevChecked = new Set(
+        [...chips.querySelectorAll('input[type="checkbox"][data-story]:checked')].map((el) => el.getAttribute('data-story'))
+      );
+      const keepPrev = prevChecked.size > 0;
+      chips.innerHTML = stories.map((s) => {
+        const chk = keepPrev ? (prevChecked.has(s) ? 'checked' : '') : 'checked';
+        return `<label class="chk" style="padding:2px 8px;border:1px solid rgba(56,189,248,0.35);border-radius:14px;background:rgba(15,23,42,0.6);font-size:11.5px;cursor:pointer;"><input type="checkbox" data-story="${s}" ${chk} onchange="App.onTeklaStoryChipChange()"/> ${s}</label>`;
+      }).join('');
+    }
+  }
+
+  function onTeklaStoryChipChange() {
+    _syncHiddenStoryFilter();
+  }
+
+  async function scanTeklaManualEdits(action = 'SCAN') {
+    const stInfo = _getSelectedTeklaStories();
+    let selStories = [];
+    if (stInfo && stInfo.all && stInfo.all.length > 0 && stInfo.picked.length > 0 && stInfo.picked.length < stInfo.all.length) {
+      selStories = stInfo.picked;
+    }
+    if ((action === 'LOCK_STORIES' || action === 'UNLOCK_STORIES') && stInfo && stInfo.all && stInfo.all.length > 0 && stInfo.picked.length === 0) {
+      toast('ابتدا حداقل یک طبقه را از نوار طبقات انتخاب کنید.', 'warn');
+      return;
+    }
+    const labels = {
+      SCAN: 'در حال اسکن اصلاحات دستی در پنجره باز Tekla...',
+      LOCK_MODIFIED: 'در حال شناسایی و قفل خودکار قطعات ویرایش‌شده در Tekla...',
+      LOCK_STORIES: 'در حال قفل کردن کل طبقات انتخابی در Tekla (SCP_LOCKED=1)...',
+      UNLOCK_STORIES: 'در حال باز کردن قفل طبقات انتخابی در Tekla...',
+    };
+    const d = await callApi('scan_or_lock_tekla_edits', [action, selStories], labels[action] || labels.SCAN);
+    if (!d) return;
+
+    const badge = $('tkAuditBadge');
+    if (badge) {
+      badge.style.display = '';
+      badge.className = 'pill ' + (d.modified_count > 0 ? 'warn' : 'ok');
+      badge.textContent = `Tekla: ${d.total_members_in_tekla || 0} عضو | 🔒 ${d.total_locked || 0} قفل | ✏ ${d.modified_count || 0} ویرایش دستی`;
+    }
+    const box = $('tkAuditBox');
+    const stBar = $('tkAuditStoriesBar');
+    const tbody = $('tkAuditTbody');
+    if (box) box.style.display = 'block';
+    if (stBar) {
+      const stMap = d.stories_in_tekla || {};
+      const keys = Object.keys(stMap);
+      stBar.innerHTML = keys.length
+        ? keys.map((k) => {
+            const v = stMap[k] || {};
+            return `<span class="pill ${v.locked > 0 ? 'warn' : 'info'}">${k}: عضو ${v.members || 0} | جزئیات ${v.details || 0} | 🔒${v.locked || 0}${v.modified ? ` | ✏${v.modified}` : ''}</span>`;
+          }).join('')
+        : '<span style="color:var(--muted);">هیچ قطعه‌ای با برچسب SteelConnPro در مدل باز Tekla یافت نشد.</span>';
+    }
+    if (tbody) {
+      const items = d.modified_items || [];
+      const reasonFa = {
+        PROFILE_CHANGED: 'تغییر پروفیل',
+        MATERIAL_CHANGED: 'تغییر مصالح',
+        MOVED_OR_TRIMMED: 'جابه‌جایی/تغییر طول',
+      };
+      tbody.innerHTML = items.length
+        ? items.map((it) => `<tr>
+            <td class="ltr">${it.id}</td>
+            <td class="ltr">${it.name || '-'}</td>
+            <td>${it.story || '-'}</td>
+            <td class="ltr">${it.live_profile || '-'} <span style="color:var(--muted);">(${it.expected_profile || '-'})</span></td>
+            <td class="ltr">${Number(it.shift_mm || 0).toFixed(1)}</td>
+            <td>${(it.reasons || []).map((r) => reasonFa[r] || r).join(' + ')}</td>
+            <td><span class="pill ${it.is_locked ? 'warn' : 'info'}">${it.is_locked ? '🔒 قفل' : 'آزاد'}</span></td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" style="text-align:center;color:#4ade80;">✔ هیچ اختلاف دستی نسبت به مدل مرجع روی اعضای اسکلت در Tekla شناسایی نشد.</td></tr>';
+    }
+
+    if (action === 'LOCK_MODIFIED') {
+      toast(`🔒 قفل خودکار اصلاحات دستی تکمیل شد: ${d.newly_locked || 0} عضو جدید قفل شد (جمع قفل‌ها: ${d.total_locked || 0}).`);
+    } else if (action === 'LOCK_STORIES') {
+      toast(`🛡️ طبقات انتخابی در Tekla قفل شدند (+${d.newly_locked || 0} قطعه قفل جدید | جمع قفل‌ها: ${d.total_locked || 0}).`);
+    } else if (action === 'UNLOCK_STORIES') {
+      toast(`🔓 قفل طبقات انتخابی برداشته شد (${d.newly_unlocked || 0} قطعه آزاد شد).`);
+    } else {
+      toast(`🔎 اسکن Tekla تکمیل شد (${d.elapsed_sec}s): ${d.modified_count || 0} عضو ویرایش‌شده دستی | ${d.total_locked || 0} قطعه قفل‌شده.`);
+    }
   }
 
   async function exportDXFPackage() {
@@ -1659,6 +1821,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    selectAllTeklaChecks, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
+    selectAllTeklaChecks, onTeklaSyncModeChange, setTeklaStoriesPreset, onTeklaStoryChipChange, scanTeklaManualEdits, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
   };
 })();

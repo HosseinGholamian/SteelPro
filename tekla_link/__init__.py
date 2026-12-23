@@ -52,6 +52,70 @@ def ping_tekla_live(custom_bin_dir: str = "") -> Dict[str, Any]:
         return {"ok": False, "connected": False, "error": str(exc)}
 
 
+def scan_tekla_manual_edits(
+    snap: StructuralModelSnapshot,
+    project_name: str,
+    action: str = "SCAN",
+    selected_stories: Optional[Sequence[str]] = None,
+    column_splice_summary: Optional[Any] = None,
+    custom_bin_dir: str = "",
+) -> Dict[str, Any]:
+    """اسکن اصلاحات دستی در مدل باز Tekla و قفل/بازکردن قفل قطعات (در زیرپروسس امن)."""
+    opts = TeklaTransferOptions(
+        story_filter="ALL" if not selected_stories else ",".join(str(s) for s in selected_stories),
+        selected_stories=list(selected_stories or []),
+        include_grid=False,
+        include_columns=True,
+        include_beams=True,
+        include_braces=True,
+        include_roof_caps=False,
+        include_simple_connections=False,
+        include_rigid_connections=False,
+        include_panel_zones=False,
+        include_continuous_connections=False,
+        include_gussets=False,
+        include_fly_braces=False,
+        include_web_stiffeners=False,
+        include_staircase=False,
+        include_base_plates=False,
+        include_column_splices=bool(column_splice_summary is not None),
+        include_slabs=False,
+        align_tos=True,
+    )
+    # در حالت SCAN یا LOCK_MODIFIED کل طبقات را به عنوان مرجع مقایسه تولید می‌کنیم تا تمام اعضای مدل Tekla بررسی شوند
+    act_u = str(action or "SCAN").strip().upper()
+    if act_u in ("SCAN", "LOCK_MODIFIED"):
+        opts.story_filter = "ALL"
+        opts.selected_stories = []
+
+    payload = build_tekla_frame_payload(
+        snap=snap,
+        project_name=project_name,
+        column_splice_summary=column_splice_summary,
+        options=opts,
+    )
+    tmp_dir = Path(tempfile.gettempdir()) / "steelconnpro_tekla"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    pl_p = save_tekla_payload(payload, tmp_dir / f"scan_payload_{os.getpid()}.json")
+    res_p = tmp_dir / f"scan_result_{os.getpid()}.json"
+    res_p.unlink(missing_ok=True)
+
+    cmd = _worker_base_cmd() + ["scan_edits", str(pl_p), str(res_p), act_u]
+    if custom_bin_dir:
+        cmd.append(custom_bin_dir)
+
+    creationflags = 0x08000000 if os.name == "nt" else 0
+    try:
+        subprocess.run(cmd, capture_output=True, text=True, timeout=45, creationflags=creationflags)
+        if res_p.exists():
+            return json.loads(res_p.read_text(encoding="utf-8"))
+        return {"ok": False, "error": "پاسخی از زیرپروسس اسکن Tekla دریافت نشد."}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "زمان انتظار برای اسکن مدل Tekla به پایان رسید."}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 class TeklaLiveBridgeController:
     """مدیریت ارسال غیرمسدودکننده مدل به Tekla Structures با گزارش درصد پیشرفت زنده."""
 
@@ -231,4 +295,5 @@ __all__ = [
     "build_tekla_frame_payload",
     "save_tekla_payload",
     "ping_tekla_live",
+    "scan_tekla_manual_edits",
 ]

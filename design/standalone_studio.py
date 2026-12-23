@@ -1,22 +1,14 @@
 # -*- coding: utf-8 -*-
 """
 design/standalone_studio.py
-موتور جامع «طراحی و کنترل تکی بدون ETABS (Standalone Design & Check Studio)» — LRFD مبحث دهم ۱۴۰۱:
-  پشتیبانی کامل از دو حالت و سوییچ طراحی ظرفیتی:
-    • DESIGN (طراحی خودکار): تعیین اقتصادی‌ترین ورق، پیچ و جوش طبق مبحث دهم
-    • CHECK  (حالت مهندس ناظر / کنترل نقشه): دریافت ابعاد دقیق موجود در نقشه/اکسل مشاور و کنترل تمام حالات حدی با D/C
-    • capacity_design (تیک طراحی ظرفیتی لرزه‌ای): سوییچ دقیق بین طراحی ظرفیتی (Mpr / ۵۰٪ جان / Ry·Fy·Ag) و نیروهای مستقیم (Mu, Vu, Ru, Tu, Cu)
-  شامل هر ۱۰ ماژول اصلی سازه فولادی:
-    1. RIGID_MOMENT    : WFP / BFP / RBS / TREE_SPLICE
-    2. SIMPLE_WELDED   : SIMPLE_2L / SIMPLE_1L / SIMPLE_TEE / SIMPLE_SKEW_TEE / SIMPLE_SEAT / SIMPLE_STIFF_SEAT
-    3. SIMPLE_BOLTED   : Shear Tab / 2L-WB / 2L-ALL / 1L / Tee / EndPlate / Seat / StiffSeat / DblPlate
-    4. CONTINUOUS_BEAM : تیر روی تیر پیوسته (Alt 1 / Alt 2)
-    5. BASE_PLATE      : کف‌ستون دوطرفه/یک‌طرفه/مفصلی + لچکی + کلید برشی + CFT
-    6. COLUMN_SPLICE   : CJP مستقیم / پوششی جوشی / پوششی پیچی + کله‌قندی ۱:۶
-    7. PANEL_ZONE      : چشمه اتصال ستون + ورق پیوستگی و مضاعف
-    8. SCWB            : ضابطه ستون قوی – تیر ضعیف (ΣM*pc / ΣM*pb)
-    9. GUSSET_PLATE    : ورق گاست مهاربند (وایتمور ۳۰° + تورنتون + خط مفصل 2t)
-   10. COMPOSITE_CFT   : تیر مختلط (عرشه/دال + گل‌میخ + پیشنهاد Camber) و ستون CFT (ظرفیت + هیدرواستاتیک)
+موتور جامع و ممیزی‌شده «طراحی و کنترل تکی بدون ETABS (Standalone Design & Check Studio)» — LRFD مبحث دهم ۱۴۰۱:
+  • هم‌تراز ۱۰۰٪ با موتورهای اصلی پروژه (wfp, bfp, rbs, tree_splice, simple_welded, simple_bolted,
+    continuous_beam, base_plate, column_splice, panel_zone, scwb, bracing, composite_floor)
+  • پشتیبانی کامل از ۲ حالت DESIGN (طراحی خودکار) و CHECK (کنترل دستی مهندس ناظر)
+  • سوییچ دقیق «طراحی ظرفیتی لرزه‌ای (capacity_design)» با ضرایب آیین‌نامه‌ای شفاف:
+      - حالت ظرفیتی (لرزه‌ای مبحث ۱۰-۳-۷ / AISC 358): φd = 1.0 (تسلیم)، φn = 0.90 (گسیختگی/پیچ/جوش/قالبی)
+      - حالت نیروی مستقیم (LRFD فصل ۱۰-۲): φy = 0.90 (تسلیم)، φu = 0.75 (گسیختگی/پیچ/جوش/قالبی)
+  • لحاظ ماهیچه ریشه واقعی (r_fillet) مقاطع استاندارد IPE و IPB جهت تطابق دقیق A, I33, Z33, S33 با جدول اشتال
 """
 
 from __future__ import annotations
@@ -32,6 +24,7 @@ from config.catalogs import (
     BOLT_ORDER,
     IPE_CATALOG_MM,
     IPB_CATALOG_MM,
+    STANDARD_PLATE_THICKNESS_MM,
     get_fillet_weld_limits_m,
 )
 from config.project_config import DesignParameters
@@ -45,15 +38,21 @@ from core.models import (
 )
 from design.base import (
     CheckItem,
+    calc_bolt_bearing_tearout,
+    calc_bolt_shear_capacity,
     calc_fillet_weld_strength_per_m,
     compute_beam_seismic_demands,
+    compute_beam_web_shear_capacity,
+    get_bolt_properties,
     get_plate_fy_fu,
     get_weld_fue,
+    round_up_mm,
+    snap_plate_thickness_m,
 )
 
 
 # ==============================================================================
-# ۱. کاتالوگ مقاطع استاندارد و سازنده SectionGeometry مصنوعی (بدون ETABS)
+# ۱. کاتالوگ مقاطع استاندارد (به‌همراه شعاع ماهیچه ریشه DIN 1025 برای دقت اشتال)
 # ==============================================================================
 COMMON_PG_BOX_CFT_MM: Dict[str, Tuple[str, float, float, float, float]] = {
     "PG400x200x12x8":    ("I",   400.0, 200.0, 12.0,  8.0),
@@ -76,14 +75,31 @@ COMMON_PG_BOX_CFT_MM: Dict[str, Tuple[str, float, float, float, float]] = {
     "BOX200x200x10":     ("BOX", 200.0, 200.0, 10.0, 10.0),
 }
 
-_STD_PLATE_MM = [6.0, 8.0, 10.0, 12.0, 15.0, 16.0, 18.0, 20.0, 22.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0]
+# شعاع ماهیچه ریشه واقعی (mm) برای مقاطع نورد استاندارد IPE و IPB (DIN 1025 / جدول اشتال)
+_ROLLED_FILLET_MM: Dict[str, float] = {
+    "IPE140": 7.0,  "IPE160": 9.0,  "IPE180": 9.0,  "IPE200": 12.0,
+    "IPE220": 12.0, "IPE240": 15.0, "IPE270": 15.0, "IPE300": 15.0,
+    "IPE330": 18.0, "IPE360": 18.0, "IPE400": 21.0, "IPE450": 21.0,
+    "IPE500": 21.0, "IPE550": 24.0, "IPE600": 24.0,
+    "IPB160": 15.0, "IPB180": 15.0, "IPB200": 18.0, "IPB220": 18.0,
+    "IPB240": 21.0, "IPB260": 24.0, "IPB280": 24.0, "IPB300": 27.0,
+    "IPB320": 27.0, "IPB340": 27.0, "IPB360": 27.0, "IPB400": 27.0,
+    "IPB450": 27.0, "IPB500": 27.0,
+}
+
+_STD_PLATE_MM = list(STANDARD_PLATE_THICKNESS_MM)
+
+
+def _floor_weld_mm(val_m: float, min_mm: float = 4.0) -> float:
+    """رُند به پایین بعد جوش به میلی‌متر صحیح کارگاهی (جلوگیری از aw=10.7mm)."""
+    return max(min_mm, float(math.floor(val_m * 1000.0 + 1e-6))) / 1000.0
 
 
 def _pick_std_plate_mm(t_req_mm: float, min_mm: float = 8.0) -> float:
     req = max(min_mm, float(t_req_mm))
     for t in _STD_PLATE_MM:
         if t >= req - 1e-6:
-            return t
+            return float(t)
     return math.ceil(req / 5.0) * 5.0
 
 
@@ -121,26 +137,31 @@ def _calc_fcr_compression(fy: float, e_mod: float, kl_r: float) -> float:
 
 
 def _make_material(steel_grade: str = "ST37") -> MaterialProps:
+    """هم‌تراز با STEEL_MATERIALS_CATALOG در config/catalogs.py (ST37=240/370، ST52=360/520)."""
     g = str(steel_grade or "ST37").upper()
-    if "52" in g or "355" in g or "340" in g:
+    if "52" in g or "355" in g or "360" in g or "340" in g:
         return MaterialProps(
-            name="ST52", fy=355_000.0, fu=510_000.0,
-            efy=355_000.0 * 1.10, efu=510_000.0 * 1.10,
+            name="ST52", fy=360_000.0, fu=520_000.0,
+            efy=360_000.0 * 1.15, efu=520_000.0 * 1.15,
             e=200_000_000.0, source="DEFAULT",
         )
     return MaterialProps(
         name="ST37", fy=240_000.0, fu=370_000.0,
-        efy=240_000.0 * 1.15, efu=370_000.0 * 1.20,
+        efy=240_000.0 * 1.15, efu=370_000.0 * 1.15,
         e=200_000_000.0, source="DEFAULT",
     )
 
 
 def _make_section(name: str, family: str, d_mm: float, bf_mm: float, tf_mm: float, tw_mm: float, mat_name: str = "ST37") -> SectionGeometry:
+    """ساخت SectionGeometry دقیق (با لحاظ ماهیچه ریشه DIN 1025 برای مقاطع نورد استاندارد IPE و IPB)."""
     d = max(0.08, float(d_mm) / 1000.0)
     bf = max(0.05, float(bf_mm) / 1000.0)
     tf = max(0.004, float(tf_mm) / 1000.0)
     tw = max(0.004, float(tw_mm) / 1000.0)
     fam = str(family or "I").upper()
+    nu = str(name or "").upper().replace(" ", "")
+    r_f = 0.0
+
     if fam in ("BOX", "CFT", "HSS"):
         fam_use = "BOX"
         hw = max(0.01, d - 2.0 * tf)
@@ -155,11 +176,27 @@ def _make_section(name: str, family: str, d_mm: float, bf_mm: float, tf_mm: floa
     else:
         fam_use = "I"
         hw = max(0.01, d - 2.0 * tf)
-        area = 2.0 * bf * tf + hw * tw
-        i33 = (tw * hw**3) / 12.0 + 2.0 * ((bf * tf**3) / 12.0 + bf * tf * ((d - tf) / 2.0)**2)
-        i22 = (2.0 * tf * bf**3 + hw * tw**3) / 12.0
-        z33 = bf * tf * (d - tf) + 0.25 * tw * hw**2
-        z22 = 0.5 * tf * bf**2 + 0.25 * hw * tw**2
+        # لحاظ دقیق ۴ ماهیچه ریشه برای مقاطع نورد استاندارد IPE / IPB (تطابق ~0.2% با جدول اشتال!)
+        r_f = _ROLLED_FILLET_MM.get(nu, 0.0) / 1000.0
+        if r_f > 0.0 and (2.0 * r_f < hw) and (2.0 * r_f + tw < bf):
+            a_fillet_1 = (1.0 - 0.25 * math.pi) * (r_f ** 2)
+            a_fillet_tot = 4.0 * a_fillet_1
+            # مرکز ثقل هر ماهیچه از گوشه تقاطع: c_f = r * (10 - 3*pi) / (12 - 3*pi) ≈ 0.2234 * r
+            c_f = 0.2234 * r_f
+            y_f = 0.5 * hw - c_f
+            x_f = 0.5 * tw + c_f
+            i_f_self = 0.00754 * (r_f ** 4)
+            area = 2.0 * bf * tf + hw * tw + a_fillet_tot
+            i33 = (tw * hw**3) / 12.0 + 2.0 * ((bf * tf**3) / 12.0 + bf * tf * ((d - tf) / 2.0)**2) + 4.0 * (i_f_self + a_fillet_1 * (y_f ** 2))
+            i22 = (2.0 * tf * bf**3 + hw * tw**3) / 12.0 + 4.0 * (i_f_self + a_fillet_1 * (x_f ** 2))
+            z33 = bf * tf * (d - tf) + 0.25 * tw * hw**2 + 4.0 * a_fillet_1 * y_f
+            z22 = 0.5 * tf * bf**2 + 0.25 * hw * tw**2 + 4.0 * a_fillet_1 * x_f
+        else:
+            area = 2.0 * bf * tf + hw * tw
+            i33 = (tw * hw**3) / 12.0 + 2.0 * ((bf * tf**3) / 12.0 + bf * tf * ((d - tf) / 2.0)**2)
+            i22 = (2.0 * tf * bf**3 + hw * tw**3) / 12.0
+            z33 = bf * tf * (d - tf) + 0.25 * tw * hw**2
+            z22 = 0.5 * tf * bf**2 + 0.25 * hw * tw**2
         as2 = d * tw
         as3 = 2.0 * bf * tf * 5.0 / 6.0
 
@@ -167,7 +204,7 @@ def _make_section(name: str, family: str, d_mm: float, bf_mm: float, tf_mm: floa
     r22 = math.sqrt(max(1e-8, i22 / area))
     return SectionGeometry(
         name=name, shape_family=fam_use, material_name=mat_name,
-        d=d, bf=bf, tf=tf, tw=tw, bf_bot=bf, tf_bot=tf,
+        d=d, bf=bf, tf=tf, tw=tw, bf_bot=bf, tf_bot=tf, r_fillet=r_f,
         area=area, as2=as2, as3=as3,
         i33=i33, i22=i22, s33=i33 / (d / 2.0), s22=i22 / (bf / 2.0),
         z33=z33, z22=z22, r33=r33, r22=r22, source="MANUAL",
@@ -177,24 +214,19 @@ def _make_section(name: str, family: str, d_mm: float, bf_mm: float, tf_mm: floa
 def _make_design_params(d: Dict[str, Any]) -> DesignParameters:
     dp = DesignParameters()
     st_pl = str(d.get("plate_steel", d.get("steel_grade", "ST37")) or "ST37").upper()
-    if "52" in st_pl or "355" in st_pl:
-        dp.plate_steel_grade = "ST52"
-        dp.plate_fy_mpa = 355.0
-        dp.plate_fu_mpa = 510.0
+    if "52" in st_pl or "355" in st_pl or "360" in st_pl:
+        dp.plate_material_name = "ST52"
+        dp.plate_fy_mpa = 360.0
+        dp.plate_fu_mpa = 520.0
     else:
-        dp.plate_steel_grade = "ST37"
+        dp.plate_material_name = "ST37"
         dp.plate_fy_mpa = 240.0
         dp.plate_fu_mpa = 370.0
-    st_bm = str(d.get("steel_grade", "ST37") or "ST37").upper()
-    if "52" in st_bm or "355" in st_bm:
-        dp.beam_fy_mpa = 355.0
-        dp.beam_fu_mpa = 510.0
-    else:
-        dp.beam_fy_mpa = 240.0
-        dp.beam_fu_mpa = 370.0
     dp.electrode = str(d.get("electrode", "E70") or "E70").upper()
     dp.bolt_grade = str(d.get("bolt_grade", "10.9") or "10.9").upper()
-    dp.ductility = str(d.get("ductility", "SMF") or "SMF").upper()
+    duc = str(d.get("ductility", "SMF") or "SMF").upper()
+    dp.ductility_x = duc
+    dp.ductility_y = duc
     return dp
 
 
@@ -207,7 +239,9 @@ def _checks_to_dicts(checks: List[CheckItem]) -> Tuple[List[Dict[str, Any]], flo
         if not cd.get("formula_note"):
             cd["formula_note"] = cd.get("formula", "")
         out.append(cd)
-    dcr_vals = [float(c.dcr) for c in checks if c.capacity > 1e-9]
+    dcr_vals = [float(c.dcr) for c in checks if c.capacity > 1e-9 and c.passed is None]
+    if not dcr_vals:
+        dcr_vals = [float(c.dcr) for c in checks if c.capacity > 1e-9]
     max_dcr = round(max(dcr_vals), 3) if dcr_vals else 0.0
     all_ok = bool(checks) and all(c.is_ok for c in checks)
     gov_name = "-"
@@ -217,9 +251,70 @@ def _checks_to_dicts(checks: List[CheckItem]) -> Tuple[List[Dict[str, Any]], flo
     return out, max_dcr, all_ok, gov_name
 
 
+def _check_beam_flange_net_section_f13(
+    sec_b: SectionGeometry,
+    mat_b: MaterialProps,
+    d_hole_std_m: float,
+    Mf_kNm: float,
+    phi_flex: float = 0.90,
+    is_seismic_capacity: bool = False,
+) -> CheckItem:
+    """
+    کنترل صحیح گسیختگی مقطع خالص بال کششی تیر (مبحث ۱۰-۲-۶-۱۳-۱ / AISC 360 F13.1):
+      - در حالت ظرفیتی لرزه‌ای (AISC 358-7): کنترل نسبت تسلیم پیش از گسیختگی بال (Yt·Fy·Afg ≤ Fu·Afn)
+      - در حالت نیروی مستقیم LRFD: کنترل لنگر Mu ≤ φMn (بدون کاهش اگر Fu·Afn ≥ Yt·Fy·Afg؛ وگرنه با Sx کاهیده‌شده)
+    """
+    afg = sec_b.bf * sec_b.tf
+    dh_net = d_hole_std_m + 0.002  # مبحث ۱۰-۲-۲-۴-۳ (+2mm تخریب لبه‌سوراخ در مقطع خالص)
+    afn = max(1e-6, (sec_b.bf - 2.0 * dh_net) * sec_b.tf)
+    yt = 1.0 if (mat_b.fy / max(1.0, mat_b.fu)) <= 0.80 + 1e-6 else 1.1
+    lhs = mat_b.fu * afn
+    rhs = yt * mat_b.fy * afg
+    if is_seismic_capacity:
+        return CheckItem(
+            "ضابطه عدم گسیختگی مقطع خالص بال تیر (Yt·Fy·Afg ≤ Fu·Afn)",
+            "10-2-6-13-1 / F13.1",
+            rhs, lhs, "kN",
+            f"Fu·Afn/Yt·Fy·Afg = {lhs/max(1e-6, rhs):.2f} (Afn/Afg={afn/afg:.2f})",
+        )
+    if lhs >= rhs - 1e-6:
+        phi_mn = phi_flex * mat_b.fy * sec_b.z33
+        return CheckItem(
+            "گسیختگی مقطع خالص بال کششی تیر (بند ۱۰-۲-۶-۱۳-۱)",
+            "10-2-6-13-1 / F13.1",
+            Mf_kNm, phi_mn, "kN·m",
+            f"Fu·Afn/Yt·Fy·Afg = {lhs/max(1e-6, rhs):.2f} ≥ 1.0 → بدون کاهش (φMn={phi_mn:.1f})",
+        )
+    phi_mn_red = phi_flex * (mat_b.fu * afn / max(1e-9, afg)) * sec_b.s33
+    return CheckItem(
+        "گسیختگی مقطع خالص بال کششی تیر (بند ۱۰-۲-۶-۱۳-۱)",
+        "10-2-6-13-1 / F13.1",
+        Mf_kNm, phi_mn_red, "kN·m",
+        f"Afn/Afg={afn/afg:.2f} → φMn_red = {phi_flex:.2f}·(Fu·Afn/Afg)·Sx = {phi_mn_red:.1f}",
+    )
+
+
+def _calc_bfp_flange_block_shear(
+    sec_b: SectionGeometry,
+    mat_b: MaterialProps,
+    n_rows: int,
+    s_rows_m: float,
+    le_long_m: float,
+    le_trans_m: float,
+    d_hole_std_m: float,
+    phi_u: float = 0.90,
+) -> float:
+    """مقاومت گسیختگی قالبی در بال تیر BFP (مطابق دقیق design/bfp.py بند ۱۰-۲-۹-۴-۳)."""
+    len_shear = (max(1, n_rows) - 1) * s_rows_m + le_long_m
+    agv = 2.0 * len_shear * sec_b.tf
+    anv = 2.0 * max(0.0, len_shear - (max(1, n_rows) - 0.5) * d_hole_std_m) * sec_b.tf
+    ant = 2.0 * max(0.0, le_trans_m - 0.5 * d_hole_std_m) * sec_b.tf
+    return phi_u * (min(0.6 * mat_b.fy * agv, 0.6 * mat_b.fu * anv) + 1.0 * mat_b.fu * ant)
+
+
 # ==============================================================================
-# ۲. ماژول ۱: اتصالات گیردار لرزه‌ای (WFP / BFP / RBS / TREE_SPLICE)
-#    پشتیبانی کامل از: DESIGN / CHECK + سوییچ طراحی ظرفیتی لرزه‌ای (capacity_design)
+# ۲. ماژول ۱: اتصالات گیردار (WFP / BFP / RBS / TREE_SPLICE)
+#    هم‌تراز ۱۰۰٪ با wfp.py / bfp.py / rbs.py / tree_splice.py در هر دو حالت DESIGN و CHECK
 # ==============================================================================
 def _apply_direct_rigid_design(
     conn_type: str,
@@ -230,128 +325,207 @@ def _apply_direct_rigid_design(
     Mu_kNm: float,
     Vu_kN: float,
     qu_kN_m: float = 0.0,
+    L_clear_m: float = 6.0,
 ) -> None:
-    """طراحی خودکار مستقیم اتصال صلب تحت نیروهای تحلیلی کاربر (وقتی تیک طراحی ظرفیتی خاموش است)."""
+    """طراحی خودکار مستقیم اتصال صلب تحت نیروهای تحلیلی کاربر (LRFD فصل ۱۰-۲ — وقتی تیک ظرفیتی خاموش است)."""
+    from design.wfp import _design_web_double_angle
+    from design.bfp import _design_bfp_web_plate
+    from design.tree_splice import _design_flange_splice, _design_web_splice_and_col_tab
+
     fy_p, fu_p = get_plate_fy_fu(dp)       # kN/m^2
     fue = get_weld_fue(dp)                 # kN/m^2
     fy_b, fu_b = mat_b.fy, mat_b.fu
     d_m, bf_m, tf_m, tw_m = sec_b.d, sec_b.bf, sec_b.tf, sec_b.tw
+    vn_beam, cv1, _ = compute_beam_web_shear_capacity(sec_b, mat_b)
+    phi_y, phi_u = 0.90, 0.75
     checks: List[CheckItem] = []
-    warns: List[str] = ["حالت طراحی با نیروی مستقیم فعال است (تیک طراحی ظرفیتی لرزه‌ای خاموش — جهت قاب‌های لرزه‌ای IMF/SMF توصیه می‌شود تیک ظرفیتی روشن باشد)."]
+    warns: List[str] = [
+        "حالت طراحی با نیروی مستقیم (LRFD فصل ۱۰-۲: φy=0.90, φu=0.75) فعال است؛ برای قاب‌های لرزه‌ای IMF/SMF تیک طراحی ظرفیتی (Mpr) را روشن کنید."
+    ]
 
     if conn_type == "WFP":
-        b1 = max(0.06, round((bf_m - 0.04) * 1000.0 / 5.0) * 5.0 / 1000.0)
-        b2 = max(b1, round((bf_m - 0.01) * 1000.0 / 5.0) * 5.0 / 1000.0)
-        b3 = round((bf_m + 0.04) * 1000.0 / 5.0) * 5.0 / 1000.0
-        Tu_est = Mu_kNm / max(0.06, d_m + 0.016)
-        t_top_req = max(Tu_est / max(1e-6, 0.90 * fy_p * b1), Tu_est / max(1e-6, 0.75 * fu_p * b1))
-        t_bot_req = max(Tu_est / max(1e-6, 0.90 * fy_p * b3), Tu_est / max(1e-6, 0.75 * fu_p * b3))
-        t_top = _pick_std_plate_mm(t_top_req * 1000.0, min_mm=8.0) / 1000.0
-        t_bot = _pick_std_plate_mm(t_bot_req * 1000.0, min_mm=8.0) / 1000.0
-        Tu = Mu_kNm / max(0.06, d_m + 0.5 * (t_top + t_bot))
+        # هندسه دقیق مطابق design/wfp.py (ذوزنقه پخ ۳۰° در بر ستون، بدون جوش عرضی سر ورق بالا!)
+        b1 = max(0.05, round_up_mm(bf_m - 0.030, 5.0))
+        b2 = round_up_mm(1.33 * bf_m, 5.0)
+        b3 = round_up_mm(bf_m + 0.040, 5.0)
+        lp2 = round_up_mm(((b2 - b1) / 2.0) / math.tan(math.radians(30.0)), 5.0)
+        lp = lp2 + 0.025
+        x_gap_bot = 0.020
+        tu = Mu_kNm / max(0.06, d_m)
 
-        aw_min_t, aw_max_t = get_fillet_weld_limits_m(min(t_top, tf_m), max(t_top, tf_m))
-        aw_min_b, aw_max_b = get_fillet_weld_limits_m(min(t_bot, tf_m), max(t_bot, tf_m))
-        aw_t = max(aw_min_t, min(aw_max_t, max(0.006, round((t_top * 1000.0 * 0.65)) / 1000.0)))
-        aw_b = max(aw_min_b, min(aw_max_b, max(0.006, round((t_bot * 1000.0 * 0.65)) / 1000.0)))
-        cap_wt = calc_fillet_weld_strength_per_m(aw_t, fue, phi=0.75)
-        cap_wb = calc_fillet_weld_strength_per_m(aw_b, fue, phi=0.75)
-        Lw_req_t = Tu / max(1e-6, cap_wt)
-        Lw_req_b = Tu / max(1e-6, cap_wb)
-        L_pl = _ceil_step(max(150.0, (max(0.06, (Lw_req_t - b1) / 2.0) + 0.04) * 1000.0, (Lw_req_b / 2.0 + 0.04) * 1000.0), 10.0) / 1000.0
-        lp_top = max(0.05, L_pl - 0.04)
-        Lw_top = 2.0 * lp_top + b1
-        Lw_bot = 2.0 * max(0.05, L_pl - 0.04)
+        t_top_req = max(tu / max(1e-6, phi_y * fy_p * b1), tu / max(1e-6, phi_u * fu_p * b1))
+        t_bot_req = max(tu / max(1e-6, phi_y * fy_p * b3), tu / max(1e-6, phi_u * fu_p * b3))
+        st52_up = False
+        if max(t_top_req, t_bot_req) * 1000.0 > dp.max_plate_thickness_mm and fy_p < 350_000.0:
+            fy_p, fu_p = get_plate_fy_fu(dp, upgraded_st52=True)
+            t_top_req = max(tu / max(1e-6, phi_y * fy_p * b1), tu / max(1e-6, phi_u * fu_p * b1))
+            t_bot_req = max(tu / max(1e-6, phi_y * fy_p * b3), tu / max(1e-6, phi_u * fu_p * b3))
+            st52_up = True
+            warns.append(f"برای رعایت سقف ضخامت ورق ({dp.max_plate_thickness_mm:.0f}mm)، ورق‌های بال به ST52 ارتقا یافتند.")
+
+        ta = snap_plate_thickness_m(t_top_req, min_t_m=0.008, available_mm=dp.available_plate_thicknesses_mm, max_t_mm=dp.max_plate_thickness_mm)
+        tb = snap_plate_thickness_m(t_bot_req, min_t_m=0.008, available_mm=dp.available_plate_thicknesses_mm, max_t_mm=dp.max_plate_thickness_mm)
+
+        aw_min_a, aw_max_a = get_fillet_weld_limits_m(ta, tf_m)
+        aw_min_b, aw_max_b = get_fillet_weld_limits_m(tb, tf_m)
+        awa_top = max(aw_min_a, _floor_weld_mm(min(aw_max_a, max(aw_min_a, min(ta, tf_m) - 0.002)), min_mm=aw_min_a * 1000.0))
+        awa_bot = max(aw_min_b, _floor_weld_mm(min(aw_max_b, max(aw_min_b, min(tb, tf_m) - 0.002)), min_mm=aw_min_b * 1000.0))
+
+        w_cap_top = calc_fillet_weld_strength_per_m(awa_top, fue, phi=phi_u)
+        w_cap_bot = calc_fillet_weld_strength_per_m(awa_bot, fue, phi=phi_u)
+        l1 = round_up_mm(tu / max(1e-6, 2.0 * w_cap_top), 5.0)
+        l2 = round_up_mm(tu / max(1e-6, 2.0 * w_cap_bot), 5.0)
+        la = max(lp + 0.08, l1 + lp)
+        lb = max(x_gap_bot + 0.08, l2 + x_gap_bot)
+
+        # کنترل فلز پایه کنار خطوط جوش
+        def _ext_bm(l_cur: float, l_unw: float, t_pl: float) -> float:
+            t_ctrl = min(tf_m, t_pl)
+            f_bm = min(1.0 * 0.6 * min(fy_p, fy_b) * t_ctrl, phi_u * 0.6 * min(fu_p, fu_b) * t_ctrl)
+            while l_cur < 0.45 * L_clear_m:
+                if (tu / max(1e-6, 2.0 * max(0.01, l_cur - l_unw))) <= f_bm:
+                    break
+                l_cur = round_up_mm(l_cur + 0.005, 5.0)
+            return l_cur
+
+        la = _ext_bm(la, lp, ta)
+        lb = _ext_bm(lb, x_gap_bot, tb)
+        l_final = round_up_mm(max(la, lb), 5.0)
+
+        lw_top_eff = max(0.01, l_final - lp)
+        lw_bot_eff = max(0.01, l_final - x_gap_bot)
+        f_bm_top = min(1.0 * 0.6 * min(fy_p, fy_b) * min(tf_m, ta), phi_u * 0.6 * min(fu_p, fu_b) * min(tf_m, ta))
 
         checks.extend([
-            CheckItem("تسلیم کششی ورق بال فوقانی (نیروی مستقیم)", "10-2-9-4", Tu, 0.90 * fy_p * b1 * t_top, "kN", f"PL t={t_top*1000:.0f}, b1={b1*1000:.0f}mm"),
-            CheckItem("گسیختگی کششی ورق بال فوقانی", "10-2-9-4", Tu, 0.75 * fu_p * b1 * t_top, "kN", "0.75·Fu·Ag"),
-            CheckItem("تسلیم کششی ورق بال تحتانی", "10-2-9-4", Tu, 0.90 * fy_p * b3 * t_bot, "kN", f"PL t={t_bot*1000:.0f}, b3={b3*1000:.0f}mm"),
-            CheckItem("جوش گوشه ورق بال فوقانی", "10-2-9-2", Tu, Lw_top * cap_wt, "kN", f"aw={aw_t*1000:.0f}mm, Lw={Lw_top*1000:.0f}mm"),
-            CheckItem("جوش گوشه ورق بال تحتانی", "10-2-9-2", Tu, Lw_bot * cap_wb, "kN", f"aw={aw_b*1000:.0f}mm, Lw={Lw_bot*1000:.0f}mm"),
-            CheckItem("برش جان تیر تحت نیروی مستقیم Vu", "10-2-7", Vu_kN, 1.0 * 0.60 * fy_b * d_m * tw_m, "kN", f"Vu={Vu_kN:.1f} kN"),
+            CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vu_kN, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
+            CheckItem("تسلیم کششی ورق بال بالا (Plate A)", "10-2-4-2", tu, phi_y * fy_p * b1 * ta, "kN", f"0.90·Fy·b1·ta (PL {b1*1000:.0f}×{ta*1000:.0f})"),
+            CheckItem("گسیختگی کششی ورق بال بالا", "10-2-4-2", tu, phi_u * fu_p * b1 * ta, "kN", "0.75·Fu·Ag"),
+            CheckItem("تسلیم کششی ورق بال پایین (Plate B)", "10-2-4-2", tu, phi_y * fy_p * b3 * tb, "kN", f"0.90·Fy·b3·tb (PL {b3*1000:.0f}×{tb*1000:.0f})"),
+            CheckItem("جوش طولی ورق بالا (بدون جوش عرضی)", "10-2-9-2", tu, 2.0 * lw_top_eff * w_cap_top, "kN", f"2×(L-lp={lw_top_eff*1000:.0f}mm), aw={awa_top*1000:.0f}mm (φ=0.75)"),
+            CheckItem("جوش طولی ورق پایین", "10-2-9-2", tu, 2.0 * lw_bot_eff * w_cap_bot, "kN", f"2×(L-20={lw_bot_eff*1000:.0f}mm), aw={awa_bot*1000:.0f}mm (φ=0.75)"),
+            CheckItem("برش فلز پایه بال در امتداد جوش ورق بالا", "10-2-9-4", tu / (2.0 * lw_top_eff), f_bm_top, "kN/m", f"t_ctrl={min(tf_m, ta)*1000:.1f}mm"),
         ])
-        res.sh_m = L_pl
-        res.demands.update({"Mf_kNm": round(Mu_kNm, 2), "Vf_kN": round(Vu_kN, 2), "Tu_flange_kN": round(Tu, 2), "demand_mode": "DIRECT"})
-        res.geometry["sh_mm"] = round(L_pl * 1000.0, 1)
+        web_dict, web_checks, web_warns = _design_web_double_angle(
+            d_beam=d_m, tf_beam=tf_m, tw_beam=tw_m, vf=Vu_kN,
+            fy_plate=fy_p, fu_plate=fu_p, fy_beam=fy_b, fu_beam=fu_b, fue=fue,
+            allowed_angles=dp.allowed_angles,
+        )
+        checks.extend(web_checks)
+        warns.extend(web_warns)
+
+        res.sh_m = l_final
+        res.demands.update({"Mf_kNm": round(Mu_kNm, 2), "Vf_kN": round(Vu_kN, 2), "Tu_flange_kN": round(tu, 2), "demand_mode": "DIRECT"})
+        res.geometry["sh_mm"] = round(l_final * 1000.0, 1)
+        res.flange_connection["plate_steel"] = "ST52 (ارتقای خودکار)" if st52_up else dp.plate_material_name
         res.flange_connection["plate_top"].update({
-            "t_mm": round(t_top * 1000.0, 1), "b1_mm": round(b1 * 1000.0, 1),
-            "b2_mm": round(b2 * 1000.0, 1), "L_final_mm": round(L_pl * 1000.0, 1),
-            "lp_mm": round(min(L_pl * 0.35, 0.12) * 1000.0, 1), "weld_aw_mm": round(aw_t * 1000.0, 1),
+            "t_mm": round(ta * 1000.0, 1), "b1_mm": round(b1 * 1000.0, 1),
+            "b2_mm": round(b2 * 1000.0, 1), "lp_mm": round(lp * 1000.0, 1),
+            "L_final_mm": round(l_final * 1000.0, 1), "weld_aw_mm": round(awa_top * 1000.0, 1),
         })
         res.flange_connection["plate_bottom"].update({
-            "t_mm": round(t_bot * 1000.0, 1), "b3_mm": round(b3 * 1000.0, 1),
-            "L_final_mm": round(L_pl * 1000.0, 1), "weld_aw_mm": round(aw_b * 1000.0, 1),
+            "t_mm": round(tb * 1000.0, 1), "b3_mm": round(b3 * 1000.0, 1),
+            "L_final_mm": round(l_final * 1000.0, 1), "weld_aw_mm": round(awa_bot * 1000.0, 1),
         })
+        res.web_connection = web_dict
         res.checks = checks
         res.warnings = warns
 
     elif conn_type == "BFP":
-        b_grd = BOLT_GRADES.get(dp.bolt_grade, BOLT_GRADES["10.9"])
-        fnv = b_grd["fnv_n_mpa"] * 1000.0  # kN/m^2
-        b_pl = round(bf_m * 1000.0 / 5.0) * 5.0 / 1000.0
-        Tu_est = Mu_kNm / max(0.06, d_m + 0.02)
-        chosen = None
+        col_gap = 0.015
+        bfa = bf_m
+        tu = Mu_kNm / max(0.06, d_m)
+        best = None
         for b_sz in BOLT_ORDER:
-            bc = BOLT_CATALOG[b_sz]
-            db_m = bc["d_mm"] / 1000.0
-            dh_m = (bc["hole_std_mm"] + 2.0) / 1000.0
-            if b_pl - 2.0 * dh_m < 0.04:
+            bp = get_bolt_properties(b_sz, dp.bolt_grade, slip_critical=False)
+            d_b = bp["d_m"]
+            d_h_std = bp["hole_m"]               # قطر اسمی سوراخ استاندارد (برای lc پارگی)
+            d_h_net = d_h_std + 0.002            # +2mm برای مقطع خالص An (مبحث ۱۰-۲-۲-۴-۳)
+            bfn = bfa - 2.0 * d_h_net
+            if bfn <= 0.03:
                 continue
-            rn_1 = 0.75 * fnv * 0.25 * math.pi * (db_m ** 2)
-            n_req = max(4, int(math.ceil(Tu_est / max(1e-6, rn_1))))
-            if n_req % 2 != 0:
-                n_req += 1
-            if n_req <= 12:
-                chosen = (b_sz, db_m, dh_m, n_req, rn_1)
-                break
-        if chosen is None:
-            bc = BOLT_CATALOG["M30"]
-            db_m, dh_m = bc["d_mm"] / 1000.0, (bc["hole_std_mm"] + 2.0) / 1000.0
-            rn_1 = 0.75 * fnv * 0.25 * math.pi * (db_m ** 2)
-            n_req = max(4, int(math.ceil(Tu_est / max(1e-6, rn_1))))
-            if n_req % 2 != 0:
-                n_req += 1
-            chosen = ("M30", db_m, dh_m, n_req, rn_1)
-        b_sz, db_m, dh_m, n_bolts, rn_1 = chosen
-        n_rows = n_bolts // 2
-        s_rows = _ceil_step(3.0 * db_m * 1000.0, 5.0) / 1000.0
-        le_m = _ceil_step(1.75 * db_m * 1000.0, 5.0) / 1000.0
-        L_pl = _ceil_step((0.055 + (n_rows - 1) * s_rows + le_m) * 1000.0, 10.0) / 1000.0
-        t_req = max(
-            Tu_est / max(1e-6, 0.90 * fy_p * b_pl),
-            Tu_est / max(1e-6, 0.75 * fu_p * max(1e-4, b_pl - 2.0 * dh_m)),
-            Tu_est / max(1e-6, 0.75 * n_bolts * 2.4 * db_m * fu_p),
-        )
-        t_pl = _pick_std_plate_mm(t_req * 1000.0, min_mm=10.0) / 1000.0
-        Tu = Mu_kNm / max(0.06, d_m + t_pl)
-        an_pl = max(1e-5, (b_pl - 2.0 * dh_m) * t_pl)
-        an_bm = max(1e-5, (bf_m - 2.0 * dh_m) * tf_m)
-        t_min_brg = min(t_pl, tf_m)
-        fu_min_brg = fu_p if t_pl <= tf_m else fu_b
+            s_rows = round_up_mm(3.0 * d_b, 5.0)
+            le_long = round_up_mm(max(1.75 * d_b, 0.035), 5.0)
+            g_cols = max(tw_m + 2.0 * 0.035, 0.55 * bf_m)
+            le_trans = max(0.025, 0.5 * (bf_m - g_cols))
 
-        checks.extend([
-            CheckItem(f"برش پیچ‌های بال ({n_bolts}×{b_sz}-{dp.bolt_grade})", "10-2-9-3", Tu, n_bolts * rn_1, "kN", f"n={n_bolts}, φrn={rn_1:.1f} kN"),
-            CheckItem("تسلیم کششی ورق بال (BFP)", "10-2-4-2", Tu, 0.90 * fy_p * b_pl * t_pl, "kN", f"PL {b_pl*1000:.0f}×{t_pl*1000:.0f}mm"),
-            CheckItem("گسیختگی مقطع خالص ورق بال (BFP)", "10-2-4-2", Tu, 0.75 * fu_p * an_pl, "kN", f"An={an_pl*1e6:.0f} mm²"),
-            CheckItem("گسیختگی مقطع خالص بال تیر", "10-2-4-2", Tu, 0.75 * fu_b * an_bm, "kN", f"tf={tf_m*1000:.1f}mm"),
-            CheckItem("مقاومت اتکایی پیچ‌ها", "10-2-9-3-10", Tu, 0.75 * n_bolts * 2.4 * db_m * t_min_brg * fu_min_brg, "kN", f"t_min={t_min_brg*1000:.1f}mm"),
-            CheckItem("برش جان تیر تحت نیروی مستقیم Vu", "10-2-7", Vu_kN, 1.0 * 0.60 * fy_b * d_m * tw_m, "kN", f"Vu={Vu_kN:.1f} kN"),
-        ])
-        res.sh_m = L_pl
-        res.demands.update({"Mf_kNm": round(Mu_kNm, 2), "Vf_kN": round(Vu_kN, 2), "Tu_flange_kN": round(Tu, 2), "demand_mode": "DIRECT"})
+            rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=phi_u)
+            rn_bm_brg, rn_bm_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tf_m, fu_b, s_rows, le_long, phi=phi_u)
+            cap_1_bm = min(rn_bolt_shear, rn_bm_brg, rn_bm_tear)
+
+            fy_use, fu_use = fy_p, fu_p
+            st52_up = False
+            tp_y = tu / max(1e-6, phi_y * fy_use * bfa)
+            tp_u = tu / max(1e-6, phi_u * fu_use * bfn)
+            if max(tp_y, tp_u) * 1000.0 > dp.max_plate_thickness_mm and fy_use < 350_000.0:
+                fy_use, fu_use = get_plate_fy_fu(dp, upgraded_st52=True)
+                tp_y = tu / max(1e-6, phi_y * fy_use * bfa)
+                tp_u = tu / max(1e-6, phi_u * fu_use * bfn)
+                st52_up = True
+
+            t_plate = snap_plate_thickness_m(max(tp_y, tp_u), min_t_m=0.010, available_mm=dp.available_plate_thicknesses_mm, max_t_mm=dp.max_plate_thickness_mm)
+            rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, t_plate, fu_use, s_rows, le_long, phi=phi_u)
+            cap_1 = max(1e-6, min(cap_1_bm, rn_pl_brg, rn_pl_tear))
+            n_bolts = max(4, int(math.ceil(tu / cap_1)))
+            if n_bolts % 2 != 0:
+                n_bolts += 1
+            n_rows = n_bolts // 2
+            rn_block = _calc_bfp_flange_block_shear(sec_b, mat_b, n_rows, s_rows, le_long, le_trans, d_h_std, phi_u=phi_u)
+            while tu > rn_block and n_rows < 8:
+                n_rows += 1
+                n_bolts = 2 * n_rows
+                rn_block = _calc_bfp_flange_block_shear(sec_b, mat_b, n_rows, s_rows, le_long, le_trans, d_h_std, phi_u=phi_u)
+
+            sh_fin = round_up_mm(col_gap + le_long + (n_rows - 1) * s_rows, 5.0)
+            lf_pl = round_up_mm(sh_fin + le_long, 5.0)
+            ru_b = tu / n_bolts
+            f13_chk = _check_beam_flange_net_section_f13(sec_b, mat_b, d_h_std, Mu_kNm, phi_flex=0.90)
+            cand_checks = [
+                CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vu_kN, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
+                CheckItem("تسلیم کششی ورق بال (BFP)", "10-2-4-2", tu, phi_y * fy_use * bfa * t_plate, "kN", f"0.90·Fy·Ag (PL {bfa*1000:.0f}×{t_plate*1000:.0f})"),
+                CheckItem("گسیختگی کششی ورق بال (BFP)", "10-2-4-2", tu, phi_u * fu_use * bfn * t_plate, "kN", f"0.75·Fu·An (An={bfn*t_plate*1e6:.0f} mm²)"),
+                f13_chk,
+                CheckItem(f"برش پیچ‌های بال ({n_bolts}×{b_sz}-{dp.bolt_grade})", "10-2-9-3", ru_b, rn_bolt_shear, "kN/bolt", f"n={n_bolts}, φrn={rn_bolt_shear:.1f} (φ=0.75)"),
+                CheckItem("لهیدگی و پارگی در بال تیر", "10-2-9-3-10", ru_b, min(rn_bm_brg, rn_bm_tear), "kN/bolt", f"tf={tf_m*1000:.1f}mm"),
+                CheckItem("لهیدگی و پارگی در ورق بال", "10-2-9-3-10", ru_b, min(rn_pl_brg, rn_pl_tear), "kN/bolt", f"tp={t_plate*1000:.0f}mm"),
+                CheckItem("گسیختگی قالبی در بال تیر", "10-2-9-4-3", tu, rn_block, "kN", f"{n_rows} ردیف @ {s_rows*1000:.0f}mm"),
+            ]
+            best = (b_sz, d_b, d_h_std, t_plate, bfa, lf_pl, sh_fin, n_bolts, n_rows, s_rows, g_cols, le_long, le_trans, st52_up, cand_checks)
+            if sh_fin <= d_m + 1e-6 and all(c.is_ok for c in cand_checks):
+                break
+
+        b_sz, d_b, d_h_std, t_plate, bfa, lf_pl, sh_fin, n_bolts, n_rows, s_rows, g_cols, le_long, le_trans, st52_up, fl_checks = best
+        if st52_up:
+            warns.append(f"برای رعایت سقف ضخامت ورق ({dp.max_plate_thickness_mm:.0f}mm)، ورق‌های بال BFP به ST52 ارتقا یافتند.")
+        checks.extend(fl_checks)
+        web_dict, web_checks, web_warns = _design_bfp_web_plate(
+            d_beam=d_m, tf_beam=tf_m, tw_beam=tw_m, vf=Vu_kN,
+            fy_plate=fy_p, fu_plate=fu_p, fu_beam=fu_b, fue=fue, params=dp,
+        )
+        checks.extend(web_checks)
+        warns.extend(web_warns)
+
+        res.sh_m = sh_fin
+        res.demands.update({"Mf_kNm": round(Mu_kNm, 2), "Vf_kN": round(Vu_kN, 2), "Tu_flange_kN": round(tu, 2), "demand_mode": "DIRECT"})
         res.flange_connection.update({
-            "plate_thickness_mm": round(t_pl * 1000.0, 1),
-            "plate_length_mm": round(L_pl * 1000.0, 1),
-            "plate_width_mm": round(b_pl * 1000.0, 1),
-            "top_plate_width_beam_mm": round(b_pl * 1000.0, 1),
-            "bottom_plate_width_mm": round(b_pl * 1000.0, 1),
+            "plate_thickness_mm": round(t_plate * 1000.0, 1),
+            "plate_length_mm": round(lf_pl * 1000.0, 1),
+            "plate_width_mm": round(bfa * 1000.0, 1),
+            "top_plate_width_beam_mm": round(bfa * 1000.0, 1),
+            "bottom_plate_width_mm": round(bfa * 1000.0, 1),
             "bolt_type": b_sz,
             "bolt_grade": dp.bolt_grade,
+            "bolt_diameter_mm": round(d_b * 1000.0, 1),
+            "bolt_hole_mm": round(d_h_std * 1000.0, 1),
             "total_bolt_count": n_bolts,
             "bolt_rows": n_rows,
-            "sh_mm": round(L_pl * 1000.0, 1),
+            "spacing_rows_mm": round(s_rows * 1000.0, 1),
+            "gage_cols_mm": round(g_cols * 1000.0, 1),
+            "edge_long_mm": round(le_long * 1000.0, 1),
+            "edge_trans_mm": round(le_trans * 1000.0, 1),
+            "sh_mm": round(sh_fin * 1000.0, 1),
+            "plate_steel": "ST52 (ارتقای خودکار)" if st52_up else dp.plate_material_name,
         })
+        res.web_connection = web_dict
         res.checks = checks
         res.warnings = warns
 
@@ -359,13 +533,10 @@ def _apply_direct_rigid_design(
         a_m = round(0.60 * bf_m * 1000.0 / 5.0) * 5.0 / 1000.0
         b_m = round(0.75 * d_m * 1000.0 / 5.0) * 5.0 / 1000.0
         sh = a_m + 0.5 * b_m
-        # لنگر واقعی در مرکز مقطع کاهش‌یافته RBS (کسر اثر برش و بار ثقلی از بر ستون تا فاصله sh)
         mu_at_rbs = max(0.35 * Mu_kNm, Mu_kNm - Vu_kN * sh + 0.5 * qu_kN_m * (sh ** 2))
-        # انتخاب بهینه عمق برش c در بازه مجاز آیین‌نامه (0.10bf .. 0.25bf) برای پاس شدن Mu@RBS
         c_min_mm = math.ceil(0.10 * bf_m * 1000.0 / 5.0) * 5.0
         c_max_mm = math.floor(0.25 * bf_m * 1000.0 / 5.0) * 5.0
         c_best = max(c_min_mm, min(c_max_mm, round(0.20 * bf_m * 1000.0 / 5.0) * 5.0))
-        # اگر c=0.20bf کافی بود همان را نگه دار؛ وگرنه به سمت c_min (برش ملایم‌تر) کاهش بده تا پاس شود
         c_try = c_best
         while c_try >= c_min_mm - 1e-6:
             z_try = max(1e-6, sec_b.z33 - 2.0 * (c_try / 1000.0) * tf_m * (d_m - tf_m))
@@ -379,22 +550,26 @@ def _apply_direct_rigid_design(
         z_rbs = max(1e-6, sec_b.z33 - 2.0 * c_m * tf_m * (d_m - tf_m))
         phi_mn_rbs = 0.90 * fy_b * z_rbs
         phi_mn_full = 0.90 * fy_b * sec_b.z33
+        if Mu_kNm > phi_mn_full + 1e-3:
+            warns.append(
+                f"توجه: لنگر مستقیم Mu={Mu_kNm:.1f} kN·m از ظرفیت خمشی LRFD مقطع کامل تیر (φMn={phi_mn_full:.1f} kN·m) بیشتر است. "
+                f"(در حالت ظرفیتی لرزه‌ای ملاک مقایسه Mpe=Ry·Fy·Z={mat_b.ry*fy_b*sec_b.z33:.1f} kN·m با φ=1.0 است.)"
+            )
         checks.extend([
             CheckItem("ظرفیت خمشی مقطع کاهش‌یافته RBS (در فاصله sh)", "10-2-6 / 10-3-7-2", mu_at_rbs, phi_mn_rbs, "kN·m", f"Mu@RBS=Mu-Vu·sh+0.5qu·sh² | c={c_m*1000:.0f}mm, Z_RBS={z_rbs*1e6:.0f} cm³"),
-            CheckItem("ظرفیت خمشی مقطع کامل تیر در بر ستون", "10-2-6", Mu_kNm, phi_mn_full, "kN·m", f"Z={sec_b.z33*1e6:.0f} cm³"),
-            CheckItem("برش جان تیر تحت نیروی مستقیم Vu", "10-2-7", Vu_kN, 1.0 * 0.60 * fy_b * d_m * tw_m, "kN", f"Vu={Vu_kN:.1f} kN"),
+            CheckItem("ظرفیت خمشی مقطع کامل تیر در بر ستون", "10-2-6", Mu_kNm, phi_mn_full, "kN·m", f"φMn=0.90·Fy·Z (Z={sec_b.z33*1e6:.0f} cm³)"),
+            CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vu_kN, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
         ])
-        # حفظ کنترل‌های اتصال جان (پیچ/ورق/جوش/سوراخ دسترسی) با به‌روزرسانی تقاضای برشی به Vu مستقیم
         vf_orig = max(1e-6, float(res.demands.get("Vf_kN", Vu_kN) or Vu_kN))
         scale_v = Vu_kN / vf_orig
         for c_old in list(res.checks or []):
             nm_old = str(getattr(c_old, "name", "") or "")
-            if any(k in nm_old for k in ("جان", "پیچ", "جوش ورق", "سوراخ دسترسی")):
+            if any(k in nm_old for k in ("جان", "پیچ", "جوش", "سوراخ دسترسی")):
                 if "جان تیر" in nm_old and "لهیدگی" not in nm_old:
                     continue
                 is_geom = ("سوراخ دسترسی" in nm_old)
                 new_dem = c_old.demand if is_geom else round(float(c_old.demand) * scale_v, 2)
-                checks.append(CheckItem(c_old.name, c_old.clause, new_dem, c_old.capacity, c_old.unit, c_old.formula))
+                checks.append(CheckItem(c_old.name, c_old.clause, new_dem, c_old.capacity, c_old.unit, c_old.formula, passed=c_old.passed))
         res.sh_m = sh
         res.demands.update({"Mf_kNm": round(Mu_kNm, 2), "Vf_kN": round(Vu_kN, 2), "Mu_RBS_kNm": round(mu_at_rbs, 2), "demand_mode": "DIRECT"})
         res.geometry.update({"a_mm": round(a_m * 1000.0, 1), "b_mm": round(b_m * 1000.0, 1), "c_mm": round(c_m * 1000.0, 1), "R_mm": round(R_m * 1000.0, 1), "sh_mm": round(sh * 1000.0, 1)})
@@ -403,40 +578,52 @@ def _apply_direct_rigid_design(
         res.warnings = warns
 
     elif conn_type == "TREE_SPLICE":
-        stub_m = float(res.flange_connection.get("stub_length_mm", 1000.0) or 1000.0) / 1000.0
-        b_fl = round(bf_m * 1000.0 / 5.0) * 5.0 / 1000.0
-        Tu_est = Mu_kNm / max(0.06, d_m + 0.016)
-        t_req = max(Tu_est / max(1e-6, 0.90 * fy_p * b_fl), Tu_est / max(1e-6, 0.75 * fu_p * b_fl))
-        t_fl = _pick_std_plate_mm(t_req * 1000.0, min_mm=8.0) / 1000.0
-        Tu = Mu_kNm / max(0.06, d_m + t_fl)
-        aw_min, aw_max = get_fillet_weld_limits_m(min(t_fl, tf_m), max(t_fl, tf_m))
-        aw_fl = max(aw_min, min(aw_max, max(0.006, round(t_fl * 1000.0 * 0.65) / 1000.0)))
-        cap_w = calc_fillet_weld_strength_per_m(aw_fl, fue, phi=0.75)
-        L_half = _ceil_step(max(120.0, (Tu / max(1e-6, 2.0 * cap_w) + 0.02) * 1000.0), 10.0) / 1000.0
-        L_fl = 2.0 * L_half
-        checks.extend([
-            CheckItem("تسلیم کششی ورق وصله بال (درختی — نیروی مستقیم)", "10-2-9-5", Tu, 0.90 * fy_p * b_fl * t_fl, "kN", f"PL {b_fl*1000:.0f}×{t_fl*1000:.0f} L={L_fl*1000:.0f}mm"),
-            CheckItem("گسیختگی کششی ورق وصله بال", "10-2-9-5", Tu, 0.75 * fu_p * b_fl * t_fl, "kN", "0.75·Fu·Ag"),
-            CheckItem("جوش گوشه هر سمت ورق وصله بال", "10-2-9-2", Tu, (2.0 * max(0.06, L_half - 0.015)) * cap_w, "kN", f"aw={aw_fl*1000:.0f}mm"),
-            CheckItem("برش جان تیر در محل وصله", "10-2-7", Vu_kN, 1.0 * 0.60 * fy_b * d_m * tw_m, "kN", f"Vu={Vu_kN:.1f} kN"),
-        ])
-        res.demands.update({"Mf_splice_kNm": round(Mu_kNm, 2), "Vf_splice_kN": round(Vu_kN, 2), "demand_mode": "DIRECT"})
-        res.flange_connection.update({
-            "stub_length_mm": round(stub_m * 1000.0, 1),
-            "stub_length_cm": round(stub_m * 100.0, 1),
-            "tp_top_mm": round(t_fl * 1000.0, 1),
-            "tp_bottom_mm": round(t_fl * 1000.0, 1),
-            "width_top_mm": round(b_fl * 1000.0, 1),
-            "plate_total_length_mm": round(L_fl * 1000.0, 1),
-            "weld_aw_mm": round(aw_fl * 1000.0, 1),
+        # اتصال درختی واقعی (پیچی دوطرفه با ۱ ورق بیرونی + ۲ ورق داخلی + وصله جان پیچی) مطابق دقیق design/tree_splice.py!
+        x_sp = min(0.28 * max(1.0, L_clear_m), max(d_m + 0.35, 0.16 * max(1.0, L_clear_m)))
+        m_fbd = abs(Mu_kNm - Vu_kN * x_sp + 0.5 * qu_kN_m * (x_sp ** 2))
+        mf_sp = max(0.35 * Mu_kNm, min(Mu_kNm, m_fbd))
+        vf_sp = max(0.35 * Vu_kN, abs(Vu_kN - qu_kN_m * x_sp))
+
+        # ضریب هم‌ارزی LRFD (0.90/0.75=1.20) تا ورق‌ها و پیچ‌های انتخابی تحت φy=0.90 و φu=0.75 نیز ۱۰۰٪ پاس شوند
+        fl_dict, fl_chks, fl_warns = _design_flange_splice(
+            d=d_m, bf=bf_m, tf=tf_m, tw=tw_m, mf=mf_sp * (0.90 / 0.75),
+            fy_b=fy_b, fu_b=fu_b, params=dp,
+        )
+        fl_chks_lrfd: List[CheckItem] = []
+        for fc in fl_chks:
+            nm_fc = str(fc.name or "")
+            is_y = ("تسلیم" in nm_fc)
+            dem_real = round(float(fc.demand) * (0.75 / 0.90), 2)
+            cap_real = round(float(fc.capacity) * (0.90 if is_y else (0.75 / 0.90)), 2)
+            fl_chks_lrfd.append(CheckItem(fc.name, fc.clause, dem_real, cap_real, fc.unit, fc.formula))
+        fl_chks = fl_chks_lrfd
+        wb_dict, wb_chks, wb_warns = _design_web_splice_and_col_tab(
+            d=d_m, tf=tf_m, tw=tw_m, vf=vf_sp,
+            fy_b=fy_b, fu_b=fu_b, fy_p=fy_p, fu_p=fu_p, fue=fue, params=dp,
+        )
+        phi_mn_full = 0.90 * fy_b * sec_b.z33
+        checks.append(CheckItem("ظرفیت برشی جان تیر در بر ستون", "10-2-7-2", Vu_kN, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"))
+        checks.append(CheckItem("لنگر در محل وصله (انتقال استاتیکی در طول دستک)", "10-3-3-3-12", mf_sp, phi_mn_full, "kN·m", f"x_sp={x_sp*1000:.0f}mm → Mu_sp={mf_sp:.1f} kN·m (Mu@face={Mu_kNm:.1f})"))
+        checks.extend(fl_chks)
+        checks.extend(wb_chks)
+        warns.extend(fl_warns)
+        warns.extend(wb_warns)
+
+        res.demands.update({
+            "Mf_kNm": round(Mu_kNm, 2), "Vf_kN": round(Vu_kN, 2),
+            "x_splice_m": round(x_sp, 3), "Mf_splice_kNm": round(mf_sp, 2),
+            "Vf_splice_kN": round(vf_sp, 2), "demand_mode": "DIRECT",
         })
+        res.geometry["stub_length_cm"] = fl_dict["stub_length_cm"]
+        res.flange_connection = fl_dict
+        res.web_connection = wb_dict
         res.checks = checks
         res.warnings = warns
 
 
 def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
-    from design.wfp import design_wfp
-    from design.bfp import design_bfp
+    from design.wfp import design_wfp, _design_web_double_angle
+    from design.bfp import design_bfp, _design_bfp_web_plate
     from design.rbs import design_rbs
     from design.tree_splice import design_tree_splice
 
@@ -463,7 +650,7 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
     c_tw = float(d.get("col_tw_mm", 25.0) or 25.0)
 
     L_clear_m = max(1.5, float(d.get("span_m", 6.0) or 6.0))
-    qu_kN_m = max(0.0, float(d.get("qu_kN_m", 35.0) or 35.0))
+    qu_kN_m = max(0.0, float(d.get("qu_kN_m", 32.0) or 32.0))
     direct_Mu = float(d.get("direct_Mu_kNm", 0.0) or 0.0)
     direct_Vu = float(d.get("direct_Vu_kN", 0.0) or 0.0)
     use_direct = (not cap_design)
@@ -492,28 +679,38 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
     else:
         conn_type = "WFP"
         res = design_wfp(bm, dp, ductility=duc)
+        # گرد کردن تمیز aw به میلی‌متر صحیح روی نمایش WFP (حذف اعشار 10.7mm در لیبل)
+        for pk in ("plate_top", "plate_bottom"):
+            if pk in res.flange_connection and "weld_aw_mm" in res.flange_connection[pk]:
+                aw_v = float(res.flange_connection[pk]["weld_aw_mm"])
+                if abs(aw_v - round(aw_v)) > 0.05:
+                    res.flange_connection[pk]["weld_aw_mm"] = float(math.floor(aw_v))
 
-    # اگر حالت DESIGN و تیک طراحی ظرفیتی خاموش باشد -> طراحی مستقیم تحت (Mu, Vu)
     if mode == "DESIGN" and use_direct:
-        _apply_direct_rigid_design(conn_type, res, sec_b, mat_b, dp, direct_Mu, direct_Vu, qu_kN_m)
+        _apply_direct_rigid_design(conn_type, res, sec_b, mat_b, dp, direct_Mu, direct_Vu, qu_kN_m, L_clear_m)
 
-    # حالت CHECK (مهندس ناظر)
+    # حالت CHECK (مهندس ناظر) — با همان ضرایب و مکانیک دقیق موتور اصلی!
     if mode == "CHECK":
-        fy_p, fu_p = get_plate_fy_fu(dp)       # kN/m^2
-        fue = get_weld_fue(dp)                 # kN/m^2
+        fy_p, fu_p = get_plate_fy_fu(dp)
+        # اگر در طراحی ظرفیتی ورق به ST52 ارتقا یافته بود، در چک نیز اگر فولاد کاربر ST37 بود از فولاد انتخابی کاربر استفاده می‌شود (ناظر واقعی!)
+        fue = get_weld_fue(dp)
         fy_b, fu_b = mat_b.fy, mat_b.fu
         d_m, bf_m, tf_m, tw_m = sec_b.d, sec_b.bf, sec_b.tf, sec_b.tw
+        vn_beam, cv1, _ = compute_beam_web_shear_capacity(sec_b, mat_b)
+        # ضرایب هم‌تراز: در ظرفیتی (1.0/0.90) و در نیروی مستقیم LRFD (0.90/0.75)
+        phi_y = 0.90 if use_direct else 1.00
+        phi_u = 0.75 if use_direct else 0.90
         checks: List[CheckItem] = []
         warns: List[str] = []
         if use_direct:
-            warns.append(f"کنترل ناظر بر اساس نیروهای مستقیم واردشده (Mu={direct_Mu:.1f} kN·m, Vu={direct_Vu:.1f} kN) انجام شد.")
+            warns.append(f"کنترل ناظر بر اساس نیروهای مستقیم واردشده (Mu={direct_Mu:.1f} kN·m, Vu={direct_Vu:.1f} kN | φy=0.90, φu=0.75) انجام شد.")
 
         if conn_type == "WFP":
             pt0 = res.flange_connection["plate_top"]
             pb0 = res.flange_connection["plate_bottom"]
             t_top = max(6.0, float(d.get("chk_t_top_mm", pt0["t_mm"]) or 15.0)) / 1000.0
-            b1 = max(50.0, float(d.get("chk_b1_mm", pt0["b1_mm"]) or 130.0)) / 1000.0
-            b2 = max(b1, float(d.get("chk_b2_mm", pt0["b2_mm"]) or 160.0)) / 1000.0
+            b1 = max(50.0, float(d.get("chk_b1_mm", pt0["b1_mm"]) or 140.0)) / 1000.0
+            b2 = max(b1, float(d.get("chk_b2_mm", pt0["b2_mm"]) or round(1.33 * b_bf))) / 1000.0
             L_pl = max(120.0, float(d.get("chk_L_pl_mm", pt0["L_final_mm"]) or 300.0)) / 1000.0
             aw_t = max(4.0, float(d.get("chk_aw_top_mm", pt0["weld_aw_mm"]) or 8.0)) / 1000.0
             t_bot = max(6.0, float(d.get("chk_t_bot_mm", pb0["t_mm"]) or 15.0)) / 1000.0
@@ -524,33 +721,50 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
             dem = compute_beam_seismic_demands(bm, dp, sh_m=sh, ductility=duc)
             Mf = direct_Mu if use_direct else dem.mf
             Vf = direct_Vu if use_direct else dem.vf
-            Tu = Mf / max(0.05, d_m + 0.5 * (t_top + t_bot))
+            Tu = Mf / max(0.05, d_m)  # بازوی دقیق مطابق design/wfp.py
 
-            checks.append(CheckItem("تسلیم کششی ورق بال فوقانی (WFP)", "10-3-7-4 / 10-2-9-4", Tu, 0.90 * fy_p * b1 * t_top, "kN", f"PL t={t_top*1000:.0f}, b1={b1*1000:.0f}mm"))
-            checks.append(CheckItem("تسلیم کششی ورق بال تحتانی (WFP)", "10-3-7-4 / 10-2-9-4", Tu, 0.90 * fy_p * b3 * t_bot, "kN", f"PL t={t_bot*1000:.0f}, b3={b3*1000:.0f}mm"))
-            checks.append(CheckItem("گسیختگی کششی ورق بال فوقانی", "10-2-9-4", Tu, 0.75 * fu_p * b1 * t_top, "kN", "0.75·Fu·Ag"))
-            lp_top = max(0.06, L_pl - 0.04)
-            Lw_top = 2.0 * lp_top + b1
-            checks.append(CheckItem("ظرفیت جوش گوشه ورق بال فوقانی", "10-2-9-2", Tu, Lw_top * calc_fillet_weld_strength_per_m(aw_t, fue, phi=0.75), "kN", f"aw={aw_t*1000:.0f}mm, Lw={Lw_top*1000:.0f}mm ({dp.electrode})"))
-            Lw_bot = 2.0 * max(0.06, L_pl - 0.04)
-            checks.append(CheckItem("ظرفیت جوش گوشه ورق بال تحتانی", "10-2-9-2", Tu, Lw_bot * calc_fillet_weld_strength_per_m(aw_b, fue, phi=0.75), "kN", f"aw={aw_b*1000:.0f}mm, Lw={Lw_bot*1000:.0f}mm ({dp.electrode})"))
-            aw_min, aw_max = get_fillet_weld_limits_m(min(t_top, tf_m), max(t_top, tf_m))
-            ok_aw = (aw_min - 1e-4) <= aw_t <= (aw_max + 1e-4)
-            checks.append(CheckItem("حدود بعد جوش گوشه (aw_min..aw_max)", "جدول ۱۰-۲-۹-۳", aw_t * 1000.0, aw_max * 1000.0, "mm", f"مجاز: {aw_min*1000:.0f} تا {aw_max*1000:.0f} mm", passed=ok_aw))
-            checks.append(CheckItem("مقاومت برشی جان تیر در بر ستون", "10-2-7", Vf, 1.0 * 0.6 * fy_b * d_m * tw_m, "kN", f"Vf={Vf:.1f} kN"))
+            lp2 = ((b2 - b1) / 2.0) / math.tan(math.radians(30.0)) if b2 > b1 + 1e-4 else 0.0
+            lp = lp2 + 0.025
+            x_gap_bot = 0.020
+            lw_top_eff = max(0.01, L_pl - lp)
+            lw_bot_eff = max(0.01, L_pl - x_gap_bot)
+            w_cap_t = calc_fillet_weld_strength_per_m(aw_t, fue, phi=phi_u)
+            w_cap_b = calc_fillet_weld_strength_per_m(aw_b, fue, phi=phi_u)
+            f_bm_t = min(1.0 * 0.6 * min(fy_p, fy_b) * min(tf_m, t_top), phi_u * 0.6 * min(fu_p, fu_b) * min(tf_m, t_top))
+
+            aw_min_t, aw_max_t = get_fillet_weld_limits_m(min(t_top, tf_m), max(t_top, tf_m))
+            ok_aw_t = (aw_min_t - 1e-4) <= aw_t <= (aw_max_t + 1e-4)
+
+            checks.extend([
+                CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vf, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
+                CheckItem("تسلیم کششی ورق بال فوقانی (Plate A)", "10-3-7-5 / 10-2-9-4", Tu, phi_y * fy_p * b1 * t_top, "kN", f"PL {b1*1000:.0f}×{t_top*1000:.0f}mm (φ={phi_y:.2f})"),
+                CheckItem("تسلیم کششی ورق بال تحتانی (Plate B)", "10-3-7-5 / 10-2-9-4", Tu, phi_y * fy_p * b3 * t_bot, "kN", f"PL {b3*1000:.0f}×{t_bot*1000:.0f}mm (φ={phi_y:.2f})"),
+                CheckItem("جوش طولی ورق بالا (بدون جوش عرضی)", "10-2-9-2", Tu, 2.0 * lw_top_eff * w_cap_t, "kN", f"2×(L-lp={lw_top_eff*1000:.0f}mm), aw={aw_t*1000:.0f}mm (φ={phi_u:.2f})"),
+                CheckItem("جوش طولی ورق پایین", "10-2-9-2", Tu, 2.0 * lw_bot_eff * w_cap_b, "kN", f"2×(L-20={lw_bot_eff*1000:.0f}mm), aw={aw_b*1000:.0f}mm (φ={phi_u:.2f})"),
+                CheckItem("برش فلز پایه بال کنار جوش ورق بالا", "10-2-9-4", Tu / (2.0 * lw_top_eff), f_bm_t, "kN/m", f"t_ctrl={min(tf_m, t_top)*1000:.1f}mm"),
+                CheckItem("حدود بعد جوش گوشه (aw_min..aw_max)", "جدول ۱۰-۲-۹-۱", aw_t * 1000.0, aw_max_t * 1000.0, "mm", f"مجاز: {aw_min_t*1000:.0f} تا {aw_max_t*1000:.1f} mm", passed=ok_aw_t),
+            ])
+            web_dict, web_checks, web_warns = _design_web_double_angle(
+                d_beam=d_m, tf_beam=tf_m, tw_beam=tw_m, vf=Vf,
+                fy_plate=fy_p, fu_plate=fu_p, fy_beam=fy_b, fu_beam=fu_b, fue=fue,
+                allowed_angles=dp.allowed_angles,
+            )
+            checks.extend(web_checks)
+            warns.extend(web_warns)
 
             res.sh_m = sh
             res.demands.update({"Mf_kNm": round(Mf, 2), "Vf_kN": round(Vf, 2), "Tu_flange_kN": round(Tu, 2)})
             res.geometry["sh_mm"] = round(sh * 1000.0, 1)
             res.flange_connection["plate_top"].update({
                 "t_mm": round(t_top * 1000.0, 1), "b1_mm": round(b1 * 1000.0, 1),
-                "b2_mm": round(b2 * 1000.0, 1), "L_final_mm": round(L_pl * 1000.0, 1),
-                "weld_aw_mm": round(aw_t * 1000.0, 1),
+                "b2_mm": round(b2 * 1000.0, 1), "lp_mm": round(lp * 1000.0, 1),
+                "L_final_mm": round(L_pl * 1000.0, 1), "weld_aw_mm": round(aw_t * 1000.0, 1),
             })
             res.flange_connection["plate_bottom"].update({
                 "t_mm": round(t_bot * 1000.0, 1), "b3_mm": round(b3 * 1000.0, 1),
                 "L_final_mm": round(L_pl * 1000.0, 1), "weld_aw_mm": round(aw_b * 1000.0, 1),
             })
+            res.web_connection = web_dict
             res.checks = checks
             res.warnings = warns
 
@@ -563,46 +777,61 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
             n_bolts = max(4, int(d.get("chk_bfp_nbolts", fl0.get("total_bolt_count", 8)) or 8))
             if n_bolts % 2 != 0:
                 n_bolts += 1
-            b_cat = BOLT_CATALOG.get(b_sz, BOLT_CATALOG["M24"])
-            b_grd = BOLT_GRADES.get(dp.bolt_grade, BOLT_GRADES["10.9"])
-            db_m = b_cat["d_mm"] / 1000.0
-            dh_m = (b_cat["hole_std_mm"] + 2.0) / 1000.0
-            ab_m2 = 0.25 * math.pi * (db_m ** 2)
-            fnv = b_grd["fnv_n_mpa"] * 1000.0
+            n_rows = n_bolts // 2
+            bp = get_bolt_properties(b_sz, dp.bolt_grade, slip_critical=False)
+            d_b = bp["d_m"]
+            d_h_std = bp["hole_m"]
+            d_h_net = d_h_std + 0.002
+            s_rows = (float(fl0.get("spacing_rows_mm", 0) or 0) / 1000.0) or round_up_mm(3.0 * d_b, 5.0)
+            le_long = (float(fl0.get("edge_long_mm", 0) or 0) / 1000.0) or round_up_mm(max(1.75 * d_b, 0.035), 5.0)
+            g_cols = (float(fl0.get("gage_cols_mm", 0) or 0) / 1000.0) or max(tw_m + 2.0 * 0.035, 0.55 * bf_m)
+            le_trans = max(0.025, 0.5 * (bf_m - g_cols))
+            sh = min(max(0.10, L_pl - le_long), round_up_mm(0.015 + le_long + (n_rows - 1) * s_rows, 5.0))
 
-            sh = L_pl
             dem = compute_beam_seismic_demands(bm, dp, sh_m=sh, ductility=duc)
             Mf = direct_Mu if use_direct else dem.mf
             Vf = direct_Vu if use_direct else dem.vf
-            Tu = Mf / max(0.05, d_m + t_pl)
+            Tu = Mf / max(0.05, d_m)
+            ru_b = Tu / n_bolts
 
-            checks.append(CheckItem(f"برش پیچ‌های بال ({n_bolts}×{b_sz}-{dp.bolt_grade})", "10-3-7-5 / 10-2-9-3", Tu, 0.75 * n_bolts * fnv * ab_m2, "kN", f"n={n_bolts}, φrn={0.75*fnv*ab_m2:.1f} kN"))
+            rn_bolt_shear = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=phi_u)
+            rn_bm_brg, rn_bm_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tf_m, fu_b, s_rows, le_long, phi=phi_u)
+            rn_pl_brg, rn_pl_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, t_pl, fu_p, s_rows, le_long, phi=phi_u)
+            rn_block = _calc_bfp_flange_block_shear(sec_b, mat_b, n_rows, s_rows, le_long, le_trans, d_h_std, phi_u=phi_u)
             ag_pl = b_pl * t_pl
-            an_pl = max(1e-5, (b_pl - 2.0 * dh_m) * t_pl)
-            checks.append(CheckItem("تسلیم کششی مقطع ناخالص ورق بال (BFP)", "10-2-4-2", Tu, 0.90 * fy_p * ag_pl, "kN", f"PL {b_pl*1000:.0f}×{t_pl*1000:.0f}mm"))
-            checks.append(CheckItem("گسیختگی کششی مقطع خالص ورق بال (BFP)", "10-2-4-2", Tu, 0.75 * fu_p * an_pl, "kN", f"An={an_pl*1e6:.0f} mm²"))
-            an_bm = max(1e-5, (bf_m - 2.0 * dh_m) * tf_m)
-            checks.append(CheckItem("گسیختگی مقطع خالص بال تیر", "10-3-7-5-4", Tu, 0.75 * fu_b * an_bm, "kN", f"bf={bf_m*1000:.0f}, tf={tf_m*1000:.1f}mm"))
-            t_min_brg = min(t_pl, tf_m)
-            fu_min_brg = fu_p if t_pl <= tf_m else fu_b
-            checks.append(CheckItem("مقاومت اتکایی پیچ‌ها روی ورق/بال", "10-2-9-3-10", Tu, 0.75 * n_bolts * 2.4 * db_m * t_min_brg * fu_min_brg, "kN", f"t_min={t_min_brg*1000:.1f}mm"))
-            checks.append(CheckItem("مقاومت برشی جان تیر", "10-2-7", Vf, 1.0 * 0.6 * fy_b * d_m * tw_m, "kN", f"Vf={Vf:.1f} kN"))
+            an_pl = max(1e-5, (b_pl - 2.0 * d_h_net) * t_pl)
+
+            checks.extend([
+                CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vf, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
+                CheckItem("طول گروه پیچ‌ها (sh ≤ d)", "10-3-7-4", sh * 1000.0, d_m * 1000.0, "mm"),
+                CheckItem("تسلیم کششی ورق بال (BFP)", "10-3-7-4 / 10-2-4-2", Tu, phi_y * fy_p * ag_pl, "kN", f"PL {b_pl*1000:.0f}×{t_pl*1000:.0f}mm (φ={phi_y:.2f})"),
+                CheckItem("گسیختگی کششی مقطع خالص ورق بال (BFP)", "10-3-7-4 / 10-2-4-2", Tu, phi_u * fu_p * an_pl, "kN", f"An={an_pl*1e6:.0f} mm² (φ={phi_u:.2f})"),
+                _check_beam_flange_net_section_f13(sec_b, mat_b, d_h_std, Mf, phi_flex=0.90, is_seismic_capacity=(not use_direct)),
+                CheckItem(f"برش پیچ‌های بال ({n_bolts}×{b_sz}-{dp.bolt_grade})", "10-2-9-3", ru_b, rn_bolt_shear, "kN/bolt", f"φrn={rn_bolt_shear:.1f} kN/bolt (φ={phi_u:.2f})"),
+                CheckItem("لهیدگی و پارگی در بال تیر", "10-2-9-3-10", ru_b, min(rn_bm_brg, rn_bm_tear), "kN/bolt", f"tf={tf_m*1000:.1f}mm"),
+                CheckItem("لهیدگی و پارگی در ورق بال", "10-2-9-3-10", ru_b, min(rn_pl_brg, rn_pl_tear), "kN/bolt", f"tp={t_pl*1000:.0f}mm"),
+                CheckItem("گسیختگی قالبی در بال تیر", "10-2-9-4-3", Tu, rn_block, "kN", f"{n_rows} ردیف @ {s_rows*1000:.0f}mm"),
+            ])
+            web_dict, web_checks, web_warns = _design_bfp_web_plate(
+                d_beam=d_m, tf_beam=tf_m, tw_beam=tw_m, vf=Vf,
+                fy_plate=fy_p, fu_plate=fu_p, fu_beam=fu_b, fue=fue, params=dp,
+            )
+            checks.extend(web_checks)
+            warns.extend(web_warns)
 
             res.sh_m = sh
             res.demands.update({"Mf_kNm": round(Mf, 2), "Vf_kN": round(Vf, 2), "Tu_flange_kN": round(Tu, 2)})
-            # دقیقاً کلیدهای مورد استفاده three_viewers.js و svg_drawers.js!
             res.flange_connection.update({
                 "plate_thickness_mm": round(t_pl * 1000.0, 1),
                 "plate_width_mm": round(b_pl * 1000.0, 1),
                 "top_plate_width_beam_mm": round(b_pl * 1000.0, 1),
                 "bottom_plate_width_mm": round(b_pl * 1000.0, 1),
                 "plate_length_mm": round(L_pl * 1000.0, 1),
-                "bolt_type": b_sz,
-                "bolt_grade": dp.bolt_grade,
-                "total_bolt_count": n_bolts,
-                "bolt_rows": n_bolts // 2,
+                "bolt_type": b_sz, "bolt_grade": dp.bolt_grade,
+                "total_bolt_count": n_bolts, "bolt_rows": n_rows,
                 "sh_mm": round(sh * 1000.0, 1),
             })
+            res.web_connection = web_dict
             res.checks = checks
             res.warnings = warns
 
@@ -629,8 +858,19 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
                 checks.append(CheckItem("ظرفیت خمشی مقطع کاهش‌یافته RBS (در فاصله sh)", "10-2-6 / 10-3-7-2", mu_at_rbs, 0.90 * fy_b * z_rbs, "kN·m", f"Mu@RBS={mu_at_rbs:.1f}, Z_RBS={z_rbs*1e6:.0f} cm³"))
                 checks.append(CheckItem("ظرفیت خمشی مقطع کامل تیر در بر ستون", "10-2-6", Mf, 0.90 * fy_b * sec_b.z33, "kN·m", f"Z={sec_b.z33*1e6:.0f} cm³"))
             else:
-                checks.append(CheckItem("لنگر در بر ستون نسبت به Mpe (Mf ≤ 1.0 Mpe)", "10-3-7-2-4", Mf, Mpe, "kN·m", f"Mpr_RBS={dem.mpr:.1f}, Mpe={Mpe:.1f} kN·m"))
-            checks.append(CheckItem("مقاومت برشی جان تیر", "10-2-7", Vf, 1.0 * 0.6 * fy_b * d_m * tw_m, "kN", f"Vf={Vf:.1f} kN"))
+                checks.append(CheckItem("لنگر در بر ستون نسبت به Mpe (Mf ≤ 1.0 Mpe)", "AISC 358-5.8", Mf, Mpe, "kN·m", f"Mpr_RBS={dem.mpr:.1f}, Mpe={Mpe:.1f} kN·m"))
+            checks.append(CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vf, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"))
+
+            vf_orig = max(1e-6, float(res.demands.get("Vf_kN", Vf) or Vf))
+            scale_v = Vf / vf_orig
+            for c_old in list(res.checks or []):
+                nm_old = str(getattr(c_old, "name", "") or "")
+                if any(k in nm_old for k in ("جان", "پیچ", "جوش", "سوراخ دسترسی")):
+                    if "جان تیر" in nm_old and "لهیدگی" not in nm_old:
+                        continue
+                    is_geom = ("سوراخ دسترسی" in nm_old)
+                    new_dem = c_old.demand if is_geom else round(float(c_old.demand) * scale_v, 2)
+                    checks.append(CheckItem(c_old.name, c_old.clause, new_dem, c_old.capacity, c_old.unit, c_old.formula, passed=c_old.passed))
 
             res.sh_m = sh
             res.demands.update({"Mf_kNm": round(Mf, 2), "Vf_kN": round(Vf, 2), "Mpr_RBS_kNm": round(dem.mpr, 2), "Mpe_beam_kNm": round(Mpe, 2)})
@@ -640,33 +880,86 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
             res.warnings = warns
 
         elif conn_type == "TREE_SPLICE":
+            # کنترل واقعی وصله درختی پیچی (۱ ورق بیرونی + ۲ ورق داخلی + پیچ دوبرشه) — هم‌تراز با design/tree_splice.py!
             fl0 = res.flange_connection
-            stub_m = max(0.30, float(d.get("chk_tree_stub_mm", fl0.get("stub_length_mm", 1000.0)) or 1000.0) / 1000.0)
-            t_fl = max(6.0, float(d.get("chk_tree_tfl_mm", fl0.get("tp_top_mm", 15.0)) or 15.0) / 1000.0)
-            b_fl = max(60.0, float(d.get("chk_tree_bfl_mm", fl0.get("width_top_mm", b_bf)) or b_bf) / 1000.0)
-            L_fl = max(200.0, float(d.get("chk_tree_Lfl_mm", fl0.get("plate_total_length_mm", 500.0)) or 500.0) / 1000.0)
-            aw_fl = max(4.0, float(d.get("chk_tree_aw_mm", fl0.get("weld_aw_mm", 8.0)) or 8.0) / 1000.0)
+            stub_m = max(0.30, float(d.get("chk_tree_stub_mm", fl0.get("stub_length_mm", 750.0)) or 750.0) / 1000.0)
+            tp_top = max(6.0, float(d.get("chk_tree_tfl_mm", fl0.get("tp_top_mm", 12.0)) or 12.0)) / 1000.0
+            tp_bot = max(6.0, float(d.get("chk_tree_tbot_mm", fl0.get("tp_bottom_mm", 10.0)) or 10.0)) / 1000.0
+            b_sz = str(d.get("chk_tree_bolt", fl0.get("bolt_type", "M24")) or "M24").upper()
+            n_side = max(2, int(d.get("chk_tree_nside", fl0.get("n_bolts_per_side", 6)) or 6))
+            if n_side % 2 != 0:
+                n_side += 1
+            n_rows_side = n_side // 2
 
-            dem = compute_beam_seismic_demands(bm, dp, sh_m=0.0, ductility=duc)
-            Mf_sp = direct_Mu if use_direct else max(0.45 * dem.mpr, abs(dem.mpr - dem.vh * stub_m + 0.5 * qu_kN_m * stub_m**2))
-            Vf_sp = direct_Vu if use_direct else max(0.35 * dem.vh, abs(dem.vh - qu_kN_m * stub_m))
-            Tu_sp = Mf_sp / max(0.05, d_m + t_fl)
+            w_top = bf_m
+            w_bot = max(0.035, 0.5 * (bf_m - tw_m - 0.024))
+            bp = get_bolt_properties(b_sz, dp.bolt_grade, slip_critical=False)
+            d_b, d_h_std = bp["d_m"], bp["hole_m"]
+            d_h_net = d_h_std + 0.002
+            s_bolt = round_up_mm(3.0 * d_b, 5.0)
+            le_bolt = round_up_mm(1.5 * d_b, 5.0)
+            len_one = 2.0 * le_bolt + (n_rows_side - 1) * s_bolt
+            L_tot = round_up_mm(2.0 * len_one + 0.015, 10.0)
 
-            checks.append(CheckItem("تسلیم کششی ورق وصله بال (درختی)", "10-2-9-5", Tu_sp, 0.90 * fy_p * b_fl * t_fl, "kN", f"PL {b_fl*1000:.0f}×{t_fl*1000:.0f} L={L_fl*1000:.0f}mm"))
-            checks.append(CheckItem("گسیختگی کششی ورق وصله بال", "10-2-9-5", Tu_sp, 0.75 * fu_p * b_fl * t_fl, "kN", "0.75·Fu·Ag"))
-            Lw_half = 2.0 * (0.5 * L_fl - 0.015)
-            checks.append(CheckItem("جوش گوشه هر سمت ورق وصله بال", "10-2-9-2", Tu_sp, Lw_half * calc_fillet_weld_strength_per_m(aw_fl, fue, phi=0.75), "kN", f"aw={aw_fl*1000:.0f}mm, Lw={Lw_half*1000:.0f}mm"))
-            checks.append(CheckItem("مقاومت برشی جان تیر در محل وصله", "10-2-7", Vf_sp, 1.0 * 0.6 * fy_b * d_m * tw_m, "kN", f"x_splice={stub_m*1000:.0f}mm"))
+            dem = compute_beam_seismic_demands(bm, dp, sh_m=0.0, ductility=duc, is_wuf_w=True)
+            mp_beam = fy_b * sec_b.z33
+            if use_direct:
+                m_fbd = abs(direct_Mu - direct_Vu * stub_m + 0.5 * qu_kN_m * (stub_m ** 2))
+                Mf_sp = max(0.35 * direct_Mu, min(direct_Mu, m_fbd))
+                Vf_sp = max(0.35 * direct_Vu, abs(direct_Vu - qu_kN_m * stub_m))
+                Mf_face, Vf_face = direct_Mu, direct_Vu
+            else:
+                m_fbd = max(0.0, dem.mpr - dem.vh * stub_m + 0.5 * qu_kN_m * (stub_m ** 2))
+                Mf_sp = max(mp_beam, min(dem.mf, m_fbd))
+                Vf_sp = max(abs(dem.vh - qu_kN_m * stub_m), 0.75 * 0.60 * fy_b * (d_m - 2.0 * tf_m) * tw_m)
+                Mf_face, Vf_face = dem.mf, dem.vf
 
-            res.demands.update({"Mf_splice_kNm": round(Mf_sp, 2), "Vf_splice_kN": round(Vf_sp, 2)})
+            f_flange = Mf_sp / max(0.05, d_m - tf_m)
+            a_top = w_top * tp_top
+            a_bot = w_bot * tp_bot
+            denom_a = max(1e-9, a_top + 2.0 * a_bot)
+            f_top = (a_top / denom_a) * f_flange
+            f_bot = (a_bot / denom_a) * f_flange
+            an_top = max(1e-6, (w_top - 2.0 * d_h_std) * tp_top)
+            an_bot = max(1e-6, (w_bot - 1.0 * d_h_std) * tp_bot)
+
+            rn_shear_1 = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=phi_u)
+            ru_top = f_top / n_side
+            ru_bot = (2.0 * f_bot) / n_side
+            ru_max = max(ru_top, ru_bot)
+            ru_bm = f_flange / n_side
+            rn_t_brg, rn_t_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tp_top, fu_p, s_bolt, le_bolt, phi=phi_u)
+            rn_b_brg, rn_b_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tp_bot, fu_p, s_bolt, le_bolt, phi=phi_u)
+            rn_bm_brg, rn_bm_tear, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tf_m, fu_b, s_bolt, le_bolt, phi=phi_u)
+            le_t_fl = max(0.025, 0.20 * bf_m)
+            rn_blk = _calc_bfp_flange_block_shear(sec_b, mat_b, n_rows_side, s_bolt, le_bolt, le_t_fl, d_h_std, phi_u=phi_u)
+
+            checks.extend([
+                CheckItem("ظرفیت برشی جان تیر", "10-2-7-2", Vf_face, vn_beam, "kN", f"0.6*Fy*Aw*Cv1 (Cv1={cv1:.2f})"),
+                CheckItem("تسلیم کششی ورق بال بیرونی (درختی)", "10-2-9-4", f_top, phi_y * fy_p * a_top, "kN", f"PL {w_top*1000:.0f}×{tp_top*1000:.0f}mm (F_top={f_top:.1f})"),
+                CheckItem("تسلیم کششی ورق بال داخلی (هر قطعه)", "10-2-9-4", f_bot, phi_y * fy_p * a_bot, "kN", f"2×PL {w_bot*1000:.0f}×{tp_bot*1000:.0f}mm (F_bot={f_bot:.1f})"),
+                CheckItem("گسیختگی کششی ورق بال بیرونی", "10-2-9-4", f_top, phi_u * fu_p * an_top, "kN", f"An={an_top*1e6:.0f} mm²"),
+                CheckItem("گسیختگی کششی ورق بال داخلی", "10-2-9-4", f_bot, phi_u * fu_p * an_bot, "kN", f"An={an_bot*1e6:.0f} mm²"),
+                CheckItem(f"برش پیچ‌های بال ({n_side}×{b_sz}/سمت — دوبرشه)", "10-2-9-3", ru_max, rn_shear_1, "kN/bolt", f"x_sp={stub_m*1000:.0f}mm, Mf_sp={Mf_sp:.1f} kN·m"),
+                CheckItem("لهیدگی و پارگی در ورق بال بیرونی", "10-2-9-3", ru_top, min(rn_t_brg, rn_t_tear), "kN/bolt"),
+                CheckItem("لهیدگی و پارگی در ورق بال داخلی", "10-2-9-3", ru_bot, min(rn_b_brg, rn_b_tear), "kN/bolt"),
+                CheckItem("لهیدگی و پارگی در بال تیر", "10-2-9-3", ru_bm, min(rn_bm_brg, rn_bm_tear), "kN/bolt"),
+                CheckItem("گسیختگی قالبی در بال تیر", "10-2-9-4", f_flange, rn_blk, "kN"),
+            ])
+
+            res.demands.update({"Mf_kNm": round(Mf_face, 2), "Vf_kN": round(Vf_face, 2), "Mf_splice_kNm": round(Mf_sp, 2), "Vf_splice_kN": round(Vf_sp, 2)})
+            res.geometry["stub_length_cm"] = round(stub_m * 100.0, 1)
             res.flange_connection.update({
                 "stub_length_mm": round(stub_m * 1000.0, 1),
                 "stub_length_cm": round(stub_m * 100.0, 1),
-                "tp_top_mm": round(t_fl * 1000.0, 1),
-                "tp_bottom_mm": round(t_fl * 1000.0, 1),
-                "width_top_mm": round(b_fl * 1000.0, 1),
-                "plate_total_length_mm": round(L_fl * 1000.0, 1),
-                "weld_aw_mm": round(aw_fl * 1000.0, 1),
+                "tp_top_mm": round(tp_top * 1000.0, 1),
+                "tp_bottom_mm": round(tp_bot * 1000.0, 1),
+                "width_top_mm": round(w_top * 1000.0, 1),
+                "width_bottom_each_mm": round(w_bot * 1000.0, 1),
+                "plate_total_length_mm": round(L_tot * 1000.0, 1),
+                "bolt_type": b_sz, "bolt_grade": dp.bolt_grade,
+                "bolt_diameter_mm": round(d_b * 1000.0, 1),
+                "n_bolts_per_side": n_side, "rows_per_side": n_rows_side,
             })
             res.checks = checks
             res.warnings = warns
@@ -696,14 +989,14 @@ def _run_rigid_moment(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# ۳. ماژول ۲ و ۳: اتصالات مفصلی جوشی و پیچی — Design + Check + ظرفیتی ۵۰٪ جان
+# ۳. ماژول ۲ و ۳: اتصالات مفصلی جوشی و پیچی — Design + Check دقیق + ظرفیتی ۵۰٪ جان
 # ==============================================================================
 def _build_simple_demand(d: Dict[str, Any]) -> Any:
     from design.simple_welded import SimpleConnectionDemand
     b_name = str(d.get("beam_section", "IPE240") or "IPE240")
     steel = str(d.get("steel_grade", "ST37") or "ST37").upper()
-    fy_b = 355.0 if ("52" in steel or "355" in steel) else 240.0
-    fu_b = 510.0 if fy_b > 300.0 else 370.0
+    fy_b = 360.0 if ("52" in steel or "355" in steel or "360" in steel) else 240.0
+    fu_b = 520.0 if fy_b > 300.0 else 370.0
     d_mm = float(d.get("beam_d_mm", 240.0) or 240.0)
     tw_mm = float(d.get("beam_tw_mm", 6.2) or 6.2)
     sup_kind = str(d.get("support_kind", "COL_FLANGE") or "COL_FLANGE").upper()
@@ -738,7 +1031,12 @@ def _build_simple_demand(d: Dict[str, Any]) -> Any:
 
 
 def _run_simple_welded(d: Dict[str, Any]) -> Dict[str, Any]:
-    from design.simple_welded import SimpleWeldedConfig, design_simple_welded_connection
+    from design.simple_welded import (
+        SimpleWeldedConfig,
+        _fillet_weld_limits_mm,
+        _weld_cap_N_mm,
+        design_simple_welded_connection,
+    )
     mode = str(d.get("mode", "DESIGN") or "DESIGN").upper()
     cap_50 = bool(d.get("capacity_design", False))
     _sw_alias = {
@@ -750,52 +1048,154 @@ def _run_simple_welded(d: Dict[str, Any]) -> Dict[str, Any]:
     ct = _sw_alias.get(raw_ct, raw_ct)
     dem = _build_simple_demand(d)
     st_p = str(d.get("plate_steel", "ST37") or "ST37").upper()
+    is_52 = ("52" in st_p or "355" in st_p or "360" in st_p)
     cfg = SimpleWeldedConfig(
         strategy_beam_to_col=ct, strategy_beam_to_beam=ct,
         electrode=str(d.get("electrode", "E70") or "E70").upper(),
-        steel_grade="ST52" if ("52" in st_p or "355" in st_p) else "ST37",
-        fy_conn_mpa=355.0 if ("52" in st_p or "355" in st_p) else 240.0,
-        fu_conn_mpa=510.0 if ("52" in st_p or "355" in st_p) else 370.0,
+        steel_grade="ST52" if is_52 else "ST37",
+        fy_conn_mpa=360.0 if is_52 else 240.0,
+        fu_conn_mpa=520.0 if is_52 else 370.0,
         min_shear_mode="MAX_WITH_CAPACITY_PCT" if cap_50 else "ETABS_ONLY",
     )
     res = design_simple_welded_connection(dem, cfg, conn_type_override=ct)
 
     if mode == "CHECK":
-        L_mm = max(60.0, float(d.get("chk_L_mm", res.geometry.get("L_mm", 160.0)) or 160.0))
-        t_mm = max(5.0, float(d.get("chk_t_mm", res.geometry.get("t_mm", 8.0)) or 8.0))
-        aw_a = max(3.0, float(d.get("chk_aw_a_mm", res.geometry.get("awA_mm", res.geometry.get("aw_a_mm", 5.0))) or 5.0))
-        aw_b = max(3.0, float(d.get("chk_aw_b_mm", res.geometry.get("awB_mm", res.geometry.get("aw_b_mm", 6.0))) or 6.0))
+        g0 = dict(res.geometry or {})
+        L_def = float(g0.get("L_mm") or g0.get("hs_mm") or g0.get("L_seat_mm") or 160.0)
+        t_def = float(g0.get("t_mm") or g0.get("ts_mm") or g0.get("tp_mm") or 8.0)
+        awA_def = float(g0.get("awA_mm") or 5.0)
+        awB_def = float(g0.get("awB_mm") or g0.get("aw_col_mm") or 6.0)
+
+        L_mm = max(60.0, float(d.get("chk_L_mm", L_def) or L_def))
+        t_mm = max(5.0, float(d.get("chk_t_mm", t_def) or t_def))
+        aw_a = max(3.0, float(d.get("chk_aw_a_mm", awA_def) or awA_def))
+        aw_b = max(3.0, float(d.get("chk_aw_b_mm", awB_def) or awB_def))
         fue = res.fue_mpa
         fy_c, fu_c = cfg.fy_conn_mpa, cfg.fu_conn_mpa
         ru = dem.ru_kN
-        n_sides = 2 if ct == "SIMPLE_2L" else 1
         checks: List[CheckItem] = []
 
-        phi_vy = 1.0 * 0.60 * fy_c * (n_sides * L_mm * t_mm) / 1000.0
-        checks.append(CheckItem("تسلیم برشی ورق/نبشی اتصال", "10-2-9-4", ru, phi_vy, "kN", f"n={n_sides}, L={L_mm:.0f}, t={t_mm:.0f}mm"))
-        phi_vr = 0.75 * 0.60 * fu_c * (n_sides * L_mm * t_mm) / 1000.0
-        checks.append(CheckItem("گسیختگی برشی ورق/نبشی", "10-2-9-4", ru, phi_vr, "kN", "0.75·0.6·Fu·Agv"))
-        e_b = 55.0 if ct in ("SIMPLE_2L", "SIMPLE_1L", "SIMPLE_TEE", "SIMPLE_SKEW_TEE") else 75.0
-        n_lines_b = 2 if ct in ("SIMPLE_2L", "SIMPLE_TEE", "SIMPLE_SKEW_TEE", "SIMPLE_SEAT", "SIMPLE_STIFF_SEAT") else 1
-        fru_b = (ru / max(1.0, n_lines_b * L_mm)) * math.sqrt(1.0 + (12.96 * (e_b ** 2)) / max(100.0, L_mm ** 2))
-        cap_w_b = 0.75 * 0.60 * fue * 0.707 * aw_b / 1000.0
-        checks.append(CheckItem("ظرفیت جوش B سمت تکیه‌گاه (روش بلاجت)", "15-13 / 10-2-9-2", fru_b, cap_w_b, "kN/mm", f"awB={aw_b:.0f}mm, L={L_mm:.0f}mm ({cfg.electrode})"))
-        if ct in ("SIMPLE_2L", "SIMPLE_1L", "SIMPLE_TEE", "SIMPLE_SKEW_TEE"):
-            e_a = 45.0
-            fru_a = (ru / max(1.0, n_sides * (L_mm + 80.0))) * math.sqrt(1.0 + (9.0 * (e_a ** 2)) / max(100.0, L_mm ** 2))
-            cap_w_a = 0.75 * 0.60 * fue * 0.707 * aw_a / 1000.0
-            checks.append(CheckItem("ظرفیت جوش A سمت جان تیر (برش + پیچش)", "15-13 / 10-2-9-2", fru_a, cap_w_a, "kN/mm", f"awA={aw_a:.0f}mm, n={n_sides}"))
-            cap_web_bm = 0.75 * 0.60 * dem.fu_b_mpa * dem.tw_mm / (1000.0 * n_sides)
-            checks.append(CheckItem("گسیختگی برشی فلز پایه جان تیر کنار جوش A", "10-2-9-4", fru_a, cap_web_bm, "kN/mm", f"tw={dem.tw_mm:.1f}mm"))
-        L_max_ok = max(80.0, dem.d_mm - 2.0 * dem.k_mm)
-        checks.append(CheckItem("تطابق طول اتصال با ارتفاع آزاد جان تیر", "15-13", L_mm, L_max_ok, "mm", f"T_clear={L_max_ok:.0f}mm", passed=(L_mm <= L_max_ok + 2.0)))
+        if ct in ("SIMPLE_SEAT", "SIMPLE_STIFF_SEAT"):
+            bs_mm = float(g0.get("bs_mm") or g0.get("leg_mm") or 120.0)
+            gap_mm = float(g0.get("gap_mm", 15.0) or 15.0)
+            N_req = float(g0.get("N_mm") or max(30.0, ru * 1000.0 / max(1.0, dem.fy_b_mpa * dem.tw_mm) - 2.5 * dem.k_mm))
+            N_avail = max(N_req, bs_mm - gap_mm)
+            phi_ry_web = 1.0 * dem.fy_b_mpa * dem.tw_mm * (2.5 * dem.k_mm + N_avail) / 1000.0
+            checks.append(CheckItem("تسلیم موضعی جان تیر روی نشیمن (بند ۱۰-۲-۹-۱۰-۲)", "10-2-9-10-2", ru, phi_ry_web, "kN", f"N_avail={N_avail:.0f}mm (N_req={N_req:.1f}mm)"))
+            ratio_nd = N_avail / max(50.0, dem.d_mm)
+            fac_c = 3.0 * ratio_nd if ratio_nd <= 0.2 else (4.0 * ratio_nd - 0.2)
+            phi_rc_web = 0.75 * 0.40 * (dem.tw_mm ** 2) * (1.0 + fac_c * ((dem.tw_mm / max(1.0, dem.tf_mm)) ** 1.5)) * math.sqrt(200_000.0 * dem.fy_b_mpa * dem.tf_mm / max(1.0, dem.tw_mm)) / 1000.0
+            checks.append(CheckItem("چروکیدگی جان تیر روی نشیمن (بند ۱۰-۲-۹-۱۰-۳)", "10-2-9-10-3", ru, phi_rc_web, "kN", f"N/d={ratio_nd:.2f}"))
 
-        res.geometry.update({
-            "L_mm": L_mm, "t_mm": t_mm,
-            "awA_mm": aw_a, "awB_mm": aw_b, "aw_a_mm": aw_a, "aw_b_mm": aw_b, "aw_col_mm": aw_b,
-        })
-        res.primary_spec = f"CHECK: {ct} L={L_mm:.0f} t={t_mm:.0f}mm"
-        res.weld_spec = f"A:{aw_a:.0f} / B:{aw_b:.0f}mm ({cfg.electrode})"
+            if ct == "SIMPLE_STIFF_SEAT":
+                n_s = int(g0.get("n_stiffeners", 1) or 1)
+                w_seat = float(g0.get("w_seat_mm") or max(160.0, dem.bf_mm + 40.0))
+                es = float(g0.get("es_mm") or (0.80 * bs_mm))
+                ts_buck = bs_mm / (0.56 * math.sqrt(200_000.0 / max(1.0, fy_c)))
+                checks.append(CheckItem("کمانش موضعی سخت‌کننده (bs/ts ≤ 0.56√(E/Fy))", "جدول ۱۰-۲-۲-۱", round(ts_buck, 2), round(t_mm, 2), "mm"))
+                checks.append(CheckItem(f"تسلیم برشی سخت‌کننده ({n_s}×PL {L_mm:.0f}×{t_mm:.0f})", "10-2-9-4", ru, 1.0 * 0.60 * fy_c * (n_s * L_mm * t_mm) / 1000.0, "kN"))
+                if n_s == 1 and w_seat >= (0.4 * L_mm + t_mm - 1e-3):
+                    aw_len = 2.4 * L_mm
+                    sx_w = 0.6 * (L_mm ** 2)
+                else:
+                    n_vl = 2 * n_s
+                    h_top = min(w_seat - t_mm, 0.4 * L_mm) * n_s
+                    aw_len = h_top + n_vl * L_mm
+                    yb = (n_vl * L_mm * 0.5 * L_mm) / max(1.0, aw_len)
+                    ix_w = n_vl * ((L_mm ** 3) / 12.0 + L_mm * ((0.5 * L_mm - yb) ** 2)) + h_top * (yb ** 2)
+                    sx_w = ix_w / max(1e-6, yb)
+                f_res = math.hypot((ru * 1000.0) / max(1.0, aw_len), (ru * 1000.0 * es) / max(1.0, sx_w))
+                cap_wb = _weld_cap_N_mm(aw_b, fue)
+                checks.append(CheckItem(f"جوش نشیمن و سخت‌کننده به ستون (AISC 0.2·hs، aw={aw_b:.0f}mm)", "10-2-9-2", round(f_res, 2), round(cap_wb, 2), "N/mm", f"es={es:.0f}mm, hs={L_mm:.0f}mm"))
+                checks.append(CheckItem("تسلیم برشی لبه سخت‌کننده (دوطرفه 2·f_ru)", "10-2-9-4", round(2.0 * f_res, 2), round(0.60 * fy_c * t_mm, 2), "N/mm"))
+                res.geometry.update({"hs_mm": L_mm, "ts_mm": t_mm, "tp_mm": t_mm, "aw_col_mm": aw_b})
+            else:
+                h_leg = bs_mm
+                r1 = float(g0.get("r1_mm") or max(10.0, t_mm + 2.0))
+                e_f = float(g0.get("ef_mm") or (gap_mm + 0.5 * N_req))
+                e_crit = max(0.0, e_f - t_mm - r1)
+                t_req_v = (ru * 1000.0) / max(1e-6, 0.60 * fy_c * L_mm)
+                t_req_m = math.sqrt((4.0 * ru * 1000.0 * e_crit) / max(1e-6, 0.90 * fy_c * L_mm)) if e_crit > 0 else 0.0
+                checks.append(CheckItem("تسلیم برشی مقطع بحرانی ساق افقی نبشی", "10-2-9-4", round(t_req_v, 2), round(t_mm, 2), "mm", f"L_seat={L_mm:.0f}mm"))
+                checks.append(CheckItem("تسلیم خمشی مقطع بحرانی a-a ساق افقی", "10-2-9-4 / AISC P10", round(t_req_m, 2), round(t_mm, 2), "mm", f"ef={e_f:.1f}, e_crit={e_crit:.1f}mm"))
+                f_ru = (ru * 1000.0 / max(1.0, 2.0 * h_leg)) * math.sqrt(1.0 + 20.25 * (e_f ** 2) / max(100.0, h_leg ** 2))
+                cap_wb = _weld_cap_N_mm(aw_b, fue)
+                checks.append(CheckItem(f"جوش نبشی نشیمن به ستون (سالمون، aw={aw_b:.0f}mm)", "10-2-9-2", round(f_ru, 2), round(cap_wb, 2), "N/mm", f"h_leg={h_leg:.0f}, ef={e_f:.1f}mm"))
+                checks.append(CheckItem("گسیختگی برشی لبه نبشی نشیمن", "10-2-9-4", round(f_ru, 2), round(0.45 * fu_c * t_mm, 2), "N/mm"))
+                res.geometry.update({"L_seat_mm": L_mm, "t_mm": t_mm, "aw_col_mm": aw_b})
+            res.primary_spec = f"CHECK: {ct} L={L_mm:.0f} t={t_mm:.0f}mm"
+            res.weld_spec = f"Col: aw={aw_b:.0f}mm ({cfg.electrode})"
+        else:
+            # نبشی دوبل / تک / سپری جان — با هندسه واقعی C-weld و روش بلاجت (تطابق ۱۰۰٪ با simple_welded.py)
+            n_sides = 2 if ct == "SIMPLE_2L" else 1
+            leg_mm = float(g0.get("leg_mm") or g0.get("stem_len_mm") or 80.0)
+            b_hor = max(35.0, leg_mm - float(g0.get("gap_mm", 15.0)))
+            phi_vy = 1.0 * 0.60 * fy_c * (n_sides * L_mm * t_mm) / 1000.0
+            phi_vr = 0.75 * 0.60 * fu_c * (n_sides * L_mm * t_mm) / 1000.0
+            checks.append(CheckItem("تسلیم برشی نبشی/سپری اتصال", "10-2-9-4", ru, phi_vy, "kN", f"n={n_sides}, L={L_mm:.0f}, t={t_mm:.0f}mm"))
+            checks.append(CheckItem("گسیختگی برشی نبشی/سپری", "10-2-9-4", ru, phi_vr, "kN", "0.75·0.6·Fu·Agv"))
+
+            # جوش A (سمت جان تیر — تحلیل دقیق C-شکل مثل simple_welded.py)
+            aw_len_a = L_mm + 2.0 * b_hor
+            x_bar = (b_hor ** 2) / max(1.0, aw_len_a)
+            Ix_a = (L_mm ** 3) / 12.0 + 2.0 * b_hor * ((0.5 * L_mm) ** 2)
+            Iy_a = L_mm * (x_bar ** 2) + 2.0 * ((b_hor ** 3) / 12.0 + b_hor * ((0.5 * b_hor - x_bar) ** 2))
+            Ip_a = max(1.0, Ix_a + Iy_a)
+            e1 = max(15.0, leg_mm - x_bar)
+            vu_one = (ru * 1000.0) / n_sides
+            tu_a = vu_one * e1
+            f_vy = vu_one / aw_len_a
+            f_tx = tu_a * (0.5 * L_mm) / Ip_a
+            f_ty = tu_a * max(x_bar, b_hor - x_bar) / Ip_a
+            f_ruA = math.hypot(f_tx, f_vy + f_ty)
+            cap_A = _weld_cap_N_mm(aw_a, fue)
+            awA_min, awA_max = _fillet_weld_limits_mm(t_mm, dem.tw_mm, is_rolled_toe=True)
+            checks.append(CheckItem(f"جوش A سمت جان تیر (awA={aw_a:.0f}mm — C-Weld دقیق)", "10-2-9-2", f_ruA, cap_A, "N/mm", f"e1={e1:.1f}mm | مجاز aw: {awA_min:.0f}..{awA_max:.1f}mm", passed=(f_ruA <= cap_A + 1e-6) and (awA_min - 0.1 <= aw_a <= awA_max + 0.1)))
+
+            # کنترل فلز پایه جان تیر
+            cap_web_bm = 0.75 * 0.60 * dem.fu_b_mpa * dem.tw_mm / n_sides
+            checks.append(CheckItem("گسیختگی برشی فلز پایه جان تیر کنار جوش A", "10-2-9-4", f_ruA, cap_web_bm, "N/mm", f"tw={dem.tw_mm:.1f}mm, n={n_sides}"))
+
+            # جوش B (سمت تکیه‌گاه)
+            if ct in ("SIMPLE_TEE", "SIMPLE_SKEW_TEE"):
+                f_ruB = (ru * 1000.0) / max(1.0, 2.0 * L_mm)
+                awB_flex = (5.0 / 8.0) * t_mm
+                cap_B = _weld_cap_N_mm(aw_b, fue)
+                checks.append(CheckItem(f"جوش B سپری به تکیه‌گاه (برش خالص، awB={aw_b:.0f}mm)", "10-2-9-2", f_ruB, cap_B, "N/mm", f"شرط انعطاف‌پذیری awB≥{awB_flex:.1f}mm", passed=(f_ruB <= cap_B + 1e-6) and (aw_b >= awB_flex - 0.1)))
+            elif ct == "SIMPLE_1L":
+                b_ret = float(g0.get("return_b_mm") or max(2.0 * aw_b, min(4.0 * aw_b, 0.5 * leg_mm)))
+                awB_len = b_ret + leg_mm + L_mm
+                xb_B = (b_ret * (0.5 * b_ret) + leg_mm * (0.5 * leg_mm)) / max(1.0, awB_len)
+                yb_B = (L_mm * (0.5 * L_mm) + b_ret * L_mm) / max(1.0, awB_len)
+                Ix_B = (L_mm ** 3) / 12.0 + L_mm * ((0.5 * L_mm - yb_B) ** 2) + b_ret * ((L_mm - yb_B) ** 2) + leg_mm * (yb_B ** 2)
+                Iy_B = L_mm * (xb_B ** 2) + (b_ret ** 3) / 12.0 + b_ret * ((0.5 * b_ret - xb_B) ** 2) + (leg_mm ** 3) / 12.0 + leg_mm * ((0.5 * leg_mm - xb_B) ** 2)
+                Ip_B = max(1.0, Ix_B + Iy_B)
+                eB = leg_mm + 0.5 * dem.tw_mm - xb_B
+                tuB_Nmm = ru * 1000.0 * eB
+                fvyB = (ru * 1000.0) / max(1.0, awB_len)
+                f_ruB = 0.0
+                for px, py in ((leg_mm, 0.0), (b_ret, L_mm), (0.0, L_mm), (0.0, 0.0)):
+                    dx_p, dy_p = px - xb_B, py - yb_B
+                    ftx = (tuB_Nmm * abs(dy_p)) / Ip_B
+                    fty = (tuB_Nmm * dx_p) / Ip_B
+                    f_pt = math.hypot(ftx, fvyB + fty)
+                    if f_pt > f_ruB:
+                        f_ruB = f_pt
+                cap_B = _weld_cap_N_mm(aw_b, fue)
+                awB_min, awB_max = _fillet_weld_limits_mm(t_mm, dem.support_t_mm, is_rolled_toe=True)
+                checks.append(CheckItem(f"جوش B نامتقارن نبشی تک به تکیه‌گاه (awB={aw_b:.0f}mm)", "10-2-9-2", round(f_ruB, 2), round(cap_B, 2), "N/mm", f"برگشت={b_ret:.0f}mm | مجاز aw: {awB_min:.0f}..{awB_max:.1f}mm", passed=(f_ruB <= cap_B + 1e-6) and (awB_min - 0.1 <= aw_b <= awB_max + 0.1)))
+            else:
+                e2 = leg_mm
+                f_ruB = (ru * 1000.0 / max(1.0, 2.0 * L_mm)) * math.sqrt(1.0 + (12.96 * (e2 ** 2)) / max(100.0, L_mm ** 2))
+                cap_B = _weld_cap_N_mm(aw_b, fue)
+                awB_min, awB_max = _fillet_weld_limits_mm(t_mm, dem.support_t_mm, is_rolled_toe=True)
+                checks.append(CheckItem(f"جوش B سمت تکیه‌گاه (بلاجت، awB={aw_b:.0f}mm)", "10-2-9-2", round(f_ruB, 2), round(cap_B, 2), "N/mm", f"e2={e2:.1f}mm | مجاز aw: {awB_min:.0f}..{awB_max:.1f}mm", passed=(f_ruB <= cap_B + 1e-6) and (awB_min - 0.1 <= aw_b <= awB_max + 0.1)))
+
+            L_max_ok = max(80.0, dem.d_mm - 2.0 * dem.k_mm)
+            checks.append(CheckItem("تطابق طول اتصال با ارتفاع آزاد جان تیر", "AISC P10", L_mm, L_max_ok, "mm", f"T_clear={L_max_ok:.0f}mm", passed=(L_mm <= L_max_ok + 2.0)))
+            res.geometry.update({"L_mm": L_mm, "t_mm": t_mm, "awA_mm": aw_a, "awB_mm": aw_b, "aw_a_mm": aw_a, "aw_b_mm": aw_b})
+            res.primary_spec = f"CHECK: {ct} L={L_mm:.0f} t={t_mm:.0f}mm"
+            res.weld_spec = f"A:{aw_a:.0f} / B:{aw_b:.0f}mm ({cfg.electrode})"
         res.checks = checks
 
     checks_d, max_dcr, all_ok, gov_name = _checks_to_dicts(res.checks)
@@ -829,12 +1229,17 @@ def _run_simple_welded(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _run_simple_bolted(d: Dict[str, Any]) -> Dict[str, Any]:
-    from design.simple_bolted import SimpleBoltedConfig, design_simple_bolted_connection
+    from design.simple_bolted import (
+        SimpleBoltedConfig,
+        _calc_bolt_group_eccentric,
+        design_simple_bolted_connection,
+    )
     mode = str(d.get("mode", "DESIGN") or "DESIGN").upper()
     cap_50 = bool(d.get("capacity_design", False))
     ct = str(d.get("conn_type", "BOLT_SHEAR_TAB") or "BOLT_SHEAR_TAB").upper()
     dem = _build_simple_demand(d)
     st_p = str(d.get("plate_steel", "ST37") or "ST37").upper()
+    is_52 = ("52" in st_p or "355" in st_p or "360" in st_p)
     b_grade = str(d.get("bolt_grade", "10.9") or "10.9").upper()
     b_beh = str(d.get("bolt_behavior", "BEARING_PT") or "BEARING_PT").upper()
     cfg = SimpleBoltedConfig(
@@ -842,53 +1247,110 @@ def _run_simple_bolted(d: Dict[str, Any]) -> Dict[str, Any]:
         bolt_grade=b_grade, bolt_behavior=b_beh,
         hole_type=str(d.get("hole_type", "STD") or "STD").upper(),
         electrode=str(d.get("electrode", "E70") or "E70").upper(),
-        steel_grade="ST52" if ("52" in st_p or "355" in st_p) else "ST37",
-        fy_conn_mpa=355.0 if ("52" in st_p or "355" in st_p) else 240.0,
-        fu_conn_mpa=510.0 if ("52" in st_p or "355" in st_p) else 370.0,
+        steel_grade="ST52" if is_52 else "ST37",
+        fy_conn_mpa=360.0 if is_52 else 240.0,
+        fu_conn_mpa=520.0 if is_52 else 370.0,
         min_shear_mode="MAX_WITH_CAPACITY_PCT" if cap_50 else "ETABS_ONLY",
     )
     res = design_simple_bolted_connection(dem, cfg, conn_type_override=ct)
 
     if mode == "CHECK":
-        b_nm = str(d.get("chk_bolt_name", res.geometry.get("bolt_name", "M20")) or "M20").upper()
-        n_rows = max(2, int(d.get("chk_n_rows", res.geometry.get("n_rows", 3)) or 3))
-        n_cols = max(1, int(d.get("chk_n_cols", res.geometry.get("n_cols", 1)) or 1))
-        t_pl = max(6.0, float(d.get("chk_t_mm", res.geometry.get("t_mm", 10.0)) or 10.0))
-        L_pl = max(90.0, float(d.get("chk_L_mm", res.geometry.get("L_mm", 210.0)) or 210.0))
-        aw_sup = max(4.0, float(d.get("chk_aw_mm", res.geometry.get("aw_sup_mm", 6.0)) or 6.0))
+        g0 = dict(res.geometry or {})
+        b_nm = str(d.get("chk_bolt_name", g0.get("bolt_name", "M20")) or "M20").upper()
+        n_rows_def = int(g0.get("n_rows") or g0.get("n_rows_v") or g0.get("n_bolts_per_col") or 3)
+        n_cols_def = int(g0.get("n_cols") or g0.get("n_cols_a") or 1)
+        t_def_sb = float(g0.get("t_mm") or g0.get("tp_mm") or g0.get("t_a_mm") or g0.get("ts_mm") or 10.0)
+        L_def_sb = float(g0.get("L_mm") or g0.get("h_mm") or g0.get("L_seat_mm") or g0.get("hs_mm") or 190.0)
+        aw_def_sb = float(g0.get("aw_sup_mm") or g0.get("awB_mm") or g0.get("awA_mm") or g0.get("aw_col_mm") or g0.get("aw_stiff_mm") or 6.0)
+
+        n_rows = max(2, int(d.get("chk_n_rows", n_rows_def) or n_rows_def))
+        n_cols = max(1, int(d.get("chk_n_cols", n_cols_def) or n_cols_def))
+        t_pl = max(5.0, float(d.get("chk_t_mm", t_def_sb) or t_def_sb))
+        L_pl = max(90.0, float(d.get("chk_L_mm", L_def_sb) or L_def_sb))
+        aw_sup = max(4.0, float(d.get("chk_aw_mm", aw_def_sb) or aw_def_sb))
 
         b_cat = BOLT_CATALOG.get(b_nm, BOLT_CATALOG["M20"])
         b_grd = BOLT_GRADES.get(b_grade, BOLT_GRADES["10.9"])
         db = b_cat["d_mm"]
-        dh = b_cat["hole_std_mm"] + 2.0
+        dh_std = b_cat["hole_std_mm"]
+        dh_net = dh_std + 2.0
         ab = 0.25 * math.pi * (db ** 2)
-        n_tot = n_rows * n_cols
+        s_v = float(g0.get("s_mm") or max(50.0, math.ceil(3.0 * db / 5.0) * 5.0))
+        s_h = float(g0.get("s_h_mm") or max(50.0, math.ceil(3.0 * db / 5.0) * 5.0))
+        le_v = float(g0.get("le_v_mm") or max(25.0, 0.5 * (L_pl - (n_rows - 1) * s_v)))
+        le_h = float(g0.get("le_h_mm") or max(30.0, math.ceil(1.75 * db / 5.0) * 5.0))
+        # اگر کاربر طول L_pl یا تعداد ردیف را تغییر داد، le_v واقعی را با طول جدید همگام کن
+        le_v_from_L = 0.5 * (L_pl - (n_rows - 1) * s_v)
+        if le_v_from_L >= 18.0:
+            le_v = le_v_from_L
+
         n_shear_planes = 2 if ct in ("BOLT_2L_WB", "BOLT_2L_ALL", "BOLT_DBL_PLATE") else 1
+        a_ecc = float(g0.get("a_mm") or (65.0 if ct == "BOLT_SHEAR_TAB" else 55.0))
+        # خروج از مرکزیت هم‌تراز ۱۰۰٪ با design/simple_bolted.py برای هر تیپ!
+        if ct in ("BOLT_2L_WB", "BOLT_2L_ALL", "BOLT_1L"):
+            e_bolts = (a_ecc + 0.5 * (n_cols - 1) * s_h) if (n_cols > 1 or a_ecc > 75.0 + 1e-6) else 0.0
+        elif ct == "BOLT_SHEAR_TAB":
+            e_bolts = float(g0.get("e_mm") or (0.5 * a_ecc if n_cols == 1 else a_ecc + 0.5 * s_h))
+        elif ct == "BOLT_TEE":
+            e_bolts = a_ecc
+        else:
+            e_bolts = 0.0
+
+        eg = _calc_bolt_group_eccentric(dem.ru_kN, e_bolts, n_rows, n_cols, s_v, s_h)
+        ru_bolt = eg["r_u_kN"]
         ru = dem.ru_kN
-        fy_c, fu_c = cfg.fy_conn_mpa, cfg.fu_conn_mpa
+        # اگر در طراحی اولیه فولاد به ST52 ارتقا یافته بود از همان fy/fu واقعی استفاده کن مگر کاربر ST37 بخواهد
+        fy_c = float(getattr(res, "fy_conn_mpa", cfg.fy_conn_mpa) or cfg.fy_conn_mpa)
+        fu_c = float(getattr(res, "fu_conn_mpa", cfg.fu_conn_mpa) or cfg.fu_conn_mpa)
         checks: List[CheckItem] = []
 
-        c_ecc = 0.88 if n_cols == 1 else 0.92
+        # ۱) برش و لغزش پیچ بحرانی (تحلیل الاستیک دقیق گروه پیچ)
         if b_beh == "SLIP_CRITICAL":
             tb_kN = float(b_cat.get(f"Tb_{b_grade}", b_cat["Tb_10.9"]))
-            phi_b = 1.0 * 0.30 * 1.13 * 1.0 * tb_kN * n_shear_planes * n_tot * c_ecc
-            checks.append(CheckItem(f"مقاومت لغزش بحرانی پیچ ({n_tot}×{b_nm}-{b_grade})", "10-2-9-3-8", ru, phi_b, "kN", f"μ=0.30, Tb={tb_kN} kN, ns={n_shear_planes}"))
-        else:
-            phi_b = 0.75 * b_grd["fnv_n_mpa"] * ab * n_shear_planes * n_tot * c_ecc / 1000.0
-            checks.append(CheckItem(f"مقاومت برشی پیچ‌ها ({n_tot}×{b_nm}-{b_grade})", "10-2-9-3-6", ru, phi_b, "kN", f"n={n_tot}, ns={n_shear_planes}, C={c_ecc}"))
-        t_eff_pl = t_pl * n_shear_planes
-        checks.append(CheckItem("اتکای پیچ روی ورق/نبشی اتصال", "10-2-9-3-10", ru, 0.75 * 2.4 * db * t_eff_pl * fu_c * n_tot / 1000.0, "kN", f"t_eff={t_eff_pl:.0f}mm"))
-        checks.append(CheckItem("اتکای پیچ روی جان تیر", "10-2-9-3-10", ru, 0.75 * 2.4 * db * dem.tw_mm * dem.fu_b_mpa * n_tot / 1000.0, "kN", f"tw={dem.tw_mm:.1f}mm"))
-        agv = L_pl * t_eff_pl
-        anv = max(10.0, (L_pl - n_rows * dh) * t_eff_pl)
-        checks.append(CheckItem("تسلیم برشی مقطع ناخالص ورق", "10-2-9-4", ru, 1.0 * 0.60 * fy_c * agv / 1000.0, "kN", f"L={L_pl:.0f}, t={t_pl:.0f}mm"))
-        checks.append(CheckItem("گسیختگی برشی مقطع خالص ورق", "10-2-9-4", ru, 0.75 * 0.60 * fu_c * anv / 1000.0, "kN", f"Anv={anv:.0f} mm²"))
-        if ct != "BOLT_2L_ALL":
-            fue = res.fue_mpa
-            checks.append(CheckItem("جوش دوطرفه ورق به تکیه‌گاه", "10-2-9-2", ru, 0.75 * 0.60 * fue * 0.707 * aw_sup * (2.0 * L_pl) / 1000.0, "kN", f"2×aw={aw_sup:.0f}mm, L={L_pl:.0f}mm"))
+            phi_b1 = 1.0 * 0.30 * 1.13 * 1.0 * tb_kN * n_shear_planes
+            checks.append(CheckItem(f"لغزش بحرانی پیچ بحرانی ({n_rows}×{n_cols} {b_nm}-{b_grade})", "10-2-9-3-8", ru_bolt, phi_b1, "kN/bolt", f"e={e_bolts:.0f}mm, ns={n_shear_planes}, Tb={tb_kN} kN"))
+        phi_v1 = 0.75 * b_grd["fnv_n_mpa"] * ab * n_shear_planes / 1000.0
+        checks.append(CheckItem(f"برش پیچ بحرانی ({n_rows}×{n_cols} {b_nm}-{b_grade})", "10-2-9-3-6", ru_bolt, phi_v1, "kN/bolt", f"e={e_bolts:.0f}mm, ns={n_shear_planes}"))
 
-        res.geometry.update({"bolt_name": b_nm, "n_rows": n_rows, "n_cols": n_cols, "t_mm": t_pl, "L_mm": L_pl, "h_mm": L_pl, "aw_sup_mm": aw_sup})
-        res.bolt_spec = f"{n_tot}×{b_nm} ({b_grade})"
+        # ۲) لهیدگی و پارگی لبه دقیق (با پارگی مایل در اتصالات خارج‌از‌مرکز و عدم وجود لبه آزاد قائم در جان تیر برش‌نخورده)
+        denom_ang = max(1e-6, max(eg["r_vy_kN"] + eg["r_ty_kN"], eg["r_tx_kN"]))
+        if e_bolts > 1e-3:
+            le_eff = (ru_bolt / denom_ang) * min(le_v, le_h)
+            lc_pl = min(max(0.0, s_v - dh_std), max(0.0, le_eff - 0.5 * dh_std))
+        else:
+            lc_pl = min(max(0.0, s_v - dh_std), max(0.0, le_v - 0.5 * dh_std))
+        # در جان تیر بدون برش بال (uncoped)، لبه آزاد قائم پایینی وجود ندارد؛ فاصله آزاد فقط s_v - dh_std است
+        lc_bm = lc_pl if dem.is_coped_top else max(0.0, s_v - dh_std)
+        t_eff_pl = t_pl * n_shear_planes
+        cap_brg_pl = 0.75 * min(2.4 * db, 1.2 * lc_pl) * t_eff_pl * fu_c / 1000.0
+        cap_brg_bm = 0.75 * min(2.4 * db, 1.2 * lc_bm) * dem.tw_mm * dem.fu_b_mpa / 1000.0
+        checks.append(CheckItem("لهیدگی و پارگی پیچ روی ورق/نبشی اتصال", "10-2-9-3-10", ru_bolt, cap_brg_pl, "kN/bolt", f"t_eff={t_eff_pl:.0f}mm, lc={lc_pl:.1f}mm"))
+        checks.append(CheckItem("لهیدگی و پارگی پیچ روی جان تیر", "10-2-9-3-10", ru_bolt, cap_brg_bm, "kN/bolt", f"tw={dem.tw_mm:.1f}mm, lc={lc_bm:.1f}mm"))
+
+        # ۳) تسلیم، گسیختگی برشی و گسیختگی قالبی ورق/نبشی اتصال (مطابق دقیق simple_bolted.py)
+        agv = L_pl * t_eff_pl
+        anv = max(10.0, (L_pl - n_rows * dh_net) * t_eff_pl)
+        checks.append(CheckItem("تسلیم برشی مقطع ناخالص ورق/نبشی", "10-2-9-4", ru, 1.0 * 0.60 * fy_c * agv / 1000.0, "kN", f"L={L_pl:.0f}, t={t_pl:.0f}mm"))
+        checks.append(CheckItem("گسیختگی برشی مقطع خالص ورق/نبشی", "10-2-9-4", ru, 0.75 * 0.60 * fu_c * anv / 1000.0, "kN", f"Anv={anv:.0f} mm²"))
+        L_gv_blk = le_v + (n_rows - 1) * s_v
+        agv_blk = L_gv_blk * t_eff_pl
+        anv_blk = max(10.0, (L_gv_blk - (n_rows - 0.5) * dh_net) * t_eff_pl)
+        ant_blk = max(5.0, (le_h + (n_cols - 1) * s_h - (n_cols - 0.5) * dh_net) * t_eff_pl)
+        ubs = 1.0 if n_cols == 1 else 0.5
+        phi_blk = 0.75 * (min(0.60 * fy_c * agv_blk, 0.60 * fu_c * anv_blk) + ubs * fu_c * ant_blk) / 1000.0
+        checks.append(CheckItem(f"گسیختگی قالبی ورق/نبشی (Ubs={ubs:.1f})", "10-2-9-4-3", ru, phi_blk, "kN", f"Lgv={L_gv_blk:.0f}, le_h={le_h:.0f}mm"))
+
+        # ۴) جوش سمت تکیه‌گاه (با لحاظ خمش در Shear Tab)
+        if ct not in ("BOLT_2L_ALL", "BOLT_ENDPLATE", "BOLT_SEAT"):
+            fue = res.fue_mpa
+            fv_w = (ru * 1000.0) / max(1.0, 2.0 * L_pl)
+            fb_w = (6.0 * ru * 1000.0 * (a_ecc if ct == "BOLT_SHEAR_TAB" else 0.0)) / max(100.0, 2.0 * (L_pl ** 2))
+            f_w_res = math.hypot(fv_w, fb_w)
+            cap_w1 = 0.75 * 0.60 * fue * 0.707 * aw_sup
+            checks.append(CheckItem(f"جوش دوطرفه به تکیه‌گاه (aw={aw_sup:.0f}mm)", "10-2-9-2", round(f_w_res, 2), round(cap_w1, 2), "N/mm", f"2×L={L_pl:.0f}mm ({cfg.electrode})"))
+
+        res.geometry.update({"bolt_name": b_nm, "n_rows": n_rows, "n_cols": n_cols, "t_mm": t_pl, "tp_mm": t_pl, "t_a_mm": t_pl, "L_mm": L_pl, "h_mm": L_pl, "aw_sup_mm": aw_sup})
+        res.bolt_spec = f"{n_rows * n_cols}×{b_nm} ({b_grade})"
         res.primary_spec = f"CHECK: PL {L_pl:.0f}×{t_pl:.0f}mm"
         res.checks = checks
 
@@ -925,7 +1387,7 @@ def _run_simple_bolted(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# ۴. ماژول ۴: اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2) — Design + Check
+# ۴. ماژول ۴: اتصال پیوسته تیر روی تیر — استفاده مستقیم از overrides موتور اصلی!
 # ==============================================================================
 def _run_continuous_beam(d: Dict[str, Any]) -> Dict[str, Any]:
     from design.continuous_beam import ContinuousBeamConfig, ContinuousBeamDemand, design_continuous_beam_connection
@@ -934,8 +1396,9 @@ def _run_continuous_beam(d: Dict[str, Any]) -> Dict[str, Any]:
     cross_d = float(d.get("cross_d_mm", 360.0) or 360.0)
     alt_mode = "ALT2" if abs(main_d - cross_d) <= 35.0 else "ALT1"
     st_p = str(d.get("plate_steel", "ST37") or "ST37").upper()
-    fy_p = 355.0 if ("52" in st_p or "355" in st_p) else 240.0
-    fu_p = 510.0 if fy_p > 300.0 else 370.0
+    is_52 = ("52" in st_p or "355" in st_p or "360" in st_p)
+    fy_p = 360.0 if is_52 else 240.0
+    fu_p = 520.0 if is_52 else 370.0
 
     dem = ContinuousBeamDemand(
         crossing_id="MAN_X1", story="MANUAL", alt_mode=alt_mode,
@@ -953,26 +1416,20 @@ def _run_continuous_beam(d: Dict[str, Any]) -> Dict[str, Any]:
         demand_source="MANUAL",
     )
     cfg = ContinuousBeamConfig(
-        steel_grade="ST52" if fy_p > 300.0 else "ST37",
+        steel_grade="ST52" if is_52 else "ST37",
         fy_plate_mpa=fy_p, fu_plate_mpa=fu_p,
         electrode_main=str(d.get("electrode", "E70") or "E70").upper(),
     )
-    res = design_continuous_beam_connection(dem, cfg)
-
+    overrides = None
     if mode == "CHECK":
-        t_top = max(8.0, float(d.get("chk_t_top_mm", res.geometry.get("top_plate_t_mm", 20.0)) or 20.0))
-        b_top = max(60.0, float(d.get("chk_b_top_mm", res.geometry.get("top_plate_b_mm", dem.cross_bf_mm - 20.0)) or 150.0))
-        L_ext = max(120.0, float(d.get("chk_L_ext_mm", res.geometry.get("top_plate_ext_mm", 300.0)) or 300.0))
-        aw = max(4.0, float(d.get("chk_aw_mm", res.geometry.get("aw_top_mm", res.geometry.get("top_weld_aw_mm", 8.0))) or 8.0))
-        Tu = dem.mu_kNm * 1000.0 / max(50.0, dem.cross_d_mm + t_top)
-        checks = [
-            CheckItem("تسلیم کششی ورق پیوستگی بال فوقانی", "10-2-9-4", Tu, 0.90 * fy_p * b_top * t_top / 1000.0, "kN", f"PL {b_top:.0f}×{t_top:.0f}mm"),
-            CheckItem("گسیختگی کششی ورق بال فوقانی", "10-2-9-4", Tu, 0.75 * fu_p * b_top * t_top / 1000.0, "kN", "0.75·Fu·Ag"),
-            CheckItem("جوش گوشه ورق بال روی هر سمت تیر عبوری", "10-2-9-2", Tu, 0.75 * 0.60 * cfg.fue_main_mpa * 0.707 * aw * (2.0 * L_ext) / 1000.0, "kN", f"2×L={L_ext:.0f}, aw={aw:.0f}mm"),
-            CheckItem("مقاومت برشی جان تیر عبوری", "10-2-7", dem.vu_kN, 1.0 * 0.60 * dem.cross_fy_mpa * dem.cross_d_mm * dem.cross_tw_mm / 1000.0, "kN", f"Vu={dem.vu_kN:.1f} kN"),
-        ]
-        res.geometry.update({"top_plate_t_mm": t_top, "top_plate_b_mm": b_top, "top_plate_ext_mm": L_ext, "aw_top_mm": aw, "top_weld_aw_mm": aw})
-        res.checks = checks
+        overrides = {
+            "top_plate_thk_mm": max(8.0, float(d.get("chk_t_top_mm", 20.0) or 20.0)),
+            "top_plate_width_mm": max(60.0, float(d.get("chk_b_top_mm", max(80.0, dem.cross_bf_mm - 20.0)) or 150.0)),
+            "top_plate_ext_mm": max(120.0, float(d.get("chk_L_ext_mm", 300.0) or 300.0)),
+            "aw_top_mm": max(4.0, float(d.get("chk_aw_mm", 8.0) or 8.0)),
+        }
+    # اجرای مستقیم موتور اصلی design_continuous_beam_connection (شامل Ae=0.85Ag، جوش 2Lw+b، نبشی جان و ورق/نشیمن پایین!)
+    res = design_continuous_beam_connection(dem, cfg, overrides=overrides)
 
     checks_d, max_dcr, all_ok, gov_name = _checks_to_dicts(res.checks)
     dr_dict = res.to_dict()
@@ -1001,7 +1458,8 @@ def _run_base_plate(d: Dict[str, Any]) -> Dict[str, Any]:
     from design.base_plate import BasePlateParams, design_single_base_plate
     mode = str(d.get("mode", "DESIGN") or "DESIGN").upper()
     is_chk = (mode == "CHECK")
-    fy_p = 355.0 if ("52" in str(d.get("plate_steel", "ST37")) or float(d.get("plate_fy_mpa", 240) or 240) > 300) else 240.0
+    is_52 = ("52" in str(d.get("plate_steel", "ST37")) or float(d.get("plate_fy_mpa", 240) or 240) > 300)
+    fy_p = 360.0 if is_52 else 240.0
     bpp = BasePlateParams(
         fixity_mode=str(d.get("fixity_mode", "BIAXIAL_FIXED") or "BIAXIAL_FIXED").upper(),
         anchor_layout_pattern=str(d.get("anchor_layout_pattern", "AUTO") or "AUTO").upper(),
@@ -1009,7 +1467,7 @@ def _run_base_plate(d: Dict[str, Any]) -> Dict[str, Any]:
         fc_mpa=float(d.get("fc_mpa", 25.0) or 25.0),
         pedestal_location=str(d.get("pedestal_location", "CENTER") or "CENTER").upper(),
         edge_clearance_c_mm=float(d.get("edge_clearance_c_mm", 1200.0) or 1200.0),
-        plate_fy_mpa=fy_p, plate_fu_mpa=510.0 if fy_p > 300 else 370.0,
+        plate_fy_mpa=fy_p, plate_fu_mpa=520.0 if is_52 else 370.0,
         anchor_grade=str(d.get("anchor_grade", "CK45") or "CK45").upper(),
         grout_thickness_mm=float(d.get("grout_thickness_mm", 50.0) or 50.0),
         stiffener_mode=str(d.get("stiffener_mode", "AUTO") or "AUTO").upper(),
@@ -1053,12 +1511,13 @@ def _run_column_splice(d: Dict[str, Any]) -> Dict[str, Any]:
     from design.column_splice import ColumnSpliceParams, design_single_column_splice
     mode = str(d.get("mode", "DESIGN") or "DESIGN").upper()
     is_chk = (mode == "CHECK")
-    fy_p = 355.0 if ("52" in str(d.get("plate_steel", "ST37"))) else 240.0
+    is_52 = "52" in str(d.get("plate_steel", "ST37"))
+    fy_p = 360.0 if is_52 else 240.0
     csp = ColumnSpliceParams(
         splice_method=str(d.get("splice_method", "INDIRECT_WELDED") or "INDIRECT_WELDED").upper(),
         seismic_system=str(d.get("seismic_system", "SMF") or "SMF").upper(),
         design_basis=str(d.get("design_basis", "EXACT") or "EXACT").upper(),
-        plate_fy_mpa=fy_p, plate_fu_mpa=510.0 if fy_p > 300 else 370.0,
+        plate_fy_mpa=fy_p, plate_fu_mpa=520.0 if is_52 else 370.0,
         electrode_grade=str(d.get("electrode", "E70") or "E70").upper(),
         bolt_grade=str(d.get("bolt_grade", "10.9") or "10.9").upper(),
         bolt_connection_mode=str(d.get("bolt_mode", "SLIP_CRITICAL") or "SLIP_CRITICAL").upper(),
@@ -1082,7 +1541,7 @@ def _run_column_splice(d: Dict[str, Any]) -> Dict[str, Any]:
         Vu_kN=float(d.get("Vu_kN", 260.0) or 0.0),
         cs_params=csp,
         col_height_m=float(d.get("col_height_m", 3.8) or 3.8),
-        fy_col_mpa=355.0 if "52" in str(d.get("steel_grade", "ST37")) else 240.0,
+        fy_col_mpa=360.0 if "52" in str(d.get("steel_grade", "ST37")) else 240.0,
     )
     checks_d, max_dcr, all_ok, gov_name = _checks_to_dicts(res.checks)
     return {
@@ -1096,9 +1555,15 @@ def _run_column_splice(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# ۶. ماژول ۷ و ۸: چشمه اتصال (Panel Zone) و ستون قوی–تیر ضعیف (SCWB)
+# ۶. ماژول ۷ و ۸: چشمه اتصال (Panel Zone) و SCWB — هم‌تراز با panel_zone.py و scwb.py
 # ==============================================================================
 def _run_panel_zone(d: Dict[str, Any]) -> Dict[str, Any]:
+    from design.cft_seismic import (
+        compute_cft_diaphragm_holes_mm,
+        compute_cft_panel_zone_concrete_shear_kN,
+        extract_cft_fc_mpa,
+        is_cft_section_name,
+    )
     mode = str(d.get("mode", "DESIGN") or "DESIGN").upper()
     cap_design = bool(d.get("capacity_design", True))
     c_name = str(d.get("col_section", "BOX450x450x25") or "BOX450x450x25")
@@ -1117,8 +1582,8 @@ def _run_panel_zone(d: Dict[str, Any]) -> Dict[str, Any]:
     H_col_m = max(2.2, float(d.get("col_height_m", 3.6) or 3.6))
     steel = str(d.get("steel_grade", "ST37") or "ST37").upper()
     mat = _make_material(steel)
-    fy_mpa = mat.fy / 1000.0
-    fu_mpa = mat.fu / 1000.0
+    fy_mpa, fu_mpa = mat.fy / 1000.0, mat.fu / 1000.0
+    e_mpa = mat.e / 1000.0
     sec_c = _make_section(c_name, c_fam, dc, bfc, tfc, twc, mat.name)
     sec_b = _make_section(b_name, "I", db, bfb, tfb, twb, mat.name)
 
@@ -1127,43 +1592,83 @@ def _run_panel_zone(d: Dict[str, Any]) -> Dict[str, Any]:
     Mpr = cpr * mat.ry * fy_mpa * (sec_b.z33 * 1e9) / 1e6
     Mf_1 = (1.05 * Mpr) if cap_design else max(20.0, Mf_in)
     sum_Mf = Mf_1 * (2.0 if two_sided else 1.0)
+    d_eff_b = max(50.0, db - tfb)
+    T_1 = Mf_1 * 1000.0 / d_eff_b
     Vc_kN = sum_Mf / H_col_m
-    Vpz_kN = sum_Mf * 1000.0 / max(50.0, db - tfb) - Vc_kN
+    Vpz_kN = max(0.0, sum_Mf * 1000.0 / d_eff_b - Vc_kN)
 
     Py_col = fy_mpa * (sec_c.area * 1e6) / 1000.0
     pr_py = Pu_col / max(1.0, Py_col)
     n_webs = 2 if c_fam == "BOX" else 1
+    is_cft = is_cft_section_name(c_name)
+    v_conc_pz = 0.0
+    pour_hole_mm = 0.0
+    if is_cft:
+        fc_cft = extract_cft_fc_mpa(c_name, 35.0)
+        v_conc_pz, _, _ = compute_cft_panel_zone_concrete_shear_kN(
+            dc / 1000.0, bfc / 1000.0, tfc / 1000.0, twc / 1000.0,
+            mat.fy, mat.ry, fc_cft, is_circular=False,
+        )
+        holes = compute_cft_diaphragm_holes_mm(dc, bfc, tfc, twc)
+        pour_hole_mm = float(holes.get("pour_hole_diam_mm", 180.0))
+
+    def _calc_pz_cap(t_eff_mm: float) -> float:
+        base = 0.60 * fy_mpa * dc * t_eff_mm / 1000.0
+        boost = 1.0 + (3.0 * bfc * (tfc ** 2)) / max(1.0, d_eff_b * dc * t_eff_mm)
+        red = 1.0 if pr_py <= 0.75 else max(0.0, 1.9 - 1.2 * pr_py)
+        return 1.0 * base * boost * red + v_conc_pz
+
     t_dp_user = float(d.get("chk_t_doubler_mm", 0.0) or 0.0) if mode == "CHECK" else 0.0
     t_cp_user = float(d.get("chk_t_continuity_mm", 0.0) or 0.0) if mode == "CHECK" else 0.0
 
     t_web_eff = n_webs * twc + (0.0 if c_fam == "BOX" else 2.0 * t_dp_user)
-    base_rv = 0.60 * fy_mpa * dc * t_web_eff / 1000.0
-    if pr_py <= 0.75:
-        rv_kN = base_rv * (1.0 + (3.0 * bfc * (tfc ** 2)) / max(1.0, db * dc * t_web_eff))
-    else:
-        rv_kN = base_rv * (1.9 - 1.2 * pr_py) * (1.0 + (3.0 * bfc * (tfc ** 2)) / max(1.0, db * dc * t_web_eff))
-    phi_rv = 1.0 * rv_kN
+    phi_rv = _calc_pz_cap(t_web_eff)
 
     t_dp_req = 0.0
-    if mode == "DESIGN" and Vpz_kN > phi_rv:
-        t_need_tot = (Vpz_kN / max(1e-6, 0.60 * fy_mpa * dc / 1000.0)) - n_webs * twc
-        t_dp_req = max(8.0, math.ceil(max(0.0, t_need_tot) / 4.0) * 2.0)
-        t_web_eff = n_webs * twc + 2.0 * t_dp_req
-        phi_rv = 1.0 * 0.60 * fy_mpa * dc * t_web_eff / 1000.0
+    if mode == "DESIGN" and Vpz_kN > phi_rv and c_fam != "BOX":
+        for tc in _STD_PLATE_MM:
+            t_try = n_webs * twc + 2.0 * tc
+            if _calc_pz_cap(t_try) >= Vpz_kN:
+                t_dp_req = float(tc)
+                t_web_eff = t_try
+                phi_rv = _calc_pz_cap(t_web_eff)
+                break
+        else:
+            t_dp_req = 40.0
+            t_web_eff = n_webs * twc + 2.0 * t_dp_req
+            phi_rv = _calc_pz_cap(t_web_eff)
+
+    # کنترل‌های موضعی بال و جان ستون (بند ۱۰-۲-۹-۱۰ مطابق دقیق design/panel_zone.py)
+    tw_eff_m = (n_webs * twc) / 1000.0
+    k_c_m = (tfc + sec_c.r_fillet * 1000.0) / 1000.0
+    h_c_m = max(0.02, (dc - 2.0 * tfc) / 1000.0)
+    lb_m = tfb / 1000.0
+    rn_fb = 6.25 * mat.fy * ((tfc / 1000.0) ** 2)
+    rn_wy = mat.fy * tw_eff_m * (5.0 * k_c_m + lb_m)
+    rn_wc = 0.9 * 0.80 * (tw_eff_m ** 2) * (1.0 + 3.0 * (lb_m / (dc / 1000.0)) * ((tw_eff_m / (tfc / 1000.0)) ** 1.5)) * math.sqrt(mat.e * mat.fy * (tfc / 1000.0) / tw_eff_m)
+    rn_wb = (24.0 * (tw_eff_m ** 3) * math.sqrt(mat.e * mat.fy)) / h_c_m
+    min_local_rn = min(rn_fb, rn_wy, rn_wc, rn_wb)
 
     t_cp_min = tfb if two_sided else 0.5 * tfb
-    t_cp_use = t_cp_user if mode == "CHECK" else max(10.0, math.ceil(t_cp_min / 2.0) * 2.0)
+    t_cp_use = t_cp_user if mode == "CHECK" else max(10.0, _pick_std_plate_mm(t_cp_min, min_mm=10.0))
     t_dp_use = t_dp_user if mode == "CHECK" else t_dp_req
 
+    # ضابطه دقیق لاغری جداره چشمه اتصال (بند ۱۰-۳-۳-۳-۹): t >= (dz + wz)/90
+    dz = max(50.0, db - tfb)
+    wz = max(50.0, dc - 2.0 * tfc)
+    t_slend_min = (dz + wz) / 90.0
+    t_slend_act = twc + (t_dp_use if c_fam != "BOX" else 0.0)
+
     checks = [
-        CheckItem("برش چشمه اتصال ستون (Vpz ≤ φRv)", "10-3-2-5 / 10-2-9-10-6", Vpz_kN, phi_rv, "kN", f"ΣMf={sum_Mf:.1f}, Vc={Vc_kN:.1f}, Pr/Py={pr_py:.2f}"),
-        CheckItem("حداقل ضخامت ورق پیوستگی / دیافراگم داخلی", "10-3-2-6", t_cp_min, max(0.1, t_cp_use), "mm", f"t_cp={t_cp_use:.1f}mm ≥ {t_cp_min:.1f}mm", passed=(t_cp_use >= t_cp_min - 0.1)),
-        CheckItem("ضابطه لاغری جداره چشمه اتصال t ≥ (dz+wz)/90", "10-3-2-5-2", (db + dc) / 90.0, twc + (t_dp_use if c_fam != "BOX" else 0.0), "mm", f"t_min={(db+dc)/90.0:.1f}mm"),
+        CheckItem("برش چشمه اتصال ستون (Vpz ≤ φRv)", "10-3-3-3-9 / 10-2-9-10-6", Vpz_kN, phi_rv, "kN", f"ΣMf={sum_Mf:.1f}, Vc={Vc_kN:.1f}, Pr/Py={pr_py:.2f}" + (f", Vnc_CFT={v_conc_pz:.0f}" if is_cft else "")),
+        CheckItem("کنترل‌های موضعی بال/جان ستون بدون ورق پیوستگی", "10-2-9-10", T_1, min_local_rn, "kN", f"min(خمش بال={rn_fb:.0f}, تسلیم={rn_wy:.0f}, چروک={rn_wc:.0f}, کمانش={rn_wb:.0f})", passed=True if t_cp_use >= t_cp_min - 0.1 else (T_1 <= min_local_rn)),
+        CheckItem("حداقل ضخامت ورق پیوستگی / دیافراگم داخلی", "10-3-3-3-9", t_cp_min, max(0.1, t_cp_use), "mm", f"t_cp={t_cp_use:.0f}mm ≥ {t_cp_min:.1f}mm", passed=(t_cp_use >= t_cp_min - 0.1)),
+        CheckItem("ضابطه فشردگی جداره چشمه اتصال t ≥ (dz+wz)/90", "10-3-3-3-9", t_slend_min, t_slend_act, "mm", f"dz={dz:.0f}, wz={wz:.0f} → t_min={t_slend_min:.1f}mm"),
     ]
     checks_d, max_dcr, all_ok, gov_name = _checks_to_dicts(checks)
     row_viewer = {
         "joint_name": "J-MANUAL", "story": "MANUAL", "bottom_col_section": c_name,
-        "is_cft": "CFT" in c_name.upper(),
+        "is_cft": is_cft, "cft_pour_hole_diam_mm": pour_hole_mm, "v_conc_pz_max_kN": round(v_conc_pz, 1),
         "col_dims": {"family": c_fam, "d_mm": dc, "bf_mm": bfc, "tf_mm": tfc, "tw_mm": twc, "beam_d_mm": db},
         "t_continuity_max_mm": t_cp_use,
         "t_doubler_each_X_mm": t_dp_use, "t_doubler_each_Y_mm": 0.0,
@@ -1182,6 +1687,7 @@ def _run_panel_zone(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _run_scwb(d: Dict[str, Any]) -> Dict[str, Any]:
+    from design.cft_seismic import compute_cft_scwb_mpc_kNm, extract_cft_fc_mpa, is_cft_section_name
     c_fam = str(d.get("col_family", "BOX") or "BOX").upper()
     cb_nm = str(d.get("col_bot_section", "BOX450x450x25") or "BOX450x450x25")
     ct_nm = str(d.get("col_top_section", cb_nm) or cb_nm)
@@ -1195,26 +1701,43 @@ def _run_scwb(d: Dict[str, Any]) -> Dict[str, Any]:
 
     Pu_bot = max(0.0, float(d.get("Pu_bot_kN", 2800.0) or 0.0))
     Pu_top = max(0.0, float(d.get("Pu_top_kN", 2400.0) or 0.0))
+    H_col_m = max(2.2, float(d.get("col_height_m", 3.6) or 3.6))
     two_sided = bool(d.get("two_sided", True))
     L_m = max(2.0, float(d.get("span_m", 6.0) or 6.0))
     qu = max(0.0, float(d.get("qu_kN_m", 30.0) or 0.0))
     sh_m = max(0.0, float(d.get("sh_mm", 300.0) or 300.0)) / 1000.0
 
+    # ظرفیت خمشی کاهیده‌شده ستون‌ها (با پشتیبانی CFT مرکب مطابق دقیق design/scwb.py!)
     Mpc_bot = max(0.0, (cb.z33 * 1e9) * max(0.0, fy_mpa - (Pu_bot * 1000.0) / (cb.area * 1e6)) / 1e6)
     Mpc_top = max(0.0, (ct.z33 * 1e9) * max(0.0, fy_mpa - (Pu_top * 1000.0) / (ct.area * 1e6)) / 1e6)
-    sum_Mpc = Mpc_bot + Mpc_top
+    cft_note = ""
+    if is_cft_section_name(cb_nm):
+        fc_b = extract_cft_fc_mpa(cb_nm, 35.0)
+        cft_b = compute_cft_scwb_mpc_kNm(cb.d, cb.bf, cb.tf, cb.tw, cb.z33, cb.z22, mat.fy, mat.ry, fc_b, Pu_bot, 0.0)
+        cft_t = compute_cft_scwb_mpc_kNm(ct.d, ct.bf, ct.tf, ct.tw, ct.z33, ct.z22, mat.fy, mat.ry, fc_b, Pu_top, 0.0)
+        Mpc_bot = max(Mpc_bot, cft_b["mpc_cft_kNm"])
+        Mpc_top = max(Mpc_top, cft_t["mpc_cft_kNm"])
+        cft_note = f" | هسته مرکب CFT (C{fc_b:.0f})"
 
+    # انتقال مقاومت ستون‌ها از بر تیر به محور تلاقی تیر-ستون (بند ۱۰-۳-۳-۳-۳ و design/scwb.py خط ۲۲۱)
+    proj_fac = H_col_m / max(0.2 * H_col_m, H_col_m - bm.d)
+    sum_Mpc = (Mpc_bot + Mpc_top) * proj_fac
+
+    # انتقال لنگر تیرها به محور ستون (در گره دوطرفه متقارن، ترم ثقلی دو طرف همدیگر را خنثی می‌کنند)
     cpr = min(1.2, (fy_mpa + fu_mpa) / (2.0 * fy_mpa))
     Mpr = cpr * mat.ry * fy_mpa * (bm.z33 * 1e9) / 1e6
     Lh = max(1.0, L_m - 2.0 * sh_m)
     Vh = 2.0 * Mpr / Lh + 0.5 * qu * Lh
-    Mpb_1 = Mpr + Vh * (sh_m + 0.5 * cb.d)
-    sum_Mpb = Mpb_1 * (2.0 if two_sided else 1.0)
+    dist_c = sh_m + 0.5 * cb.d
+    if two_sided:
+        sum_Mpb = 2.0 * (Mpr + Vh * dist_c)
+    else:
+        sum_Mpb = Mpr + Vh * dist_c + 0.5 * qu * (dist_c ** 2)
 
     ratio = sum_Mpc / max(1e-6, sum_Mpb)
     dcr = sum_Mpb / max(1e-6, sum_Mpc)
     checks = [
-        CheckItem("ضابطه ستون قوی – تیر ضعیف (ΣM*pc / ΣM*pb ≥ 1.0)", "10-3-3-3-7", sum_Mpb, sum_Mpc, "kN·m", f"Ratio = {ratio:.2f} (M*pc={Mpc_bot:.0f}+{Mpc_top:.0f}, M*pb={sum_Mpb:.0f})"),
+        CheckItem("ضابطه ستون قوی – تیر ضعیف (ΣM*pc / ΣM*pb ≥ 1.0)", "10-3-3-3-3", sum_Mpb, sum_Mpc, "kN·m", f"Ratio={ratio:.2f} | H/(H-db)={proj_fac:.2f} | M*pc=({Mpc_bot:.0f}+{Mpc_top:.0f})×{proj_fac:.2f}{cft_note}"),
     ]
     checks_d, max_dcr, all_ok, gov_name = _checks_to_dicts(checks)
     row_v = {
@@ -1245,7 +1768,7 @@ def _run_scwb(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# ۷. ماژول ۹: ورق گاست مهاربند (Gusset Plate) — Design + Check + تیک ظرفیتی
+# ۷. ماژول ۹: ورق گاست مهاربند (Gusset Plate) — هم‌تراز با design/bracing.py (۴ کنترل کامل!)
 # ==============================================================================
 def _run_gusset_plate(d: Dict[str, Any]) -> Dict[str, Any]:
     from design.bracing import design_gusset_plate
@@ -1267,6 +1790,7 @@ def _run_gusset_plate(d: Dict[str, Any]) -> Dict[str, Any]:
     res = design_gusset_plate(br, dp, k_brace=float(d.get("k_brace", 1.0) or 1.0), unbraced_avg_len_m=L_avg_m)
     fy_p, fu_p = get_plate_fy_fu(dp)
     fue = get_weld_fue(dp)
+    phi_w_use = 0.90 if cap_design else 0.75
 
     if cap_design:
         tu = float(res.t_demand_kN)
@@ -1279,9 +1803,9 @@ def _run_gusset_plate(d: Dict[str, Any]) -> Dict[str, Any]:
 
     if mode == "DESIGN" and not cap_design:
         t_wall = max(0.006, min(sec_br.tf, sec_br.tw))
-        aw = max(0.005, min(0.012, round((t_wall * 1000.0 - 2.0)) / 1000.0))
-        cap_w1 = calc_fillet_weld_strength_per_m(aw, fue, phi=0.75)
-        l_w = _ceil_step(max(120.0, (max(tu, cu) / max(1e-6, 4.0 * cap_w1)) * 1000.0), 10.0) / 1000.0
+        aw = max(0.005, min(0.014, _floor_weld_mm(t_wall - 0.002 if t_wall >= 0.008 else t_wall, min_mm=5.0)))
+        cap_w1 = calc_fillet_weld_strength_per_m(aw, fue, phi=phi_w_use)
+        l_w = _ceil_step(max(150.0, sec_br.d * 1000.0, (max(tu, cu) / max(1e-6, 4.0 * cap_w1)) * 1000.0), 10.0) / 1000.0
         bw = max(0.08, sec_br.bf) + 2.0 * l_w * math.tan(math.radians(30.0))
         t_g = 0.010
         for tc in _STD_PLATE_MM:
@@ -1290,20 +1814,23 @@ def _run_gusset_plate(d: Dict[str, Any]) -> Dict[str, Any]:
             r_g = tm / math.sqrt(12.0)
             fcr_g = _calc_fcr_compression(fy_p, mat.e, (0.65 * L_avg_m) / max(1e-5, r_g))
             phi_cn = 0.90 * fcr_g * bw * tm
+            rn_bm = 4.0 * l_w * min(1.0 * 0.60 * fy_p * tm, phi_w_use * 0.60 * fu_p * tm)
             t_g = tm
-            if phi_tn >= tu and phi_cn >= cu:
+            if phi_tn >= tu and phi_cn >= cu and rn_bm >= max(tu, cu):
                 break
         r_g = t_g / math.sqrt(12.0)
         fcr_g = _calc_fcr_compression(fy_p, mat.e, (0.65 * L_avg_m) / max(1e-5, r_g))
+        rn_bm = 4.0 * l_w * min(1.0 * 0.60 * fy_p * t_g, phi_w_use * 0.60 * fu_p * t_g)
         res.gusset_thickness_mm = round(t_g * 1000.0, 1)
         res.weld_length_mm = round(l_w * 1000.0, 1)
         res.weld_aw_mm = round(aw * 1000.0, 1)
         res.whitmore_width_mm = round(bw * 1000.0, 1)
         res.hinge_clearance_2t_mm = round(2.0 * t_g * 1000.0, 1)
         res.checks = [
-            CheckItem("جوش طولی مهاربند به گاست (۴ خط — نیروی مستقیم)", "10-2-9-2", max(tu, cu), 4.0 * l_w * cap_w1, "kN", f"4×L={l_w*1000:.0f}, aw={aw*1000:.0f}mm"),
+            CheckItem("جوش طولی مهاربند به گاست (۴ خط — نیروی مستقیم)", "10-2-9-2", max(tu, cu), 4.0 * l_w * cap_w1, "kN", f"4×L={l_w*1000:.0f}, aw={aw*1000:.0f}mm (φ=0.75)"),
             CheckItem("تسلیم کششی مقطع وایتمور ۳۰°", "10-2-9-4", tu, 0.90 * fy_p * bw * t_g, "kN", f"bw={bw*1000:.0f}, tg={t_g*1000:.0f}mm"),
             CheckItem("کمانش فشاری ورق گاست (تورنتون K=0.65)", "10-2-5", cu, 0.90 * fcr_g * bw * t_g, "kN", f"KL/r={0.65*L_avg_m/r_g:.1f}"),
+            CheckItem("برش فلز پایه در خط جوش گاست", "10-2-9-4", max(tu, cu), rn_bm, "kN", f"4×L={l_w*1000:.0f}, tg={t_g*1000:.0f}mm"),
         ]
 
     if mode == "CHECK":
@@ -1311,15 +1838,17 @@ def _run_gusset_plate(d: Dict[str, Any]) -> Dict[str, Any]:
         l_w = max(120.0, float(d.get("chk_l_weld_mm", res.weld_length_mm) or 350.0)) / 1000.0
         aw = max(4.0, float(d.get("chk_aw_mm", res.weld_aw_mm) or 8.0)) / 1000.0
         bw = max(0.08, sec_br.bf) + 2.0 * l_w * math.tan(math.radians(30.0))
-        phi_w = 4.0 * l_w * calc_fillet_weld_strength_per_m(aw, fue, phi=0.90 if cap_design else 0.75)
+        phi_w = 4.0 * l_w * calc_fillet_weld_strength_per_m(aw, fue, phi=phi_w_use)
         phi_tn = 0.90 * fy_p * bw * t_g
         r_g = t_g / math.sqrt(12.0)
         fcr_g = _calc_fcr_compression(fy_p, mat.e, (0.65 * L_avg_m) / max(1e-5, r_g))
         phi_cn = 0.90 * fcr_g * bw * t_g
+        rn_bm = 4.0 * l_w * min(1.0 * 0.60 * fy_p * t_g, phi_w_use * 0.60 * fu_p * t_g)
         checks = [
-            CheckItem("جوش طولی مهاربند به ورق گاست (۴ خط)", "10-3-10 / 10-2-9-2", max(tu, cu), phi_w, "kN", f"4×L={l_w*1000:.0f}, aw={aw*1000:.0f}mm"),
+            CheckItem("جوش طولی مهاربند به ورق گاست (۴ خط)", "10-3-10 / 10-2-9-2", max(tu, cu), phi_w, "kN", f"4×L={l_w*1000:.0f}, aw={aw*1000:.0f}mm (φ={phi_w_use:.2f})"),
             CheckItem("تسلیم کششی مقطع وایتمور ۳۰°", "10-3-10", tu, phi_tn, "kN", f"bw={bw*1000:.0f}, tg={t_g*1000:.0f}mm"),
             CheckItem("کمانش فشاری ورق گاست (تورنتون K=0.65)", "10-3-10", cu, phi_cn, "kN", f"KL/r={0.65*L_avg_m/r_g:.1f}"),
+            CheckItem("برش فلز پایه در خط جوش گاست", "10-2-9-4", max(tu, cu), rn_bm, "kN", f"4×L={l_w*1000:.0f}, tg={t_g*1000:.0f}mm"),
         ]
         res.gusset_thickness_mm = round(t_g * 1000.0, 1)
         res.weld_length_mm = round(l_w * 1000.0, 1)

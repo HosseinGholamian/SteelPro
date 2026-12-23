@@ -1066,8 +1066,10 @@ def design_bolted_tee(dem: SimpleConnectionDemand, cfg: SimpleBoltedConfig) -> S
                 # پیچ‌های A تحت برش + پیچش T = Ru * a_ecc
                 eg = _calc_bolt_group_eccentric(ru, a_ecc, n_rows, 1, s_mm)
                 r_u = eg["r_u_kN"]
-                t_ctrl = min(ts_t, dem.tw_mm)
-                fu_ctrl = cfg.fu_conn_mpa if ts_t <= dem.tw_mm else dem.fu_b_mpa
+                if (ts_t * cfg.fu_conn_mpa) <= (dem.tw_mm * dem.fu_b_mpa):
+                    t_ctrl, fu_ctrl = ts_t, cfg.fu_conn_mpa
+                else:
+                    t_ctrl, fu_ctrl = dem.tw_mm, dem.fu_b_mpa
                 phi_brg = 0.75 * _bolt_bearing_rn_kN(d_b, t_ctrl, fu_ctrl)
                 le_eff = (r_u / max(1e-6, max(eg["r_vy_kN"], eg["r_tx_kN"]))) * le_v
                 phi_tear = 0.75 * _bolt_tearout_rn_kN(le_eff - 0.5 * d_h, t_ctrl, fu_ctrl)

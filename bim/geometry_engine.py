@@ -394,7 +394,11 @@ class StructuralGeometryResolver:
             st = bm.story or "STORY1"
             self._beams_by_story.setdefault(st, []).append(bm)
 
-    def get_story_elevations(self, story_filter: str = "ALL") -> List[Tuple[str, float]]:
+    def get_story_elevations(
+        self,
+        story_filter: str = "ALL",
+        selected_stories: Optional[Sequence[str]] = None,
+    ) -> List[Tuple[str, float]]:
         z_map: Dict[str, List[float]] = {}
         for bm in self.snap.beams.values():
             st = bm.story or "STORY1"
@@ -406,10 +410,24 @@ class StructuralGeometryResolver:
             z_map["STORY1"] = [0.0]
 
         ordered = sorted([(st, round(sum(zs) / len(zs), 1)) for st, zs in z_map.items()], key=lambda kv: kv[1])
+
+        # پشتیبانی از لیست چندطبقه‌ای (فاز ۶-۱: ارسال مرحله‌ای Tekla)
+        sel_clean = [str(s).strip() for s in (selected_stories or []) if str(s).strip()]
+        if sel_clean and not any(s.upper() == "ALL" for s in sel_clean):
+            want_u = {s.upper() for s in sel_clean}
+            filt = [x for x in ordered if x[0].upper() in want_u]
+            return filt if filt else ordered[:1]
+
         sf = (story_filter or "ALL").strip()
         if sf and sf.upper() != "ALL":
-            filt = [x for x in ordered if x[0] == sf]
-            return filt if filt else ordered[:1]
+            if "," in sf:
+                want_u = {p.strip().upper() for p in sf.split(",") if p.strip()}
+                if want_u and "ALL" not in want_u:
+                    filt = [x for x in ordered if x[0].upper() in want_u]
+                    return filt if filt else ordered[:1]
+            else:
+                filt = [x for x in ordered if x[0].upper() == sf.upper()]
+                return filt if filt else ordered[:1]
         return ordered
 
     def get_grid_axes_mm(self) -> Tuple[List[float], List[float]]:

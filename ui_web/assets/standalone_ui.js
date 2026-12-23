@@ -223,7 +223,7 @@ window.StandaloneUI = (() => {
   function _renderFormForModule(m) {
     const host = $('stFormHost');
     if (!host) return;
-    const steelOpts = [['ST37', 'ST37 (240)'], ['ST52', 'ST52 (355)']];
+    const steelOpts = [['ST37', 'ST37 (240)'], ['ST52', 'ST52 (360)']];
     const elecOpts = [['E70', 'E70'], ['E60', 'E60'], ['E80', 'E80']];
     const boltG = [['10.9', '10.9'], ['8.8', '8.8'], ['A490', 'A490'], ['A325', 'A325']];
     const boltSz = [['M16', 'M16'], ['M20', 'M20'], ['M22', 'M22'], ['M24', 'M24'], ['M27', 'M27'], ['M30', 'M30'], ['M36', 'M36']];
@@ -267,8 +267,8 @@ window.StandaloneUI = (() => {
             ${_fld('chkRbsA', 'a (mm)', 105, 62)} ${_fld('chkRbsB', 'b (mm)', 270, 62)} ${_fld('chkRbsC', 'c (mm)', 35, 58)}
           </div>
           <div id="stChk_TREE_SPLICE" class="toolbar" style="display:none;flex-wrap:wrap;gap:7px;">
-            ${_fld('chkTrStub', 'طول دستک(mm)', 1000, 68)} ${_fld('chkTrTfl', 't ورق بال', 15, 56)} ${_fld('chkTrBfl', 'b ورق بال', 170, 58)}
-            ${_fld('chkTrLfl', 'L کل ورق', 520, 62)} ${_fld('chkTrAw', 'aw جوش', 8, 52)}
+            ${_fld('chkTrStub', 'طول دستک(mm)', 750, 68)} ${_fld('chkTrTfl', 't بیرونی(mm)', 12, 58)} ${_fld('chkTrTbot', 't داخلی(mm)', 10, 58)}
+            ${_sel('chkTrBolt', 'پیچ بال', boltSz, 'M24', 72)} ${_fld('chkTrNside', 'تعداد پیچ/سمت', 6, 56, '2')}
           </div>
         </div>`;
     } else if (m === 'SIMPLE_WELDED') {
@@ -394,7 +394,7 @@ window.StandaloneUI = (() => {
           ${_fld('stCD', 'dc', 450, 54)} ${_fld('stCBf', 'bfc', 450, 54)} ${_fld('stCTf', 'tfc', 25, 48)} ${_fld('stCTw', 'twc', 25, 48)}
           ${_beamPicker('stB', 'IPE400')} <input type="hidden" id="stBSec" value="IPE400"/>
           ${_fld('stBD', 'db', 400, 54)} ${_fld('stBBf', 'bfb', 180, 52)} ${_fld('stBTf', 'tfb', 13.5, 48, '0.1')} ${_fld('stBTw', 'twb', 8.6, 48, '0.1')}
-          ${_fld('stPuBot', 'Pu پایین(kN)', 2800, 68)} ${_fld('stPuTop', 'Pu بالا(kN)', 2400, 68)}
+          ${_fld('stPuBot', 'Pu پایین(kN)', 2800, 68)} ${_fld('stPuTop', 'Pu بالا(kN)', 2400, 68)} ${_fld('stHcol', 'H ستون(m)', 3.6, 52, '0.1')}
           ${_fld('stSpan', 'L تیر(m)', 6.0, 52, '0.2')} ${_fld('stQu', 'qu(kN/m)', 30, 54)} ${_fld('stSh', 'sh(mm)', 300, 56)}
           ${_sel('stSteel', 'فولاد', steelOpts, 'ST37', 92)}
           <label class="chk"><input type="checkbox" id="stTwoSided" checked/> گره دوطرفه (۲ تیر)</label>
@@ -469,8 +469,8 @@ window.StandaloneUI = (() => {
         chk_bfp_t_mm: _num('chkBfpT', 20), chk_bfp_b_mm: _num('chkBfpB', 170), chk_bfp_L_mm: _num('chkBfpL', 380),
         chk_bfp_bolt: _val('chkBfpBolt', 'M24'), chk_bfp_nbolts: _num('chkBfpN', 8),
         chk_rbs_a_mm: _num('chkRbsA', 105), chk_rbs_b_mm: _num('chkRbsB', 270), chk_rbs_c_mm: _num('chkRbsC', 35),
-        chk_tree_stub_mm: _num('chkTrStub', 1000), chk_tree_tfl_mm: _num('chkTrTfl', 15), chk_tree_bfl_mm: _num('chkTrBfl', 170),
-        chk_tree_Lfl_mm: _num('chkTrLfl', 520), chk_tree_aw_mm: _num('chkTrAw', 8),
+        chk_tree_stub_mm: _num('chkTrStub', 750), chk_tree_tfl_mm: _num('chkTrTfl', 12), chk_tree_tbot_mm: _num('chkTrTbot', 10),
+        chk_tree_bolt: _val('chkTrBolt', 'M24'), chk_tree_nside: _num('chkTrNside', 6),
       };
     }
     if (_mod === 'SIMPLE_WELDED') {
@@ -531,7 +531,7 @@ window.StandaloneUI = (() => {
     if (_mod === 'SCWB') {
       return {
         ...base, col_bot_section: base.col_section, col_top_section: base.col_section,
-        Pu_bot_kN: _num('stPuBot', 2800), Pu_top_kN: _num('stPuTop', 2400),
+        Pu_bot_kN: _num('stPuBot', 2800), Pu_top_kN: _num('stPuTop', 2400), col_height_m: _num('stHcol', 3.6),
         span_m: _num('stSpan', 6.0), qu_kN_m: _num('stQu', 30), sh_mm: _num('stSh', 300), two_sided: _chk('stTwoSided', true),
       };
     }
@@ -615,20 +615,21 @@ window.StandaloneUI = (() => {
       } else if (ct === 'RBS') {
         set('chkRbsA', g.a_mm); set('chkRbsB', g.b_mm); set('chkRbsC', g.c_mm);
       } else if (ct === 'TREE_SPLICE') {
-        set('chkTrStub', fl.stub_length_mm); set('chkTrTfl', fl.tp_top_mm); set('chkTrBfl', fl.width_top_mm);
-        set('chkTrLfl', fl.plate_total_length_mm); set('chkTrAw', fl.weld_aw_mm || 8);
+        set('chkTrStub', fl.stub_length_mm); set('chkTrTfl', fl.tp_top_mm); set('chkTrTbot', fl.tp_bottom_mm);
+        set('chkTrBolt', fl.bolt_type || 'M24'); set('chkTrNside', fl.n_bolts_per_side || 6);
       }
     } else if (d.module === 'SIMPLE_WELDED' && vd.design_result && vd.design_result.geometry) {
       const g = vd.design_result.geometry;
-      set('chkSwL', g.L_mm); set('chkSwT', g.t_mm);
-      set('chkSwAwA', g.awA_mm || g.aw_a_mm); set('chkSwAwB', g.awB_mm || g.aw_b_mm || g.aw_col_mm);
+      set('chkSwL', g.L_mm || g.hs_mm || g.L_seat_mm); set('chkSwT', g.t_mm || g.ts_mm || g.tp_mm);
+      set('chkSwAwA', g.awA_mm || g.aw_a_mm || 5); set('chkSwAwB', g.awB_mm || g.aw_b_mm || g.aw_col_mm || 6);
     } else if (d.module === 'SIMPLE_BOLTED' && vd.design_result && vd.design_result.geometry) {
       const g = vd.design_result.geometry;
-      set('chkSbBolt', g.bolt_name); set('chkSbRows', g.n_rows); set('chkSbCols', g.n_cols);
-      set('chkSbT', g.t_mm); set('chkSbL', g.L_mm || g.h_mm); set('chkSbAw', g.aw_sup_mm);
+      set('chkSbBolt', g.bolt_name); set('chkSbRows', g.n_rows || g.n_rows_v || g.n_bolts_per_col || 3); set('chkSbCols', g.n_cols || g.n_cols_a || 1);
+      set('chkSbT', g.t_mm || g.tp_mm || g.t_a_mm || g.ts_mm || 10); set('chkSbL', g.L_mm || g.h_mm || g.L_seat_mm || g.hs_mm || 190);
+      set('chkSbAw', g.aw_sup_mm || g.awB_mm || g.awA_mm || g.aw_col_mm || g.aw_stiff_mm || 6);
     } else if (d.module === 'CONTINUOUS_BEAM' && vd.design_result && vd.design_result.geometry) {
       const g = vd.design_result.geometry;
-      set('chkCbT', g.top_plate_t_mm); set('chkCbB', g.top_plate_b_mm);
+      set('chkCbT', g.top_plate_thk_mm || g.top_plate_t_mm); set('chkCbB', g.top_plate_width_mm || g.top_plate_b_mm);
       set('chkCbL', g.top_plate_ext_mm); set('chkCbAw', g.aw_top_mm || g.top_weld_aw_mm);
     } else if (d.module === 'BASE_PLATE') {
       set('chkBpB', vd.B_mm); set('chkBpD', vd.D_mm); set('chkBpTp', vd.tp_mm);

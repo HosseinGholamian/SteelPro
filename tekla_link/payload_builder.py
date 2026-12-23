@@ -21,6 +21,9 @@ from tekla_link.profile_mapper import map_section_to_tekla_profile
 @dataclass
 class TeklaTransferOptions:
     story_filter: str = "ALL"
+    selected_stories: List[str] = field(default_factory=list)
+    sync_mode: str = "UPDATE_UNLOCKED"          # APPEND_ONLY | UPDATE_UNLOCKED | REPLACE_SELECTED
+    respect_manual_locks: bool = True
     include_grid: bool = True
     include_columns: bool = True
     include_beams: bool = True
@@ -129,8 +132,14 @@ def build_tekla_frame_payload(
         stiffener_by_beam={},  # در Tekla ورق مضاعف جان تیر ساخته نمی‌شود -> جلوگیری از گپ کاذب 40mm روی کنسول‌ها!
     )
 
-    story_elevs = resolver.get_story_elevations(opts.story_filter)
+    _all_story_elevs_full = resolver.get_story_elevations("ALL")
+    story_elevs = resolver.get_story_elevations(opts.story_filter, selected_stories=opts.selected_stories)
     valid_stories = {s for s, _ in story_elevs}
+    valid_stories_upper = {s.upper() for s in valid_stories}
+    _sync_mode = str(getattr(opts, "sync_mode", "UPDATE_UNLOCKED") or "UPDATE_UNLOCKED").strip().upper()
+    if _sync_mode not in ("APPEND_ONLY", "UPDATE_UNLOCKED", "REPLACE_SELECTED"):
+        _sync_mode = "UPDATE_UNLOCKED"
+    _is_all_stories = (len(valid_stories_upper) >= len(_all_story_elevs_full))
 
     grid_data: Optional[Dict[str, Any]] = None
     if opts.include_grid:
@@ -140,8 +149,9 @@ def build_tekla_frame_payload(
             coord_y = _fmt_grid_coords(gy_mm)
             lbl_x = " ".join(chr(65 + i) if i < 26 else f"X{i+1}" for i in range(len(gx_mm)))
             lbl_y = " ".join(str(i + 1) for i in range(len(gy_mm)))
-            z_vals = [z for _, z in story_elevs]
-            z_base = min((min(c.coord_i[2], c.coord_j[2]) * 1000.0 for c in snap.columns.values() if (c.story or "STORY1") in valid_stories), default=0.0)
+            # ترازهای Grid همواره برای کل ساختمان تولید می‌شوند تا در ارسال مرحله‌ای (فاز ۱ سپس فاز ۲) ترازهای طبقات بالا آماده باشد
+            z_vals = [z for _, z in _all_story_elevs_full]
+            z_base = min((min(c.coord_i[2], c.coord_j[2]) * 1000.0 for c in snap.columns.values()), default=0.0)
             z_all = sorted(set([round(z_base, 1)] + [round(z, 1) for z in z_vals]))
             coord_z = " ".join(f"{z:.1f}" for z in z_all)
             lbl_z = " ".join(f"{z/1000.0:+.2f}" for z in z_all)
@@ -1575,7 +1585,6 @@ def build_tekla_frame_payload(
 
     base_plates_out: List[Dict[str, Any]] = []
     if opts.include_base_plates and base_plate_summary is not None and getattr(base_plate_summary, "types", None):
-        _bp_sf = str(opts.story_filter or "ALL").strip().upper()
         for _grp in base_plate_summary.types:
             _r = _grp.design_result
             if _r is None:
@@ -1584,7 +1593,7 @@ def build_tekla_frame_payload(
                 _col = snap.columns.get(_cname)
                 if _col is None:
                     continue
-                if _bp_sf not in ("", "ALL") and (_col.story or "").upper() != _bp_sf:
+                if (not _is_all_stories) and ((_col.story or "STORY1").upper() not in valid_stories_upper):
                     continue
                 _bx, _by, _bz = _col.coord_i if _col.coord_i[2] <= _col.coord_j[2] else _col.coord_j
                 _ang_bp = math.radians(float(getattr(_col, 'local_angle_deg', 0.0) or 0.0))
@@ -1624,7 +1633,7 @@ def build_tekla_frame_payload(
                 continue
             for _m in (_grp.member_records or []):
                 _st_top = str(_m.get("story_top", ""))
-                if opts.story_filter and opts.story_filter.upper() != "ALL" and _st_top.upper() != opts.story_filter.upper():
+                if (not _is_all_stories) and (_st_top.upper() not in valid_stories_upper):
                     continue
                 _ct = _col_map_cs.get(str(_m.get("col_top_name", "")))
                 _ang_cs = math.radians(float(getattr(_ct, "local_angle_deg", 0.0) or 0.0)) if _ct else 0.0
@@ -1663,11 +1672,83 @@ def build_tekla_frame_payload(
                     "material": "S355JR" if float(getattr(column_splice_summary.params, "plate_fy_mpa", 240.0)) >= 340.0 else "S235JR",
                 })
 
+    # تخصیص شناسه یکتای پایدار (SCP_UID) به تمام اعضا و اتصالات برای همگام‌سازی مرحله‌ای و قفل ویرایش دستی (فاز ۶-۱)
+    for _it in columns_out:
+        _it["scp_uid"] = f"COL::{_it.get('id', '')}"
+    for _it in roof_caps_out:
+        _it["scp_uid"] = f"CAP::{_it.get('col_id', '')}"
+    for _it in beams_out:
+        _it["scp_uid"] = f"BEAM::{_it.get('id', '')}"
+    for _it in braces_out:
+        _it["scp_uid"] = f"BRACE::{_it.get('id', '')}"
+    for _it in cantilever_end_plates_out:
+        _it["scp_uid"] = f"CANT::{_it.get('beam_id', '')}::{_it.get('end_tag', 'J')}"
+    for _it in simple_conns_out:
+        _it["scp_uid"] = f"SIMPLE::{_it.get('beam_id', '')}::{_it.get('end_tag', '')}"
+    for _it in rigid_conns_out:
+        _it["scp_uid"] = f"RIGID::{_it.get('beam_id', '')}::{_it.get('end_tag', '')}"
+    for _it in panel_zones_out:
+        _it["scp_uid"] = f"PZ::{_it.get('col_id', _it.get('joint_name', ''))}::{_it.get('story', '')}"
+    for _it in continuous_conns_out:
+        _it["scp_uid"] = f"CONT::{_it.get('crossing_id', '') or (_it.get('main_beam_id', '') + '_' + _it.get('cross_beam_id', ''))}"
+    for _i_g, _it in enumerate(gusset_plates_out):
+        _it["scp_uid"] = f"GUSSET::{_it.get('brace_id', _i_g)}::{_it.get('end_tag', '')}"
+    for _i_fb, _it in enumerate(fly_braces_out):
+        _it["scp_uid"] = f"FLYBRACE::{_it.get('beam_id', _i_fb)}::{_it.get('station_idx', _i_fb)}"
+    for _i_ws, _it in enumerate(web_stiffeners_out):
+        _it["scp_uid"] = f"WEBSTIFF::{_it.get('beam_id', _i_ws)}::{_i_ws}"
+    for _i_sl, _it in enumerate(floor_slabs_out):
+        _it["scp_uid"] = f"SLAB::{_it.get('story', '')}::{_i_sl}"
+    for _i_st, _it in enumerate(staircases_out):
+        _it["scp_uid"] = f"STAIR::{_it.get('story', '')}::{_it.get('stair_id', _i_st)}"
+    for _it in base_plates_out:
+        _it["scp_uid"] = f"BP::{_it.get('col_id', '')}"
+    for _it in column_splices_out:
+        _it["scp_uid"] = f"CS::{_it.get('col_bot_id', '')}::{_it.get('col_top_id', '')}"
+
+    # فاز ۶-۲: استخراج مرز فازها (ستون‌های طبقات پایین‌تر که قبلاً در Tekla ساخته شده‌اند ولی میزبان وصله/اتصال فاز جدید هستند)
+    _sent_col_ids = {str(c.get("id", "")) for c in columns_out if c.get("id")}
+    boundary_handoffs_out: List[Dict[str, Any]] = []
+    _seen_bh: set = set()
+    for _cs_it in column_splices_out:
+        _cb = str(_cs_it.get("col_bot_id", "") or "")
+        if _cb and (_cb not in _sent_col_ids) and (_cb not in _seen_bh):
+            _seen_bh.add(_cb)
+            _z_sp = float(_cs_it.get("z_splice_mm", 0.0) or 0.0)
+            _tap = float(_cs_it.get("taper_length_mm", 0.0) or 0.0) if bool(_cs_it.get("has_taper_1_6", False)) else 0.0
+            boundary_handoffs_out.append({
+                "col_bot_id": _cb,
+                "col_top_id": str(_cs_it.get("col_top_id", "") or ""),
+                "story_bot": str(_cs_it.get("story_bot", "") or ""),
+                "story_top": str(_cs_it.get("story_top", "") or ""),
+                "z_splice_mm": round(_z_sp, 2),
+                "taper_length_mm": round(_tap, 2),
+                "target_top_z_mm": round(_z_sp - _tap, 2),
+            })
+
+    _bh_ids: set = set(_seen_bh)
+    for _rc_it in rigid_conns_out:
+        _cid = str(_rc_it.get("col_id", "") or "")
+        if _cid and _cid not in _sent_col_ids:
+            _bh_ids.add(_cid)
+    for _pz_it in panel_zones_out:
+        _cid = str(_pz_it.get("col_id", "") or "")
+        if _cid and _cid not in _sent_col_ids:
+            _bh_ids.add(_cid)
+    boundary_host_ids_out = sorted(_bh_ids)
+
+    _eff_story_filter = "ALL" if _is_all_stories else ",".join(s for s, _ in story_elevs)
     return {
-        "schema_version": "1.0",
-        "phase": "PHASE2_NATIVE_FRAME_AND_SIMPLE_CONNS",
+        "schema_version": "1.2",
+        "phase": "PHASE6_2_BOUNDARY_AND_LOCK_SYNC",
+        "boundary_column_handoffs": boundary_handoffs_out,
+        "boundary_host_ids": boundary_host_ids_out,
         "project_name": project_name,
-        "story_filter": opts.story_filter,
+        "story_filter": _eff_story_filter,
+        "selected_stories": [s for s, _ in story_elevs],
+        "all_stories": [s for s, _ in _all_story_elevs_full],
+        "sync_mode": _sync_mode,
+        "respect_manual_locks": bool(getattr(opts, "respect_manual_locks", True)),
         "stories": [s for s, _ in story_elevs],
         "grid": grid_data,
         "columns": columns_out,

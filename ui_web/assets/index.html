@@ -2316,19 +2316,55 @@
           </div>
         </div>
 
-        <!-- ردیف محدوده طبقه و وضعیت اتصال -->
-        <div class="card toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:10px;border-color:rgba(56,189,248,0.45);">
-          <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
-            <div class="field"><label>محدوده طبقات ارسال:</label>
-              <select id="ifcStoryFilter" style="width:180px;">
-                <option value="ALL" selected>کل ساختمان (همه طبقات)</option>
-              </select>
+        <!-- ردیف همگام‌سازی مرحله‌ای (فاز ۶-۱: انتخاب چندطبقه‌ای + ۳ حالت امن ارسال + قفل ویرایش دستی) -->
+        <div class="card" style="border-color:rgba(56,189,248,0.45);padding:10px 12px;">
+          <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
+            <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
+              <div class="field"><label>حالت همگام‌سازی Tekla:</label>
+                <select id="tkSyncMode" style="width:265px;" onchange="App.onTeklaSyncModeChange()">
+                  <option value="UPDATE_UNLOCKED" selected>🔵 به‌روزرسانی طبقات انتخابی (حفظ قفل‌ها)</option>
+                  <option value="APPEND_ONLY">🟢 فقط افزودن جدیدها (امن — صفر حذف از قبلی‌ها)</option>
+                  <option value="REPLACE_SELECTED">🟠 بازسازی کامل فقط طبقات انتخابی</option>
+                </select>
+              </div>
+              <label class="chk" style="color:#fbbf24;font-weight:600;" title="قطعاتی که در Tekla ویژگی کاربری SCP_LOCKED=1 دارند هرگز حذف یا بازنویسی نمی‌شوند">
+                <input type="checkbox" id="tkRespectLocks" checked /> 🔒 محافظت از قطعات قفل‌شده (SCP_LOCKED=1)
+              </label>
+              <select id="ifcStoryFilter" style="display:none;"><option value="ALL" selected>ALL</option></select>
+              <button class="btn btn-sm btn-outline" onclick="App.selectAllTeklaChecks(true)">✔ انتخاب همه اجزا</button>
+              <button class="btn btn-sm btn-outline" onclick="App.selectAllTeklaChecks(false)">☐ لغو انتخاب اتصالات</button>
+              <span id="bimClashBadge" class="pill info" style="display:none;">-</span>
             </div>
-            <button class="btn btn-sm btn-outline" onclick="App.selectAllTeklaChecks(true)">✔ انتخاب همه</button>
-            <button class="btn btn-sm btn-outline" onclick="App.selectAllTeklaChecks(false)">☐ لغو انتخاب اتصالات</button>
-            <span id="bimClashBadge" class="pill info" style="display:none;">-</span>
+            <div id="tkSyncHint" style="font-size:11.5px;color:#34d399;">🔵 فقط طبقات تیک‌خورده آپدیت می‌شوند؛ سایر طبقات و قطعات قفل‌شده (SCP_LOCKED=1) کاملاً دست‌نخورده می‌مانند.</div>
           </div>
-          <div style="font-size:11.5px;color:#34d399;">⚡ موتور سریع AutoFetch + پاکسازی یک‌گذره فعال است (ارسال مجدد بدون تکرار قطعه)</div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:11.5px;font-weight:700;color:#7dd3fc;">🏢 انتخاب چندطبقه‌ای فازبندی (مثلاً اول طبقات ۱ تا ۳، بعد ۴ و ۵):</span>
+            <button class="btn btn-sm btn-outline" onclick="App.setTeklaStoriesPreset('ALL')">همه طبقات</button>
+            <button class="btn btn-sm btn-outline" onclick="App.setTeklaStoriesPreset('FIRST3')">۳ طبقه اول</button>
+            <button class="btn btn-sm btn-outline" onclick="App.setTeklaStoriesPreset('NONE')">پاک کردن</button>
+            <div id="tkStoryChips" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+              <span style="font-size:11px;color:var(--muted);">ابتدا مدل ETABS را استخراج یا Snapshot بارگذاری کنید...</span>
+            </div>
+          </div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
+              <span style="font-size:11.5px;font-weight:700;color:#fbbf24;">🛡️ محافظت از اصلاحات دستی در Tekla (فاز ۶-۲):</span>
+              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('SCAN')">🔎 اسکن اصلاحات دستی در Tekla</button>
+              <button class="btn btn-sm btn-warn" onclick="App.scanTeklaManualEdits('LOCK_MODIFIED')">🔒 قفل خودکار اصلاحات دستی</button>
+              <button class="btn btn-sm btn-primary" onclick="App.scanTeklaManualEdits('LOCK_STORIES')">🛡️ قفل کل طبقات انتخابی</button>
+              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('UNLOCK_STORIES')">🔓 باز کردن قفل طبقات انتخابی</button>
+            </div>
+            <span id="tkAuditBadge" class="pill info" style="display:none;">-</span>
+          </div>
+          <div id="tkAuditBox" style="display:none;margin-top:8px;padding:8px 10px;border:1px solid rgba(251,191,36,0.38);border-radius:8px;background:rgba(15,23,42,0.72);max-height:220px;overflow:auto;">
+            <div id="tkAuditStoriesBar" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;font-size:11px;"></div>
+            <table style="width:100%;font-size:11px;border-collapse:collapse;">
+              <thead><tr style="color:#fcd34d;border-bottom:1px solid rgba(148,163,184,0.25);">
+                <th>شناسه عضو</th><th>نام در Tekla</th><th>طبقه</th><th>پروفیل Tekla / مرجع</th><th>تغییر هندسی (mm)</th><th>نوع تغییر دستی</th><th>قفل</th>
+              </tr></thead>
+              <tbody id="tkAuditTbody"></tbody>
+            </table>
+          </div>
         </div>
 
         <!-- ۳ کارت منظم و ۱۰۰٪ واقعی (هر تیک دقیقاً به TeklaTransferOptions متصل است) -->
@@ -2437,7 +2473,7 @@
           <div class="kpi"><div class="k-lbl">اتصالات صلب / مفصلی / پیوسته</div><div class="k-val" id="tkStatConns">-</div></div>
           <div class="kpi ok"><div class="k-lbl">کف‌ستون / وصله ستون</div><div class="k-val" id="tkStatBpCs">-</div></div>
           <div class="kpi"><div class="k-lbl">گاست / Fly-Brace / سقف / پله</div><div class="k-val" id="tkStatSpec">-</div></div>
-          <div class="kpi warn"><div class="k-lbl">زمان کل اجرا</div><div class="k-val" id="tkStatTime">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">حفظ قفل / رد تکراری / زمان</div><div class="k-val" id="tkStatTime">-</div></div>
         </div>
 
         <!-- گزارش تداخل‌های سازه‌ای -->

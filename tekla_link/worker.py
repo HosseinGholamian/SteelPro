@@ -48,6 +48,96 @@ def _safe_set_uda(obj: Any, key: str, val: Any) -> None:
         pass
 
 
+def _is_obj_locked(obj: Any) -> bool:
+    """تشخیص قفل دستی مهندس روی قطعه در Tekla (از طریق UDA: SCP_LOCKED=1/TRUE/YES/LOCKED)."""
+    v = _safe_get_uda_str(obj, "SCP_LOCKED").strip().upper()
+    return v in ("1", "TRUE", "YES", "LOCKED", "LOCK", "MANUAL")
+
+
+def _parse_target_stories(payload: Dict[str, Any]) -> Optional[set]:
+    """استخراج مجموعه طبقات هدف (None یعنی کل ساختمان؛ در غیر این صورت مجموعه حروف بزرگ نام طبقات)."""
+    sf_raw = str(payload.get("story_filter", "ALL") or "ALL").strip()
+    if sf_raw.upper() in ("", "ALL"):
+        sel = payload.get("selected_stories") or []
+        all_st = payload.get("all_stories") or []
+        if sel and all_st and len(sel) < len(all_st):
+            return {str(s).strip().upper() for s in sel if str(s).strip()}
+        return None
+    parts = [p.strip().upper() for p in sf_raw.split(",") if p.strip()]
+    if not parts or "ALL" in parts:
+        return None
+    return set(parts)
+
+
+def _story_in_target(story_str: str, target_stories: Optional[set]) -> bool:
+    if target_stories is None:
+        return True
+    return str(story_str or "").strip().upper() in target_stories
+
+
+def _norm_tok(s: Any) -> str:
+    return str(s or "").strip().upper().replace(" ", "")
+
+
+def _build_member_sig(profile: str, material: str, p1: Any, p2: Any) -> str:
+    """ساخت امضای پایدار هندسی/پروفیلی (SCP_SIG) برای تشخیص خودکار ویرایش‌های دستی مهندس در Tekla."""
+    try:
+        x1, y1, z1 = float(p1[0]), float(p1[1]), float(p1[2])
+        x2, y2, z2 = float(p2[0]), float(p2[1]), float(p2[2])
+    except Exception:
+        x1, y1, z1 = float(getattr(p1, "X", 0.0)), float(getattr(p1, "Y", 0.0)), float(getattr(p1, "Z", 0.0))
+        x2, y2, z2 = float(getattr(p2, "X", 0.0)), float(getattr(p2, "Y", 0.0)), float(getattr(p2, "Z", 0.0))
+    return f"{_norm_tok(profile)}|{_norm_tok(material)}|{round(x1):.0f},{round(y1):.0f},{round(z1):.0f}|{round(x2):.0f},{round(y2):.0f},{round(z2):.0f}"
+
+
+def _parse_member_sig(sig: str) -> Optional[Dict[str, Any]]:
+    try:
+        parts = str(sig or "").split("|")
+        if len(parts) != 4:
+            return None
+        p1 = tuple(float(v) for v in parts[2].split(","))
+        p2 = tuple(float(v) for v in parts[3].split(","))
+        if len(p1) != 3 or len(p2) != 3:
+            return None
+        return {"profile": parts[0], "material": parts[1], "p1": p1, "p2": p2}
+    except Exception:
+        return None
+
+
+def _read_live_member_state(obj: Any) -> Optional[Dict[str, Any]]:
+    try:
+        prof = _norm_tok(getattr(getattr(obj, "Profile", None), "ProfileString", ""))
+        mat = _norm_tok(getattr(getattr(obj, "Material", None), "MaterialString", ""))
+        sp = getattr(obj, "StartPoint", None)
+        ep = getattr(obj, "EndPoint", None)
+        if sp is None or ep is None:
+            return None
+        p1 = (float(sp.X), float(sp.Y), float(sp.Z))
+        p2 = (float(ep.X), float(ep.Y), float(ep.Z))
+        return {"profile": prof, "material": mat, "p1": p1, "p2": p2}
+    except Exception:
+        return None
+
+
+def _pt_dist3(a: tuple, b: tuple) -> float:
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
+
+
+def _compare_live_vs_expected(live: Dict[str, Any], exp: Dict[str, Any], tol_mm: float = 5.0) -> Dict[str, Any]:
+    reasons: List[str] = []
+    if exp["profile"] and live["profile"] and live["profile"] != exp["profile"]:
+        reasons.append("PROFILE_CHANGED")
+    if exp["material"] and live["material"] and live["material"] != exp["material"]:
+        reasons.append("MATERIAL_CHANGED")
+    # مقایسه با پشتیبانی از دو جهت ممکن (Start/End ممکن است در Tekla جابه‌جا شده باشد)
+    d_direct = max(_pt_dist3(live["p1"], exp["p1"]), _pt_dist3(live["p2"], exp["p2"]))
+    d_swap = max(_pt_dist3(live["p1"], exp["p2"]), _pt_dist3(live["p2"], exp["p1"]))
+    shift_mm = round(min(d_direct, d_swap), 1)
+    if shift_mm > tol_mm:
+        reasons.append("MOVED_OR_TRIMMED")
+    return {"modified": bool(reasons), "reasons": reasons, "shift_mm": shift_mm}
+
+
 def _create_tekla_grid(rt: TeklaRuntimeHandle, gdata: Dict[str, Any]) -> bool:
     TSM = rt.TSM
     grid = TSM.Grid()
@@ -265,8 +355,10 @@ def _insert_column(rt: TeklaRuntimeHandle, item: Dict[str, Any]) -> Optional[Any
     _align_column_to_etabs_angle(rt, col, item)
     _sync_inclined_column_horizontal_cuts(rt, col, item)
     _safe_set_uda(col, "SCP_ID", item["id"])
+    _safe_set_uda(col, "SCP_UID", item.get("scp_uid") or f"COL::{item['id']}")
     _safe_set_uda(col, "SCP_STORY", item["story"])
     _safe_set_uda(col, "SCP_SECTION", item["section_etabs"])
+    _safe_set_uda(col, "SCP_SIG", _build_member_sig(col.Profile.ProfileString, col.Material.MaterialString, col.StartPoint, col.EndPoint))
 
     if item.get("is_cruciform") and item.get("cross_profile"):
         col2 = TSM.Beam(p1, p2)
@@ -318,6 +410,7 @@ def _insert_roof_cap(rt: TeklaRuntimeHandle, cap: Dict[str, Any], host_col: Opti
     if not pl.Insert():
         return False
     _safe_set_uda(pl, "SCP_STORY", cap["story"])
+    _safe_set_uda(pl, "SCP_UID", cap.get("scp_uid") or f"CAP::{cap.get('col_id', '')}")
     _safe_set_uda(pl, "SCP_PART", "ROOF_CAP_PLATE")
     if host_col is not None:
         try:
@@ -344,6 +437,7 @@ def _sync_beam_endpoints_if_changed(rt: TeklaRuntimeHandle, b_obj: Any, item: Di
             b_obj.StartPoint = rt.TSG.Point(sx, sy, sz)
             b_obj.EndPoint = rt.TSG.Point(ex, ey, ez)
             b_obj.Modify()
+            _safe_set_uda(b_obj, "SCP_SIG", _build_member_sig(getattr(getattr(b_obj, "Profile", None), "ProfileString", item.get("profile", "")), getattr(getattr(b_obj, "Material", None), "MaterialString", item.get("material", "")), b_obj.StartPoint, b_obj.EndPoint))
     except Exception:
         pass
 
@@ -380,6 +474,7 @@ def _insert_cantilever_end_plate(rt: TeklaRuntimeHandle, item: Dict[str, Any], h
     if not pl.Insert():
         return False
     _safe_set_uda(pl, "SCP_ROLE", "SIMPLE_CONN")
+    _safe_set_uda(pl, "SCP_UID", item.get("scp_uid") or f"CANT::{item.get('beam_id', '')}")
     _safe_set_uda(pl, "SCP_STORY", item["story"])
     _safe_set_uda(pl, "SCP_PART", "CANTILEVER_END_PLATE")
     if host_beam is not None:
@@ -413,8 +508,10 @@ def _insert_beam_or_brace(rt: TeklaRuntimeHandle, item: Dict[str, Any], is_brace
         return None
 
     _safe_set_uda(bm, "SCP_ID", item["id"])
+    _safe_set_uda(bm, "SCP_UID", item.get("scp_uid") or f"{'BRACE' if is_brace else 'BEAM'}::{item['id']}")
     _safe_set_uda(bm, "SCP_STORY", item["story"])
     _safe_set_uda(bm, "SCP_SECTION", item["section_etabs"])
+    _safe_set_uda(bm, "SCP_SIG", _build_member_sig(bm.Profile.ProfileString, bm.Material.MaterialString, bm.StartPoint, bm.EndPoint))
     if not is_brace:
         _safe_set_uda(bm, "SCP_PIN", item.get("pin_status", ""))
         _safe_set_uda(bm, "SCP_CONN_I", item.get("conn_i", ""))
@@ -474,49 +571,89 @@ def execute_send_frame(
     except Exception:
         pass
 
-    # تعیین نقش‌های فعال در این ارسال جهت پاکسازی یکپارچه در یک اسکن واحد (به‌جای ۹ اسکن جداگانه!)
-    _sf_u = str(payload.get("story_filter", "ALL") or "ALL").strip().upper()
+    # حالت همگام‌سازی مرحله‌ای (فاز ۶-۱): APPEND_ONLY | UPDATE_UNLOCKED | REPLACE_SELECTED
+    _sync_mode = str(payload.get("sync_mode", "UPDATE_UNLOCKED") or "UPDATE_UNLOCKED").strip().upper()
+    if _sync_mode not in ("APPEND_ONLY", "UPDATE_UNLOCKED", "REPLACE_SELECTED"):
+        _sync_mode = "UPDATE_UNLOCKED"
+    _respect_locks = bool(payload.get("respect_manual_locks", True))
+    _target_stories = _parse_target_stories(payload)
+
+    # نگاشت دقیق و کامل SCP_ROLE برای پاکسازی یک‌گذره (رفع ناهمخوانی CONT_CONN / TEKLA_P4_BF / TEKLA_P4_SLAB / TEKLA_P4_STAIR)
     _roles_to_clean = set()
     if payload.get("simple_connections") or payload.get("cantilever_end_plates"):
         _roles_to_clean.add("SIMPLE_CONN")
     if payload.get("rigid_connections") or payload.get("panel_zones"):
         _roles_to_clean.update(("RIGID_CONN", "PANEL_ZONE"))
     if payload.get("continuous_connections"):
-        _roles_to_clean.add("CONTINUOUS_CONN")
+        _roles_to_clean.update(("CONT_CONN", "CONTINUOUS_CONN"))
     if payload.get("gusset_plates") or payload.get("fly_braces") or payload.get("web_stiffeners"):
-        _roles_to_clean.update(("BRACE_GUSSET", "FLY_BRACE", "WEB_STIFFENER"))
+        _roles_to_clean.update(("TEKLA_P4_BF", "BRACE_GUSSET", "FLY_BRACE", "WEB_STIFFENER"))
     if payload.get("floor_slabs") or payload.get("cleanup_slabs_if_empty", False):
-        _roles_to_clean.add("FLOOR_SLAB")
+        _roles_to_clean.update(("TEKLA_P4_SLAB", "FLOOR_SLAB"))
     if payload.get("staircases") or payload.get("cleanup_staircases_if_empty", False):
-        _roles_to_clean.add("STAIRCASE")
+        _roles_to_clean.update(("TEKLA_P4_STAIR", "STAIRCASE"))
     if payload.get("base_plates"):
         _roles_to_clean.add("BASE_PLATE")
     if payload.get("column_splices"):
         _roles_to_clean.add("COLUMN_SPLICE")
 
-    _prog(4, "اسکن سریع یکپارچه مدل Tekla (AutoFetch — نمایه‌سازی اسکلت + پاکسازی قبلی)...")
+    _prog(4, f"اسکن یکپارچه مدل Tekla ({_sync_mode} — نمایه‌سازی اسکلت + محافظت از قفل‌های دستی)...")
     part_obj_by_id: Dict[str, Any] = {}
+    locked_member_ids: set = set()
+    locked_uids: set = set()
+    existing_uids: set = set()
+    cap_obj_by_uid: Dict[str, Any] = {}
+    existing_role_stories: set = set()
+    locked_role_stories: set = set()
     _to_del_batch: List[Any] = []
+    n_deleted_old = 0
+    n_skipped_locked = 0
+    n_skipped_existing_append = 0
+
     try:
         en_all = rt.model.GetModelObjectSelector().GetAllObjects()
         while en_all.MoveNext():
             obj = en_all.Current
             if obj is None:
                 continue
+            is_lck = _is_obj_locked(obj)
+            scp_uid = _safe_get_uda_str(obj, "SCP_UID")
+            if scp_uid:
+                existing_uids.add(scp_uid)
+                if scp_uid.startswith("CAP::"):
+                    cap_obj_by_uid[scp_uid] = obj
+                if is_lck:
+                    locked_uids.add(scp_uid)
+
             scp_id = _safe_get_uda_str(obj, "SCP_ID")
             if scp_id:
                 part_obj_by_id[scp_id] = obj
+                if is_lck:
+                    locked_member_ids.add(scp_id)
                 continue
-            if _roles_to_clean:
-                role = _safe_get_uda_str(obj, "SCP_ROLE")
-                if role in _roles_to_clean:
-                    if _sf_u in ("", "ALL") or _safe_get_uda_str(obj, "SCP_STORY").upper() == _sf_u:
-                        _to_del_batch.append(obj)
+
+            role = _safe_get_uda_str(obj, "SCP_ROLE")
+            st_u = _safe_get_uda_str(obj, "SCP_STORY").strip().upper()
+            if role:
+                existing_role_stories.add((role, st_u))
+                if is_lck:
+                    locked_role_stories.add((role, st_u))
+
+            # تصمیم پاکسازی طبق حالت انتخابی و فیلتر چندطبقه‌ای
+            if _sync_mode == "APPEND_ONLY":
+                continue
+            if role and (role in _roles_to_clean) and _story_in_target(st_u, _target_stories):
+                if is_lck and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks):
+                    n_skipped_locked += 1
+                    continue
+                _to_del_batch.append(obj)
+
         if _to_del_batch:
-            _prog(5, f"پاکسازی سریع {len(_to_del_batch)} قطعه قبلی در یک مرحله...")
+            _prog(5, f"پاکسازی امن {len(_to_del_batch)} قطعه غیرقفل در طبقات انتخابی...")
             for _ob in _to_del_batch:
                 try:
-                    _ob.Delete()
+                    if _ob.Delete():
+                        n_deleted_old += 1
                 except Exception:
                     pass
     except Exception:
@@ -542,14 +679,20 @@ def execute_send_frame(
     n_failed = 0
 
     for idx, c in enumerate(cols):
-        if c["id"] in part_obj_by_id:
-            _align_column_to_etabs_angle(rt, part_obj_by_id[c["id"]], c)
-            _sync_inclined_column_horizontal_cuts(rt, part_obj_by_id[c["id"]], c)
+        cid = c["id"]
+        if cid in part_obj_by_id:
+            if _sync_mode == "APPEND_ONLY":
+                n_skipped_existing_append += 1
+            elif (cid in locked_member_ids) and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks):
+                n_skipped_locked += 1
+            else:
+                _align_column_to_etabs_angle(rt, part_obj_by_id[cid], c)
+                _sync_inclined_column_horizontal_cuts(rt, part_obj_by_id[cid], c)
             reused_count += 1
         else:
             obj = _insert_column(rt, c)
             if obj is not None:
-                part_obj_by_id[c["id"]] = obj
+                part_obj_by_id[cid] = obj
                 n_cols_ok += 1
             else:
                 n_failed += 1
@@ -559,29 +702,44 @@ def execute_send_frame(
 
     if n_cols_ok > 0:
         for cp in caps:
+            cp_uid = cp.get("scp_uid") or f"CAP::{cp.get('col_id', '')}"
+            if cp_uid in existing_uids:
+                n_skipped_existing_append += 1
+                done_cnt += 1
+                continue
             if _insert_roof_cap(rt, cp, part_obj_by_id.get(cp["col_id"])):
                 n_caps_ok += 1
             else:
                 n_failed += 1
             done_cnt += 1
 
-    # حذف تیرهای عبوری یکپارچه قدیمی در مدل باز تکلا که حالا به ۲ قطعه کارگاهی S1/S2 تقسیم شده‌اند
-    for sp_old_id in (payload.get("split_parent_ids") or []):
-        old_bm_obj = part_obj_by_id.pop(sp_old_id, None)
-        if old_bm_obj is not None:
-            try:
-                old_bm_obj.Delete()
-            except Exception:
-                pass
+    # حذف تیرهای عبوری یکپارچه قدیمی فقط در حالت غیر-APPEND و غیرقفل
+    if _sync_mode != "APPEND_ONLY":
+        for sp_old_id in (payload.get("split_parent_ids") or []):
+            if (sp_old_id in locked_member_ids) and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks):
+                n_skipped_locked += 1
+                continue
+            old_bm_obj = part_obj_by_id.pop(sp_old_id, None)
+            if old_bm_obj is not None:
+                try:
+                    old_bm_obj.Delete()
+                except Exception:
+                    pass
 
     for idx, b in enumerate(beams):
-        if b["id"] in part_obj_by_id:
-            _sync_beam_endpoints_if_changed(rt, part_obj_by_id[b["id"]], b)
+        bid = b["id"]
+        if bid in part_obj_by_id:
+            if _sync_mode == "APPEND_ONLY":
+                n_skipped_existing_append += 1
+            elif (bid in locked_member_ids) and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks):
+                n_skipped_locked += 1
+            else:
+                _sync_beam_endpoints_if_changed(rt, part_obj_by_id[bid], b)
             reused_count += 1
         else:
             b_obj = _insert_beam_or_brace(rt, b, is_brace=False)
             if b_obj is not None:
-                part_obj_by_id[b["id"]] = b_obj
+                part_obj_by_id[bid] = b_obj
                 n_beams_ok += 1
             else:
                 n_failed += 1
@@ -590,12 +748,17 @@ def execute_send_frame(
             _prog(8 + int(42 * done_cnt / total_work), f"همگام‌سازی تیرهای بومی تکلا ({idx+1}/{len(beams)})...")
 
     for idx, br in enumerate(braces):
-        if br["id"] in part_obj_by_id:
+        brid = br["id"]
+        if brid in part_obj_by_id:
+            if _sync_mode == "APPEND_ONLY":
+                n_skipped_existing_append += 1
+            elif (brid in locked_member_ids) and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks):
+                n_skipped_locked += 1
             reused_count += 1
         else:
             br_obj = _insert_beam_or_brace(rt, br, is_brace=True)
             if br_obj is not None:
-                part_obj_by_id[br["id"]] = br_obj
+                part_obj_by_id[brid] = br_obj
                 n_braces_ok += 1
             else:
                 n_failed += 1
@@ -603,11 +766,100 @@ def execute_send_frame(
         if idx % 20 == 0:
             _prog(8 + int(42 * done_cnt / total_work), f"همگام‌سازی مهاربندهای بومی تکلا ({idx+1}/{len(braces)})...")
 
-    simple_items = payload.get("simple_connections") or []
+    # فیلتر هوشمند اتصالات و جزئیات قبل از ساخت (جلوگیری از دوباره‌سازی در APPEND_ONLY یا روی قطعات قفل‌شده!)
+    def _filter_detail_items(items: List[Dict[str, Any]], role_names: tuple, host_keys: tuple = ()) -> List[Dict[str, Any]]:
+        nonlocal n_skipped_locked, n_skipped_existing_append
+        out_f: List[Dict[str, Any]] = []
+        for it in (items or []):
+            uid = str(it.get("scp_uid") or "")
+            st_u = str(it.get("story") or it.get("story_top") or "").strip().upper()
+            if _sync_mode == "APPEND_ONLY":
+                if (uid and uid in existing_uids) or any((rn, st_u) in existing_role_stories for rn in role_names):
+                    n_skipped_existing_append += 1
+                    continue
+            elif _sync_mode == "UPDATE_UNLOCKED" or _respect_locks:
+                host_locked = any(str(it.get(hk) or "") in locked_member_ids for hk in host_keys)
+                if (uid and uid in locked_uids) or host_locked or any((rn, st_u) in locked_role_stories for rn in role_names):
+                    n_skipped_locked += 1
+                    continue
+            out_f.append(it)
+        return out_f
+
+    simple_items = _filter_detail_items(payload.get("simple_connections") or [], ("SIMPLE_CONN",), ("beam_id",))
+    cant_items = _filter_detail_items(payload.get("cantilever_end_plates") or [], ("SIMPLE_CONN",), ("beam_id",))
+    rigid_items = _filter_detail_items(payload.get("rigid_connections") or [], ("RIGID_CONN",), ("beam_id", "col_id"))
+    pz_items = _filter_detail_items(payload.get("panel_zones") or [], ("PANEL_ZONE",), ("col_id",))
+    cont_items = _filter_detail_items(payload.get("continuous_connections") or [], ("CONT_CONN", "CONTINUOUS_CONN"), ("main_beam_id", "cross_beam_id"))
+    gus_items = _filter_detail_items(payload.get("gusset_plates") or [], ("TEKLA_P4_BF", "BRACE_GUSSET"), ("brace_id",))
+    fb_items = _filter_detail_items(payload.get("fly_braces") or [], ("TEKLA_P4_BF", "FLY_BRACE"), ("beam_id",))
+    ws_items = _filter_detail_items(payload.get("web_stiffeners") or [], ("TEKLA_P4_BF", "WEB_STIFFENER"), ("beam_id",))
+    slab_items = _filter_detail_items(payload.get("floor_slabs") or [], ("TEKLA_P4_SLAB", "FLOOR_SLAB"))
+    stair_items = _filter_detail_items(payload.get("staircases") or [], ("TEKLA_P4_STAIR", "STAIRCASE"))
+    bp_items = _filter_detail_items(payload.get("base_plates") or [], ("BASE_PLATE",), ("col_id",))
+    cs_items = _filter_detail_items(payload.get("column_splices") or [], ("COLUMN_SPLICE",), ("col_top_id",))
+
+    # فاز ۶-۲: اتصال تمیز در مرز فازها (Boundary Handoff — تطبیق سر ستون طبقه قبلی در Tekla برای وصله ستون فاز جدید)
+    bh_items = payload.get("boundary_column_handoffs") or []
+    bh_matched = 0
+    bh_trimmed = 0
+    bh_preserved_locked = 0
+    bh_caps_removed = 0
+    bh_missing: List[str] = []
+    for bh in bh_items:
+        cb_id = str(bh.get("col_bot_id", "") or "")
+        if not cb_id:
+            continue
+        cb_obj = part_obj_by_id.get(cb_id)
+        if cb_obj is None:
+            bh_missing.append(cb_id)
+            continue
+        bh_matched += 1
+        target_z = float(bh.get("target_top_z_mm", 0.0) or 0.0)
+        is_cb_protected = (_sync_mode == "APPEND_ONLY") or ((cb_id in locked_member_ids) and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks))
+        if is_cb_protected:
+            bh_preserved_locked += 1
+            continue
+        try:
+            sp_c, ep_c = cb_obj.StartPoint, cb_obj.EndPoint
+            if float(ep_c.Z) >= float(sp_c.Z):
+                if abs(float(ep_c.Z) - target_z) > 1.0 and target_z > float(sp_c.Z) + 200.0:
+                    cb_obj.EndPoint = rt.TSG.Point(float(ep_c.X), float(ep_c.Y), target_z)
+                    if cb_obj.Modify():
+                        bh_trimmed += 1
+                        _safe_set_uda(cb_obj, "SCP_SIG", _build_member_sig(getattr(getattr(cb_obj, "Profile", None), "ProfileString", ""), getattr(getattr(cb_obj, "Material", None), "MaterialString", ""), cb_obj.StartPoint, cb_obj.EndPoint))
+            else:
+                if abs(float(sp_c.Z) - target_z) > 1.0 and target_z > float(ep_c.Z) + 200.0:
+                    cb_obj.StartPoint = rt.TSG.Point(float(sp_c.X), float(sp_c.Y), target_z)
+                    if cb_obj.Modify():
+                        bh_trimmed += 1
+                        _safe_set_uda(cb_obj, "SCP_SIG", _build_member_sig(getattr(getattr(cb_obj, "Profile", None), "ProfileString", ""), getattr(getattr(cb_obj, "Material", None), "MaterialString", ""), cb_obj.StartPoint, cb_obj.EndPoint))
+            # حذف درپوش بام موقت روی ستون مرزی در صورت ادامه ستون در فاز جدید (فقط اگر قفل نباشد)
+            cap_uid_b = f"CAP::{cb_id}"
+            cap_ob = cap_obj_by_uid.get(cap_uid_b)
+            if cap_ob is not None and (cap_uid_b not in locked_uids):
+                if cap_ob.Delete():
+                    bh_caps_removed += 1
+        except Exception:
+            pass
+
+    # بررسی وجود سایر میزبان‌های مرزی در مدل باز Tekla (اتصالات تیر به ستون طبقه پایین‌تر)
+    for _bh_hid in (payload.get("boundary_host_ids") or []):
+        if _bh_hid not in part_obj_by_id and _bh_hid not in bh_missing:
+            bh_missing.append(_bh_hid)
+
+    boundary_handoff_stats = {
+        "requested": len(bh_items),
+        "matched": bh_matched,
+        "trimmed": bh_trimmed,
+        "preserved_locked": bh_preserved_locked,
+        "caps_removed": bh_caps_removed,
+        "missing": bh_missing,
+    }
+
     sc_stats_dict: Dict[str, Any] = {}
-    # یک Commit واحد پس از ساخت/به‌روزرسانی اسکلت (برای ثبت Identifier اعضای اصلی جهت اتصال پیچ و جوش)
-    if cols or beams or braces or _to_del_batch:
-        _prog(51, "ثبت یکپارچه اسکلت اصلی در Tekla...")
+    # یک Commit واحد پس از ساخت/به‌روزرسانی اسکلت و مرز فازها (برای ثبت Identifier اعضای اصلی جهت اتصال پیچ و جوش)
+    if cols or beams or braces or _to_del_batch or bh_trimmed > 0 or bh_caps_removed > 0:
+        _prog(51, "ثبت یکپارچه اسکلت اصلی و مرز فازها در Tekla...")
         rt.model.CommitChanges()
 
     if simple_items:
@@ -623,12 +875,10 @@ def execute_send_frame(
 
     # ورق‌های درپوش انتهایی کارگاهی نوک کنسول‌ها (PL12 جوش‌شده به جان و بال کنسول)
     n_cant_caps = 0
-    for cep in (payload.get("cantilever_end_plates") or []):
+    for cep in cant_items:
         if _insert_cantilever_end_plate(rt, cep, part_obj_by_id.get(cep["beam_id"])):
             n_cant_caps += 1
 
-    rigid_items = payload.get("rigid_connections") or []
-    pz_items = payload.get("panel_zones") or []
     rc_stats_dict: Dict[str, Any] = {}
     if rigid_items or pz_items:
         _prog(78, f"ساخت بومی {len(rigid_items)} اتصال صلب (WFP/BFP/RBS/Tree) و {len(pz_items)} چشمه اتصال ستون...")
@@ -639,7 +889,6 @@ def execute_send_frame(
         )
         rc_stats_dict = rc_st.to_dict()
 
-    cont_items = payload.get("continuous_connections") or []
     cc_stats_dict: Dict[str, Any] = {}
     if cont_items:
         _prog(88, f"ساخت بومی {len(cont_items)} اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2)...")
@@ -650,9 +899,6 @@ def execute_send_frame(
         )
         cc_stats_dict = cc_st.to_dict()
 
-    gus_items = payload.get("gusset_plates") or []
-    fb_items = payload.get("fly_braces") or []
-    ws_items = payload.get("web_stiffeners") or []
     bf_stats_dict: Dict[str, Any] = {}
     if gus_items or fb_items or ws_items:
         _prog(91, f"ساخت بومی گاست مهاربند ({len(gus_items)})، Fly-Brace ({len(fb_items)}) و سخت‌کننده جان ({len(ws_items)})...")
@@ -663,9 +909,8 @@ def execute_send_frame(
         )
         bf_stats_dict = bf_st.to_dict()
 
-    slab_items = payload.get("floor_slabs") or []
     slab_stats_dict: Dict[str, Any] = {}
-    if slab_items or payload.get("cleanup_slabs_if_empty", False):
+    if slab_items or (payload.get("cleanup_slabs_if_empty", False) and _sync_mode != "APPEND_ONLY"):
         if slab_items:
             _prog(94, f"ساخت بومی سقف و دال طبقات ({len(slab_items)} چشمه — {slab_items[0].get('slab_system', '')})...")
         sl_st = apply_all_floor_slabs_native(
@@ -674,9 +919,8 @@ def execute_send_frame(
         )
         slab_stats_dict = sl_st.to_dict()
 
-    stair_items = payload.get("staircases") or []
     stair_stats_dict: Dict[str, Any] = {}
-    if stair_items or payload.get("cleanup_staircases_if_empty", False):
+    if stair_items or (payload.get("cleanup_staircases_if_empty", False) and _sync_mode != "APPEND_ONLY"):
         if stair_items:
             _prog(96, f"ساخت بومی دستگاه‌های راهپله فولادی ({len(stair_items)} طبقه/دستگاه با برش فارسی و نرده)...")
         st_res = apply_all_staircases_native(
@@ -685,7 +929,6 @@ def execute_send_frame(
         )
         stair_stats_dict = st_res.to_dict()
 
-    bp_items = payload.get("base_plates") or []
     bp_stats_dict: Dict[str, Any] = {}
     if bp_items:
         _prog(97, f"ساخت بومی {len(bp_items)} کف‌ستون (ورق، میل‌مهار، لچکی و کلید برشی)...")
@@ -696,7 +939,6 @@ def execute_send_frame(
         )
         bp_stats_dict = bp_res.to_dict()
 
-    cs_items = payload.get("column_splices") or []
     cs_stats_dict: Dict[str, Any] = {}
     if cs_items:
         _prog(98, f"ساخت بومی {len(cs_items)} وصله ستون (CJP / پوششی جوشی و پیچی / کله‌قندی ۱:۶)...")
@@ -718,6 +960,12 @@ def execute_send_frame(
         "model_path": rt.model_path,
         "bin_dir": rt.bin_dir,
         "story_filter": payload.get("story_filter", "ALL"),
+        "selected_stories": payload.get("selected_stories") or payload.get("stories") or [],
+        "sync_mode": _sync_mode,
+        "deleted_old": n_deleted_old,
+        "skipped_locked": n_skipped_locked,
+        "skipped_existing_append": n_skipped_existing_append,
+        "boundary_handoff": boundary_handoff_stats,
         "grid_created": grid_created,
         "columns": n_cols_ok,
         "roof_caps": n_caps_ok,
@@ -740,9 +988,151 @@ def execute_send_frame(
     return stats
 
 
+def execute_scan_manual_edits(
+    payload: Dict[str, Any],
+    rt: TeklaRuntimeHandle,
+    action: str = "SCAN",
+) -> Dict[str, Any]:
+    """
+    فاز ۶-۲: اسکن و قفل خودکار اصلاحات دستی مهندس در مدل باز Tekla Structures:
+      - action='SCAN': فقط شناسایی اعضای ویرایش‌شده دستی (تغییر پروفیل، مصالح، یا جابه‌جایی/برش > 5mm) و گزارش وضعیت طبقات در Tekla
+      - action='LOCK_MODIFIED': ثبت خودکار UDA: SCP_LOCKED=1 روی تمام اعضای ویرایش‌شده دستی شناسایی‌شده
+      - action='LOCK_STORIES': ثبت SCP_LOCKED=1 روی کل اعضا و اتصالات طبقات انتخاب‌شده در payload
+      - action='UNLOCK_STORIES': برداشتن قفل SCP_LOCKED روی طبقات انتخاب‌شده جهت بازسازی مجدد
+    """
+    t0 = time.perf_counter()
+    act = str(action or "SCAN").strip().upper()
+    if act not in ("SCAN", "LOCK_MODIFIED", "LOCK_STORIES", "UNLOCK_STORIES"):
+        act = "SCAN"
+
+    try:
+        rt.TSM.ModelObjectEnumerator.AutoFetch = True
+    except Exception:
+        pass
+
+    target_stories = _parse_target_stories(payload)
+
+    # ساخت جدول مرجع موردانتظار از ETABS (پشتیبان حتی برای مدل‌هایی که پیش از فاز ۶-۲ بدون SCP_SIG ساخته شده‌اند!)
+    expected_by_id: Dict[str, Dict[str, Any]] = {}
+    for _grp_key in ("columns", "beams", "braces"):
+        for _it in (payload.get(_grp_key) or []):
+            _mid = str(_it.get("id", "") or "")
+            if not _mid:
+                continue
+            _st_p = _it.get("start") or [0.0, 0.0, 0.0]
+            _en_p = _it.get("end") or [0.0, 0.0, 0.0]
+            expected_by_id[_mid] = {
+                "profile": _norm_tok(_it.get("profile", "")),
+                "material": _norm_tok(_it.get("material", "")),
+                "p1": (float(_st_p[0]), float(_st_p[1]), float(_st_p[2])),
+                "p2": (float(_en_p[0]), float(_en_p[1]), float(_en_p[2])),
+                "story": str(_it.get("story", "")),
+                "name": str(_it.get("name", _mid)),
+            }
+
+    stories_in_tekla: Dict[str, Dict[str, int]] = {}
+    modified_items: List[Dict[str, Any]] = []
+    total_members = 0
+    total_details = 0
+    total_locked = 0
+    newly_locked = 0
+    newly_unlocked = 0
+
+    en_all = rt.model.GetModelObjectSelector().GetAllObjects()
+    while en_all.MoveNext():
+        obj = en_all.Current
+        if obj is None:
+            continue
+        scp_id = _safe_get_uda_str(obj, "SCP_ID")
+        role = _safe_get_uda_str(obj, "SCP_ROLE")
+        if not scp_id and not role:
+            continue
+
+        st_raw = _safe_get_uda_str(obj, "SCP_STORY") or "UNKNOWN"
+        st_u = st_raw.strip().upper()
+        st_rec = stories_in_tekla.setdefault(st_raw, {"members": 0, "details": 0, "locked": 0, "modified": 0})
+        is_lck = _is_obj_locked(obj)
+
+        if scp_id:
+            total_members += 1
+            st_rec["members"] += 1
+            live = _read_live_member_state(obj)
+            sig_str = _safe_get_uda_str(obj, "SCP_SIG")
+            exp_sig = _parse_member_sig(sig_str) if sig_str else None
+            exp_ref = exp_sig or expected_by_id.get(scp_id)
+            is_mod = False
+            reasons: List[str] = []
+            shift_mm = 0.0
+            if live is not None and exp_ref is not None:
+                cmp_r = _compare_live_vs_expected(live, exp_ref, tol_mm=5.0)
+                is_mod = cmp_r["modified"]
+                reasons = cmp_r["reasons"]
+                shift_mm = cmp_r["shift_mm"]
+            if is_mod:
+                st_rec["modified"] += 1
+                if act == "LOCK_MODIFIED" and not is_lck:
+                    _safe_set_uda(obj, "SCP_LOCKED", "1")
+                    is_lck = True
+                    newly_locked += 1
+                if len(modified_items) < 250:
+                    modified_items.append({
+                        "id": scp_id,
+                        "name": str(getattr(obj, "Name", "") or (expected_by_id.get(scp_id, {}).get("name", scp_id))),
+                        "story": st_raw,
+                        "reasons": reasons,
+                        "live_profile": live["profile"] if live else "",
+                        "expected_profile": exp_ref["profile"] if exp_ref else "",
+                        "live_material": live["material"] if live else "",
+                        "expected_material": exp_ref["material"] if exp_ref else "",
+                        "shift_mm": shift_mm,
+                        "is_locked": is_lck,
+                    })
+        else:
+            total_details += 1
+            st_rec["details"] += 1
+
+        if act == "LOCK_STORIES" and _story_in_target(st_u, target_stories):
+            if not is_lck:
+                _safe_set_uda(obj, "SCP_LOCKED", "1")
+                is_lck = True
+                newly_locked += 1
+        elif act == "UNLOCK_STORIES" and _story_in_target(st_u, target_stories):
+            if is_lck:
+                try:
+                    obj.SetUserProperty("SCP_LOCKED", "")
+                except Exception:
+                    pass
+                is_lck = False
+                newly_unlocked += 1
+
+        if is_lck:
+            total_locked += 1
+            st_rec["locked"] += 1
+
+    if newly_locked > 0 or newly_unlocked > 0:
+        rt.model.CommitChanges()
+
+    return {
+        "ok": True,
+        "tekla_version": rt.tekla_version,
+        "model_name": rt.model_name,
+        "action": act,
+        "target_stories": sorted(target_stories) if target_stories is not None else ["ALL"],
+        "total_members_in_tekla": total_members,
+        "total_details_in_tekla": total_details,
+        "total_locked": total_locked,
+        "modified_count": len(modified_items),
+        "newly_locked": newly_locked,
+        "newly_unlocked": newly_unlocked,
+        "stories_in_tekla": stories_in_tekla,
+        "modified_items": modified_items,
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+    }
+
+
 def main(argv: List[str]) -> int:
     if len(argv) < 3:
-        print("Usage: python -m tekla_link.worker <ping|send_frame> ...", file=sys.stderr)
+        print("Usage: python -m tekla_link.worker <ping|send_frame|scan_edits> ...", file=sys.stderr)
         return 2
 
     cmd = argv[1].strip().lower()
@@ -762,6 +1152,23 @@ def main(argv: List[str]) -> int:
             return 0
         except Exception as exc:
             _write_json_atomic(res_path, {"ok": False, "connected": False, "error": str(exc)})
+            return 1
+
+    if cmd == "scan_edits":
+        if len(argv) < 4:
+            return 2
+        payload_path = Path(argv[2])
+        res_path = Path(argv[3])
+        action = argv[4].strip().upper() if len(argv) > 4 and argv[4] else "SCAN"
+        custom_bin = argv[5] if len(argv) > 5 and argv[5] else None
+        try:
+            payload = json.loads(payload_path.read_text(encoding="utf-8"))
+            rt = load_tekla_runtime(custom_bin)
+            report = execute_scan_manual_edits(payload, rt, action=action)
+            _write_json_atomic(res_path, report)
+            return 0
+        except Exception as exc:
+            _write_json_atomic(res_path, {"ok": False, "error": str(exc), "traceback": traceback.format_exc()})
             return 1
 
     if cmd == "apply_simple":

@@ -72,6 +72,7 @@ def apply_all_column_splices_native(
         stats.replaced_old = _cleanup_old_column_splices(rt, story_filter=story_filter)
 
     TSM, TSG = rt.TSM, rt.TSG
+    _cur_uid = [""]
 
     def _pt(x: float, y: float, z: float) -> Any:
         return TSG.Point(float(x), float(y), float(z))
@@ -93,6 +94,8 @@ def apply_all_column_splices_native(
             _safe_set_uda(pl, "SCP_ROLE", "COLUMN_SPLICE")
             _safe_set_uda(pl, "SCP_STORY", story)
             _safe_set_uda(pl, "SCP_TYPE", tid)
+            if _cur_uid[0]:
+                _safe_set_uda(pl, "SCP_UID", _cur_uid[0])
             if is_taper:
                 stats.taper_plates += 1
             else:
@@ -114,6 +117,8 @@ def apply_all_column_splices_native(
             if w.Insert():
                 _safe_set_uda(w, "SCP_ROLE", "COLUMN_SPLICE")
                 _safe_set_uda(w, "SCP_STORY", story)
+                if _cur_uid[0]:
+                    _safe_set_uda(w, "SCP_UID", _cur_uid[0])
                 stats.welds += 1
         except Exception:
             pass
@@ -144,6 +149,8 @@ def apply_all_column_splices_native(
                 _safe_set_uda(ba, "SCP_ROLE", "COLUMN_SPLICE")
                 _safe_set_uda(ba, "SCP_STORY", story)
                 _safe_set_uda(ba, "SCP_TYPE", tid)
+                if _cur_uid[0]:
+                    _safe_set_uda(ba, "SCP_UID", _cur_uid[0])
                 stats.bolt_groups += 1
         except Exception:
             pass
@@ -156,6 +163,7 @@ def apply_all_column_splices_native(
 
         tid = str(item.get("type_id", "CS-1"))
         story = str(item.get("story_top", "STORY"))
+        _cur_uid[0] = str(item.get("scp_uid") or f"CS::{item.get('col_bot_id', '')}::{item.get('col_top_id', '')}")
         cx = float(item.get("cx_mm", 0.0))
         cy = float(item.get("cy_mm", 0.0))
         z_sp = float(item.get("z_splice_mm", 0.0))
