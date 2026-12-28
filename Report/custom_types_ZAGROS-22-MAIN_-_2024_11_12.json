@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "project_name": "Untitled_Steel_Project",
   "model_filename": "D:\\work\\zagros\\saze\\ZAGROS-22-MAIN - 2024.11.12.EDB",
-  "saved_at": "2026-12-29 00:22:12",
+  "saved_at": "2026-12-29 02:19:07",
   "types": [
     {
       "type_id": "BP-T1",
@@ -10,12 +10,17 @@
       "sub_type": "BIAXIAL_FIXED",
       "mode": "CHECK",
       "color": "#0284c7",
-      "member_ids": [],
-      "member_count": 0,
+      "member_ids": [
+        "9831",
+        "9886",
+        "10485",
+        "10515"
+      ],
+      "member_count": 4,
       "spec": {},
       "notes": "",
       "audit_summary": {},
-      "updated_at": "2026-12-29 00:19:59"
+      "updated_at": "2026-12-29 02:15:53"
     },
     {
       "type_id": "MR-T1",
@@ -54,6 +59,32 @@
       "notes": "",
       "audit_summary": {},
       "updated_at": "2026-12-29 00:21:58"
+    },
+    {
+      "type_id": "CS-T1",
+      "category": "COLUMN_SPLICE",
+      "sub_type": "INDIRECT_WELDED",
+      "mode": "CHECK",
+      "color": "#0284c7",
+      "member_ids": [],
+      "member_count": 0,
+      "spec": {},
+      "notes": "",
+      "audit_summary": {},
+      "updated_at": "2026-12-29 02:18:43"
+    },
+    {
+      "type_id": "SB-T1",
+      "category": "SIMPLE_BOLTED",
+      "sub_type": "BOLT_1L",
+      "mode": "CHECK",
+      "color": "#0284c7",
+      "member_ids": [],
+      "member_count": 0,
+      "spec": {},
+      "notes": "",
+      "audit_summary": {},
+      "updated_at": "2026-12-29 02:19:07"
     }
   ]
 }

@@ -125,6 +125,7 @@ class SteelConnBridgeAPI:
         self.stiffener_results: List[BeamWebReinforcementResult] = []
         self.braced_nodes: List[DetectedBracedNode] = []
         self.gusset_results: List[GussetPlateDesignResult] = []
+        self.bracing_summary: Optional[Any] = None
         self.beam_bracing_results: List[BeamBracingResult] = []
         self.composite_floor_report: Optional[Any] = None
         self.base_plate_summary: Optional[Any] = None
@@ -1677,16 +1678,26 @@ class SteelConnBridgeAPI:
             tw = float(req.get("tw_mm", 12)) / 1000.0
             e_m = float(req.get("e_m", 1.10))
             vu = float(req.get("vu_kN", 500))
+            pu = float(req.get("pu_kN", 0.0) or 0.0)
             fy_mpa = float(req.get("fy_mpa", 240))
+            is_box = str(req.get("shape_family", "I")).upper() == "BOX"
             hw = max(0.02, d - 2.0 * tf)
+            a_web = (2.0 * hw * tw) if is_box else (hw * tw)
             sec = SectionGeometry(
-                name=str(req.get("name", f"PG{int(d*1000)}")),
-                shape_family="I", d=d, bf=bf, tf=tf, tw=tw,
-                area=2.0 * bf * tf + hw * tw,
-                z33=bf * tf * (d - tf) + 0.25 * tw * (hw ** 2),
+                name=str(req.get("name", f"{'BOX' if is_box else 'PG'}{int(d*1000)}")),
+                shape_family="BOX" if is_box else "I", d=d, bf=bf, tf=tf, tw=tw,
+                area=2.0 * bf * tf + a_web,
+                z33=bf * tf * (d - tf) + 0.25 * (2.0 * tw if is_box else tw) * (hw ** 2),
             )
             mat = MaterialProps(name="Steel", fy=fy_mpa * 1000.0, fu=370_000.0 if fy_mpa <= 260 else 520_000.0)
-            res = design_ebf_link(sec.name, sec, mat, link_length_e_m=e_m, params=self.config.design, vu_analysis_kN=vu)
+            res = design_ebf_link(
+                sec.name, sec, mat, link_length_e_m=e_m, params=self.config.design,
+                vu_analysis_kN=vu, pu_analysis_kN=pu,
+                delta_p_m=float(req.get("delta_p_mm", 0.0) or 0.0) / 1000.0,
+                bay_L_m=float(req.get("bay_L_m", 6.0) or 6.0),
+                story_h_m=float(req.get("story_h_m", 3.5) or 3.5),
+                ebf_layout=str(req.get("ebf_layout", "CENTER")),
+            )
             return _ok(res.to_dict())
         except Exception as exc:
             return _err(exc)
@@ -4059,3 +4070,46 @@ class SteelConnBridgeAPI:
             return _ok({"types_count": len(reg.types)})
         except Exception as exc:
             return _err(exc)
+    # ==========================================================================
+    # فاز ۸-۱: طراحی و تیپ‌بندی کامل لرزه‌ای مهاربندها (OCBF / SCBF / EBF — جوشی و پیچی)
+    # ==========================================================================
+    def run_bracing_design_and_typify(self, cfg_dict: Optional[Dict[str, Any]] = None, story_filter: str = "ALL") -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.bracing import BracingDesignConfig
+            from grouping.bracing_typifier import run_bracing_typification
+
+            cfg = BracingDesignConfig.from_dict(cfg_dict)
+            summ = run_bracing_typification(self.snapshot, self.config.design, config=cfg, story_filter=str(story_filter or "ALL"))
+            self.bracing_summary = summ
+            # همگام‌سازی self.gusset_results برای سازگاری کامل با گزارش‌گیرها و Tekla
+            self.gusset_results = [g.design_result for g in summ.types if g.design_result is not None]
+            self.log.info(
+                f"✔ طراحی و تیپ‌بندی لرزه‌ای مهاربندها ({cfg.seismic_system}/{cfg.conn_method}): "
+                f"{summ.total_braces} مهاربند در {len(summ.types)} تیپ | "
+                f"قبول: {summ.total_ok}/{summ.total_connections} | X-Splice={summ.total_x_intersections} | "
+                f"شورون={summ.total_chevron_beams} | EBF={summ.total_ebf_links} | وزن={summ.total_steel_weight_kg:,.1f} kg"
+            )
+            return _ok(summ.to_dict())
+        except Exception as exc:
+            self.log.error(f"خطا در طراحی و تیپ‌بندی مهاربندها: {exc}")
+            return _err(exc)
+
+    def override_bracing_type_api(self, type_id: str, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None or self.bracing_summary is None:
+                return _err("ابتدا طراحی و تیپ‌بندی مهاربندها را اجرا کنید.")
+            from grouping.bracing_typifier import override_bracing_type
+            grp = override_bracing_type(self.snapshot, self.config.design, self.bracing_summary, str(type_id or ""), dict(overrides or {}))
+            self.gusset_results = [g.design_result for g in self.bracing_summary.types if g.design_result is not None]
+            return _ok({"type": grp.to_dict(), "summary": self.bracing_summary.to_dict()})
+        except Exception as exc:
+            return _err(exc)
+
+    def get_bracing_summary(self) -> Dict[str, Any]:
+        if self.bracing_summary is None:
+            return _ok({"has_summary": False})
+        d = self.bracing_summary.to_dict()
+        d["has_summary"] = True
+        return _ok(d)

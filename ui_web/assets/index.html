@@ -1217,56 +1217,247 @@
       <section id="page-bracing" class="page">
         <div class="page-header">
           <div>
-            <div class="page-title">مهاربندها (EBF / CBF / گاست) و سخت‌کننده جان تیرها</div>
-            <div class="page-sub">اسکن خودکار نیاز تیرها به سخت‌کننده عرضی یا ورق مضاعف، طراحی ورق گاست مهاربند و ماشین‌حساب تیر پیوند EBF</div>
+            <div class="page-title">مهاربندهای لرزه‌ای (SCBF / OCBF / EBF — جوشی و پیچی) و سخت‌کننده جان تیرها</div>
+            <div class="page-sub">طراحی و تیپ‌بندی کامل ورق گاست (UFM + ویتمور/تورنتون + خط مفصل 2t + عمل اهرمی)، شورون ۷/۸، وصله وسط ضربدری X و تیر پیوند EBF مطابق مبحث دهم (۱۴۰۱) و اصغری</div>
           </div>
           <div class="toolbar">
-            <button class="btn btn-success" onclick="App.runStiffenersBracing()">▶ اسکن سخت‌کننده تیرها و مهاربندهای مدل</button>
+            <button class="btn btn-primary" onclick="BracingUI.runDesignAll()">▶ طراحی و تیپ‌بندی لرزه‌ای مهاربندها</button>
+            <button class="btn btn-outline" onclick="BracingUI.runStiffenersScan()">🔍 اسکن سخت‌کننده تیرها</button>
           </div>
         </div>
 
-        <div class="grid-2">
-          <div class="card">
+        <!-- نوار تنظیمات لرزه‌ای و اجرایی مهاربندها -->
+        <div class="card" style="padding:10px 12px;margin-bottom:10px;">
+          <div class="toolbar" style="flex-wrap:wrap;gap:8px;">
+            <div class="field"><label>سیستم لرزه‌ای:</label>
+              <select id="brSys" style="width:142px;">
+                <option value="SCBF" selected>SCBF (همگرای ویژه)</option>
+                <option value="OCBF">OCBF (همگرای معمولی)</option>
+                <option value="EBF">EBF (واگرا)</option>
+                <option value="NON_SEISMIC">غیرلرزه‌ای (اصغری)</option>
+              </select>
+            </div>
+            <div class="field"><label>اجرای مهاربند:</label>
+              <select id="brConnMethod" style="width:122px;" onchange="BracingUI.onConfigChange()">
+                <option value="WELDED" selected>جوشی (Welded)</option>
+                <option value="BOLTED">پیچی (Bolted)</option>
+                <option value="HYBRID">ترکیبی کارخانه/کارگاه</option>
+              </select>
+            </div>
+            <div class="field"><label>گاست به ستون:</label>
+              <select id="brColMethod" style="width:142px;">
+                <option value="WELDED" selected>جوش دوطرفه</option>
+                <option value="BOLTED_2L">پیچی 2L (ارتقا به T)</option>
+                <option value="BOLTED_T_PLATE">ورق سپری T-Plate</option>
+              </select>
+            </div>
+            <div id="brBoltWrap" style="display:none;gap:7px;align-items:center;flex-wrap:wrap;">
+              <div class="field"><label>رده پیچ:</label>
+                <select id="brBoltGrade" style="width:74px;"><option value="10.9" selected>10.9</option><option value="8.8">8.8</option><option value="A325">A325</option><option value="A490">A490</option></select>
+              </div>
+              <div class="field"><label>قطر:</label>
+                <select id="brBoltName" style="width:76px;"><option value="AUTO" selected>خودکار</option><option value="M20">M20</option><option value="M22">M22</option><option value="M24">M24</option><option value="M27">M27</option></select>
+              </div>
+              <div class="field"><label>عملکرد:</label>
+                <select id="brBoltMode" style="width:105px;"><option value="BEARING_N" selected>اتکایی (N)</option><option value="BEARING_X">اتکایی (X)</option><option value="SLIP_CRITICAL">لغزش بحرانی</option></select>
+              </div>
+            </div>
+            <div class="field"><label>ورق:</label>
+              <select id="brPlateSteel" style="width:76px;"><option value="ST37" selected>ST37</option><option value="ST52">ST52</option></select>
+            </div>
+            <div class="field"><label>الکترود:</label>
+              <select id="brElec" style="width:68px;"><option value="E70" selected>E70</option><option value="E80">E80</option><option value="E60">E60</option></select>
+            </div>
+            <div class="field"><label>Ω0:</label><input type="number" id="brOmega0" value="2.0" step="0.25" class="ltr" style="width:52px;"/></div>
+            <div class="field"><label>طبقه:</label><select id="brStoryFilter" style="width:108px;"><option value="ALL" selected>همه طبقات</option></select></div>
+            <label class="chk" title="فاصله خط مفصل آزاد 2t برای کمانش خارج از صفحه (شکل ۱۰-۳-۴-۲-۳)"><input type="checkbox" id="brEnforce2t" checked/> خط مفصل 2t</label>
+            <label class="chk" title="ضریب ۱.۴ ریچارد برای جوش گاست به تیر"><input type="checkbox" id="brRichard14" checked/> ×1.4 ریچارد</label>
+            <label class="chk" title="ارتقای خودکار ورق گاست به ST52 در مهاربندهای سنگین"><input type="checkbox" id="brAutoSt52" checked/> ارتقا ST52</label>
+            <label class="chk" title="مهاربند چندردیفی در یک طبقه (1.5Ω0E)"><input type="checkbox" id="brMultiTier"/> چندردیفی</label>
+          </div>
+        </div>
+
+        <!-- کارت‌های KPI خلاصه -->
+        <div class="kpi-row" style="margin-bottom:10px;">
+          <div class="kpi info"><div class="k-lbl">کل مهاربندهای مدل</div><div class="k-val" id="kpiBrTotal">-</div></div>
+          <div class="kpi"><div class="k-lbl">تعداد تیپ نهایی (BR)</div><div class="k-val" id="kpiBrTypes">-</div></div>
+          <div class="kpi ok"><div class="k-lbl">اتصالات قبول / رد</div><div class="k-val" id="kpiBrOkNg">-</div></div>
+          <div class="kpi warn"><div class="k-lbl">شورون / ضربدری X / EBF</div><div class="k-val" id="kpiBrTopo">-</div></div>
+          <div class="kpi"><div class="k-lbl">تعداد کل پیچ‌ها</div><div class="k-val" id="kpiBrBolts">-</div></div>
+          <div class="kpi info"><div class="k-lbl">وزن کل فولاد اتصالات</div><div class="k-val" id="kpiBrWeight">-</div></div>
+        </div>
+
+        <!-- زیرتب‌های ۶گانه منوی مهاربندها -->
+        <div class="card">
+          <div class="subtabs" style="flex-wrap:wrap;margin-bottom:10px;">
+            <button class="subtab-btn active" onclick="App.switchSubtab(this,'br-tab-types')">۱. تیپ‌بندی ورق گاست و نمای ۳بعدی</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'br-tab-chevron')">۲. تیرهای شورون ۷ و ۸</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'br-tab-xsplice')">۳. وصله وسط ضربدری X</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'br-tab-ebf')">۴. تیر پیوند واگرا (EBF)</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'br-tab-audit')">۵. ممیزی اعضا و تعادل ۳۰–۷۰٪</button>
+            <button class="subtab-btn" onclick="App.switchSubtab(this,'br-tab-stiff')">۶. سخت‌کننده جان تیرها</button>
+          </div>
+
+          <!-- زیرتب ۱: تیپ‌بندی گاست + ۳بعدی + UFM + ویرایش دستی -->
+          <div id="br-tab-types" class="subtab-pane active" style="display:block;">
+            <div class="br-workspace">
+              <div>
+                <div class="card-title"><span>فهرست تیپ‌های اتصال مهاربند (BR-1..BR-N)</span><span id="braceBadge" class="pill info">-</span></div>
+                <div class="table-wrap" style="max-height:460px;">
+                  <table>
+                    <thead><tr><th>تیپ</th><th>توپولوژی</th><th>مقطع مهاربند</th><th>تعداد</th><th>T (kN)</th><th>گاست</th><th>اتصال</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblBrTypesBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">دکمه «▶ طراحی و تیپ‌بندی لرزه‌ای مهاربندها» را بزنید.</td></tr></tbody>
+                  </table>
+                </div>
+                <div class="card-title" style="margin-top:10px;"><span>کنترل‌های آیین‌نامه‌ای تیپ انتخابی (مبحث ۱۰ ۱۴۰۱ + اصغری)</span></div>
+                <div class="table-wrap" style="max-height:220px;">
+                  <table>
+                    <thead><tr><th>کنترل</th><th>بند</th><th>تقاضا</th><th>ظرفیت</th><th>D/C</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblBrChecksBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">یک تیپ را انتخاب کنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <div class="card-title" style="flex-wrap:wrap;gap:6px;">
+                  <span id="brViewTitle">نمایشگر سه‌بعدی و ۲بعدی اتصال مهاربند</span>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <button class="btn btn-sm btn-primary br-style-chip" data-style="AUTO" onclick="BracingUI.setDetailStyle('AUTO')">استاندارد (۱۵-۱۰۹ / ۱۶-۵۵)</button>
+                    <button class="btn btn-sm btn-outline br-style-chip" data-style="END_PLATE_16_57" onclick="BracingUI.setDetailStyle('END_PLATE_16_57')">فلنجی (۱۶-۵۷)</button>
+                    <button class="btn btn-sm btn-outline br-style-chip" data-style="BASE_PLATE_15_109B" onclick="BracingUI.setDetailStyle('BASE_PLATE_15_109B')">پای ستون (۱۵-۱۰۹ب)</button>
+                    <button class="btn btn-sm btn-outline br-style-chip" data-style="COL_WEB_15_113" onclick="BracingUI.setDetailStyle('COL_WEB_15_113')">جان ستون (۱۵-۱۱۳)</button>
+                  </div>
+                </div>
+                <div class="toolbar" style="gap:10px;margin-bottom:6px;font-size:11.5px;">
+                  <label class="chk" style="color:#22c55e;"><input type="checkbox" checked onchange="BracingUI.toggleOverlay('show2t', this.checked)"/> خط آزاد خمش 2t</label>
+                  <label class="chk" style="color:#38bdf8;"><input type="checkbox" checked onchange="BracingUI.toggleOverlay('showWhitmore', this.checked)"/> مقطع ویتمور 30°</label>
+                  <label class="chk" style="color:#f43f5e;"><input type="checkbox" checked onchange="BracingUI.toggleOverlay('showWP', this.checked)"/> نقطه کار W.P.</label>
+                </div>
+                <div id="brViewerHost" class="svg-box" style="height:365px;min-height:340px;"><span style="color:var(--muted)">پس از اجرای طراحی، نمای ۳بعدی چرخشی اینجا نمایش داده می‌شود</span></div>
+
+                <div id="brUfmStrip" class="br-ufm-strip">نیروهای روش یکنواخت (UFM) اینجا نمایش داده می‌شوند...</div>
+
+                <!-- پنل ویرایش دستی و بازکنترل تکی -->
+                <div class="br-override-box">
+                  <div style="font-size:11.5px;font-weight:700;color:var(--accent);margin-bottom:6px;">✏️ ویرایش دستی و بازکنترل لحظه‌ای تیپ انتخابی (حالت ناظر / بهینه‌سازی):</div>
+                  <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
+                    <div class="field"><label>t گاست:</label><input type="number" id="brOvTg" class="ltr" style="width:54px;" value="20"/></div>
+                    <div class="field"><label>L_beam:</label><input type="number" id="brOvLb" class="ltr" style="width:62px;" value="600"/></div>
+                    <div class="field"><label>L_col:</label><input type="number" id="brOvLc" class="ltr" style="width:62px;" value="480"/></div>
+                    <div class="field"><label>aw مهاربند:</label><input type="number" id="brOvAwBr" class="ltr" style="width:50px;" value="8"/></div>
+                    <div class="field"><label>L مهاربند:</label><input type="number" id="brOvLBr" class="ltr" style="width:60px;" value="360"/></div>
+                    <div class="field"><label>aw تیر:</label><input type="number" id="brOvAwB" class="ltr" style="width:50px;" value="10"/></div>
+                    <div class="field"><label>aw ستون:</label><input type="number" id="brOvAwC" class="ltr" style="width:50px;" value="8"/></div>
+                    <div class="field"><label>ردیف پیچ ستون:</label><input type="number" id="brOvColRows" class="ltr" style="width:48px;" value="0"/></div>
+                    <button class="btn btn-sm btn-success" onclick="BracingUI.applyTypeOverride()">✔ اعمال و کنترل مجدد</button>
+                    <button class="btn btn-sm btn-outline" onclick="BracingUI.resetTypeOverride()">↺ خودکار</button>
+                  </div>
+                </div>
+
+                <div id="brNotesBox" style="margin-top:8px;font-size:11.5px;line-height:1.7;color:var(--muted);"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- زیرتب ۲: تیرهای شورون ۷ و ۸ -->
+          <div id="br-tab-chevron" class="subtab-pane" style="display:none;">
+            <div class="grid-5-7">
+              <div class="table-wrap" style="max-height:440px;">
+                <table>
+                  <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع تیر</th><th>مهاربند</th><th>P_unb (kN)</th><th>P_ax (kN)</th><th>Mu (kN·m)</th><th>H1-1 D/C</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblBrChevronBody"><tr><td colspan="9" style="text-align:center;color:var(--muted)">ابتدا طراحی مهاربندها را اجرا کنید.</td></tr></tbody>
+                </table>
+              </div>
+              <div id="brChevron3dHost" class="svg-box" style="height:410px;"><span style="color:var(--muted)">روی یکی از تیرهای شورون کلیک کنید تا مدل ۳بعدی گاست شورون نمایش داده شود</span></div>
+            </div>
+          </div>
+
+          <!-- زیرتب ۳: وصله وسط ضربدری X -->
+          <div id="br-tab-xsplice" class="subtab-pane" style="display:none;">
+            <div class="grid-5-7">
+              <div class="table-wrap" style="max-height:440px;">
+                <table>
+                  <thead><tr><th>طبقه</th><th>مهاربندها</th><th>مقطع</th><th>ورق میانی</th><th>ورق‌های پوششی (۱۵-۱۱۱)</th><th>I_sp / I_br (cm⁴)</th><th>وزن (kg)</th><th>وضعیت</th></tr></thead>
+                  <tbody id="tblBrXSpliceBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">ابتدا طراحی مهاربندها را اجرا کنید.</td></tr></tbody>
+                </table>
+              </div>
+              <div id="brXSplice3dHost" class="svg-box" style="height:410px;"><span style="color:var(--muted)">روی یکی از تقاطع‌های ضربدری X کلیک کنید تا جزئیات ورق میانی و پوششی نمایش داده شود</span></div>
+            </div>
+          </div>
+
+          <!-- زیرتب ۴: تیر پیوند واگرا EBF (خودکار + ماشین‌حساب I و BOX) -->
+          <div id="br-tab-ebf" class="subtab-pane" style="display:none;">
+            <div class="grid-2">
+              <div>
+                <div class="card-title"><span>ماشین‌حساب جامع تیر پیوند واگرا (EBF Link — بند ۱۰-۳-۴-۳ مبحث ۱۰ ۱۴۰۱)</span></div>
+                <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                  <div class="field"><label>مقطع:</label><select id="ebfShape" style="width:82px;"><option value="I" selected>I / PG</option><option value="BOX">باکس BOX</option></select></div>
+                  <div class="field"><label>d(mm):</label><input type="number" id="ebfD" value="500" class="ltr" style="width:58px;"/></div>
+                  <div class="field"><label>bf:</label><input type="number" id="ebfBf" value="220" class="ltr" style="width:54px;"/></div>
+                  <div class="field"><label>tf:</label><input type="number" id="ebfTf" value="20" class="ltr" style="width:48px;"/></div>
+                  <div class="field"><label>tw:</label><input type="number" id="ebfTw" value="12" class="ltr" style="width:48px;"/></div>
+                  <div class="field"><label>e(m):</label><input type="number" step="0.05" id="ebfE" value="1.10" class="ltr" style="width:58px;"/></div>
+                  <div class="field"><label>Vu(kN):</label><input type="number" id="ebfVu" value="520" class="ltr" style="width:62px;"/></div>
+                  <div class="field"><label>Pu(kN):</label><input type="number" id="ebfPu" value="0" class="ltr" style="width:58px;"/></div>
+                  <div class="field"><label>Δp(mm):</label><input type="number" id="ebfDeltaP" value="20" class="ltr" style="width:50px;"/></div>
+                  <div class="field"><label>L(m):</label><input type="number" step="0.5" id="ebfBayL" value="6.0" class="ltr" style="width:48px;"/></div>
+                  <div class="field"><label>h(m):</label><input type="number" step="0.1" id="ebfStoryH" value="3.5" class="ltr" style="width:48px;"/></div>
+                  <div class="field"><label>چیدمان:</label><select id="ebfLayout" style="width:94px;"><option value="CENTER" selected>پیوند میانی</option><option value="SIDE_SINGLE">کناری تک</option><option value="SIDE_DOUBLE">کناری دوطرف</option></select></div>
+                  <div class="field"><label>Fy:</label><input type="number" id="ebfFy" value="240" class="ltr" style="width:52px;"/></div>
+                  <button class="btn btn-primary btn-sm" onclick="BracingUI.calcEbfQuick()">⚡ محاسبه تیر پیوند</button>
+                </div>
+                <div id="ebfSvgBox" class="svg-box" style="height:265px;min-height:240px;margin-bottom:8px;"><span style="color:var(--muted)">نمای ۳بعدی/۲بعدی تیر پیوند و سخت‌کننده‌ها</span></div>
+                <div id="ebfResultBox" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;line-height:1.8;min-height:115px;color:var(--text);">
+                  ابعاد تیر پیوند (I یا باکس) را وارد کرده و «محاسبه تیر پیوند» را بزنید...
+                </div>
+              </div>
+              <div>
+                <div class="card-title"><span>تیر پیوندهای EBF شناسایی‌شده در مدل ETABS</span></div>
+                <div class="table-wrap" style="max-height:460px;">
+                  <table>
+                    <thead><tr><th>تیر پیوند</th><th>مقطع</th><th>e (m)</th><th>کلاس</th><th>φVn (kN)</th><th>Vu_out</th><th>سخت‌کننده میانی</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblBrEbfAutoBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">ابتدا طراحی مهاربندها را اجرا کنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- زیرتب ۵: ممیزی لرزه‌ای اعضا و تعادل ۳۰-۷۰٪ محورها -->
+          <div id="br-tab-audit" class="subtab-pane" style="display:none;">
+            <div class="grid-7-5">
+              <div>
+                <div class="card-title"><span>ممیزی لرزه‌ای اعضای مهاربند (جدول ۱۰-۳-۲-۱، جدول ۱۰-۳-۲-۴، لاغری، شارپی و بست‌ها)</span></div>
+                <div class="table-wrap" style="max-height:440px;">
+                  <table>
+                    <thead><tr><th>طبقه</th><th>مهاربند</th><th>مقطع</th><th>Ry</th><th>KL/r</th><th>شارپی</th><th>بست‌های دوبل</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblBrMemberAuditBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">ابتدا طراحی مهاربندها را اجرا کنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <div class="card-title"><span>کنترل توزیع ۳۰٪ تا ۷۰٪ کشش در محورها (بند ۱۰-۳-۴-۲-۴-۱)</span></div>
+                <div class="table-wrap" style="max-height:440px;">
+                  <table>
+                    <thead><tr><th>طبقه</th><th>محور</th><th>تعداد</th><th>سهم کشش (+/-)</th><th>وضعیت</th></tr></thead>
+                    <tbody id="tblBrAxisBalanceBody"><tr><td colspan="5" style="text-align:center;color:var(--muted)">ابتدا طراحی مهاربندها را اجرا کنید.</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- زیرتب ۶: سخت‌کننده جان تیرها (سازگار با legacy App.runStiffenersBracing) -->
+          <div id="br-tab-stiff" class="subtab-pane" style="display:none;">
             <div class="card-title"><span>وضعیت تقویت جان تیرها (سخت‌کننده عرضی / ورق مضاعف)</span><span id="stiffBadge" class="pill info">-</span></div>
-            <div class="table-wrap">
+            <div class="table-wrap" style="max-height:430px;">
               <table>
                 <thead><tr><th>طبقه</th><th>تیر</th><th>مقطع</th><th>h/tw</th><th>Vu (kN)</th><th>پیشنهاد اجرایی</th></tr></thead>
-                <tbody id="tblStiffBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">دکمه اسکن را بزنید.</td></tr></tbody>
+                <tbody id="tblStiffBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">دکمه «🔍 اسکن سخت‌کننده تیرها» را بزنید.</td></tr></tbody>
               </table>
             </div>
-          </div>
-
-          <div class="card">
-            <div class="card-title"><span>طراحی سریع تیر پیوند مهاربند واگرا (EBF Link — بند ۱۰-۳-۱۲)</span></div>
-            <div class="toolbar" style="margin-bottom:8px;">
-              <div class="field"><label>d(mm):</label><input type="number" id="ebfD" value="500" class="ltr" style="width:62px;" /></div>
-              <div class="field"><label>bf:</label><input type="number" id="ebfBf" value="220" class="ltr" style="width:58px;" /></div>
-              <div class="field"><label>tf:</label><input type="number" id="ebfTf" value="20" class="ltr" style="width:52px;" /></div>
-              <div class="field"><label>tw:</label><input type="number" id="ebfTw" value="12" class="ltr" style="width:52px;" /></div>
-              <div class="field"><label>طول پیوند e(m):</label><input type="number" step="0.05" id="ebfE" value="1.10" class="ltr" style="width:62px;" /></div>
-              <div class="field"><label>Vu(kN):</label><input type="number" id="ebfVu" value="520" class="ltr" style="width:66px;" /></div>
-              <button class="btn btn-primary btn-sm" onclick="App.calcEbfQuick()">محاسبه تیر پیوند</button>
-            </div>
-            <div id="ebfSvgBox" class="svg-box" style="height:215px;min-height:215px;margin-bottom:8px;"><span style="color:var(--muted)">شماتیک تیر پیوند و سخت‌کننده‌ها اینجا نمایش داده می‌شود</span></div>
-            <div id="ebfResultBox" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;line-height:1.85;min-height:110px;color:var(--muted);">
-              ابعاد تیر پیوند را وارد کرده و «محاسبه تیر پیوند» را بزنید...
-            </div>
-          </div>
-        </div>
-
-        <div class="grid-5-7">
-          <div class="card">
-            <div class="card-title"><span>ورق گاست مهاربندهای مدل (برای مشاهده نقشه کلیک کنید)</span><span id="braceBadge" class="pill info">-</span></div>
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>طبقه</th><th>مهاربند</th><th>مقطع</th><th>Tu (kN)</th><th>گاست</th><th>وضعیت</th></tr></thead>
-                <tbody id="tblGussetBody"><tr><td colspan="6" style="text-align:center;color:var(--muted)">دکمه اسکن را بزنید.</td></tr></tbody>
-              </table>
-            </div>
-          </div>
-          <div class="card">
-            <div class="card-title"><span id="gussetViewTitle">نقشه اجرایی ورق گاست (مقطع وایتمور و خط مفصل ۲t)</span></div>
-            <div id="gussetSvgBox" class="svg-box" style="height:310px;"><span style="color:var(--muted)">روی یکی از مهاربندهای جدول کلیک کنید</span></div>
+            <!-- مخفی جهت سازگاری کامل با app.js قدیمی در صورت فراخوانی -->
+            <div style="display:none;"><tbody id="tblGussetBody"></tbody><span id="gussetViewTitle"></span><div id="gussetSvgBox"></div></div>
           </div>
         </div>
       </section>
@@ -2815,6 +3006,8 @@
 <script src="custom_misc_editors.js"></script>
 <script src="building_3d.js"></script>
 <script src="cad_workbench.js"></script>
+<script src="bracing_3d.js"></script>
+<script src="bracing_ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

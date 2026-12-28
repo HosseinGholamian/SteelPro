@@ -1768,104 +1768,106 @@ def _run_scwb(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# ۷. ماژول ۹: ورق گاست مهاربند (Gusset Plate) — هم‌تراز با design/bracing.py (۴ کنترل کامل!)
+# ۷. ماژول ۹: ورق گاست و اتصال لرزه‌ای مهاربند (فاز ۸-۲ — هم‌تراز با موتور لرزه‌ای design/bracing.py)
 # ==============================================================================
 def _run_gusset_plate(d: Dict[str, Any]) -> Dict[str, Any]:
-    from design.bracing import design_gusset_plate
+    from core.models import StationForces
+    from design.bracing import BracingDesignConfig, design_seismic_brace_connection
+
     mode = str(d.get("mode", "DESIGN") or "DESIGN").upper()
     cap_design = bool(d.get("capacity_design", True))
+    sys_u = str(d.get("seismic_system", "SCBF" if cap_design else "NON_SEISMIC") or "SCBF").upper()
+    if not cap_design and sys_u == "SCBF":
+        sys_u = "NON_SEISMIC"
+    conn_m = str(d.get("conn_method", "WELDED") or "WELDED").upper()
+    col_m = str(d.get("gusset_to_col_method", "WELDED" if conn_m == "WELDED" else "BOLTED_2L") or "WELDED").upper()
+    topo_k = str(d.get("topology_kind", "CORNER") or "CORNER").upper()
+    detail_style = str(d.get("detail_style", "AUTO") or "AUTO").upper()
+
     dp = _make_design_params(d)
     mat = _make_material(str(d.get("steel_grade", "ST37") or "ST37"))
     br_nm = str(d.get("brace_section", "BOX200x200x10") or "BOX200x200x10")
     br_fam = str(d.get("brace_family", "BOX") or "BOX").upper()
-    sec_br = _make_section(br_nm, br_fam, float(d.get("brace_d_mm", 200) or 200), float(d.get("brace_bf_mm", 200) or 200), float(d.get("brace_tf_mm", 10) or 10), float(d.get("brace_tw_mm", 10) or 10), mat.name)
+    sec_br = _make_section(
+        br_nm, br_fam,
+        float(d.get("brace_d_mm", 200) or 200),
+        float(d.get("brace_bf_mm", 200) or 200),
+        float(d.get("brace_tf_mm", 10) or 10),
+        float(d.get("brace_tw_mm", 10) or 10),
+        mat.name,
+    )
     L_br = max(1.5, float(d.get("brace_len_m", 4.5) or 4.5))
     L_avg_m = max(0.08, float(d.get("unbraced_avg_mm", 250.0) or 250.0) / 1000.0)
+    theta_v = max(18.0, min(72.0, float(d.get("theta_deg", 45.0) or 45.0)))
+
+    forces_map = {}
+    if not cap_design or sys_u in ("OCBF", "NON_SEISMIC"):
+        tu_in = max(10.0, float(d.get("direct_Tu_kN", 850.0) or 850.0))
+        cu_in = max(10.0, float(d.get("direct_Cu_kN", 650.0) or 650.0))
+        forces_map["DIRECT_T"] = StationForces(stations=[0.0, L_br], p=[tu_in, tu_in])
+        forces_map["DIRECT_C"] = StationForces(stations=[0.0, L_br], p=[-cu_in, -cu_in])
 
     br = BraceData(
         name="MAN_BR1", label="BR-1", story="MANUAL",
-        point_i="P1", point_j="P2", coord_i=(0.0, 0.0, 0.0), coord_j=(L_br * 0.7, 0.0, L_br * 0.7),
-        length_geom=L_br, section_name=br_nm, section=sec_br, material=mat,
+        point_i="P1", point_j="P2",
+        coord_i=(0.0, 0.0, 0.0),
+        coord_j=(L_br * math.sin(math.radians(theta_v)), 0.0, L_br * math.cos(math.radians(theta_v))),
+        length_geom=L_br, angle_deg_vertical=theta_v,
+        section_name=br_nm, section=sec_br, material=mat,
+        forces_by_combo=forces_map,
     )
-    res = design_gusset_plate(br, dp, k_brace=float(d.get("k_brace", 1.0) or 1.0), unbraced_avg_len_m=L_avg_m)
-    fy_p, fu_p = get_plate_fy_fu(dp)
-    fue = get_weld_fue(dp)
-    phi_w_use = 0.90 if cap_design else 0.75
+    col_ref = ColumnData(
+        name="MAN_C1", label="C1", story="MANUAL", section_name="COL400",
+        section=_make_section("COL400", "I", float(d.get("col_d_ref_mm", 400) or 400), 300, 22, 14, mat.name),
+    )
+    bm_ref = BeamData(
+        name="MAN_B1", label="B1", story="MANUAL", section_name="BM400",
+        section=_make_section("BM400", "I", float(d.get("beam_d_ref_mm", 400) or 400), 200, 16, 10, mat.name),
+    )
 
-    if cap_design:
-        tu = float(res.t_demand_kN)
-        cu = float(res.c_demand_kN)
-    else:
-        tu = max(20.0, float(d.get("direct_Tu_kN", 800.0) or 800.0))
-        cu = max(20.0, float(d.get("direct_Cu_kN", 650.0) or 650.0))
-        res.t_demand_kN = round(tu, 1)
-        res.c_demand_kN = round(cu, 1)
-
-    if mode == "DESIGN" and not cap_design:
-        t_wall = max(0.006, min(sec_br.tf, sec_br.tw))
-        aw = max(0.005, min(0.014, _floor_weld_mm(t_wall - 0.002 if t_wall >= 0.008 else t_wall, min_mm=5.0)))
-        cap_w1 = calc_fillet_weld_strength_per_m(aw, fue, phi=phi_w_use)
-        l_w = _ceil_step(max(150.0, sec_br.d * 1000.0, (max(tu, cu) / max(1e-6, 4.0 * cap_w1)) * 1000.0), 10.0) / 1000.0
-        bw = max(0.08, sec_br.bf) + 2.0 * l_w * math.tan(math.radians(30.0))
-        t_g = 0.010
-        for tc in _STD_PLATE_MM:
-            tm = tc / 1000.0
-            phi_tn = 0.90 * fy_p * bw * tm
-            r_g = tm / math.sqrt(12.0)
-            fcr_g = _calc_fcr_compression(fy_p, mat.e, (0.65 * L_avg_m) / max(1e-5, r_g))
-            phi_cn = 0.90 * fcr_g * bw * tm
-            rn_bm = 4.0 * l_w * min(1.0 * 0.60 * fy_p * tm, phi_w_use * 0.60 * fu_p * tm)
-            t_g = tm
-            if phi_tn >= tu and phi_cn >= cu and rn_bm >= max(tu, cu):
-                break
-        r_g = t_g / math.sqrt(12.0)
-        fcr_g = _calc_fcr_compression(fy_p, mat.e, (0.65 * L_avg_m) / max(1e-5, r_g))
-        rn_bm = 4.0 * l_w * min(1.0 * 0.60 * fy_p * t_g, phi_w_use * 0.60 * fu_p * t_g)
-        res.gusset_thickness_mm = round(t_g * 1000.0, 1)
-        res.weld_length_mm = round(l_w * 1000.0, 1)
-        res.weld_aw_mm = round(aw * 1000.0, 1)
-        res.whitmore_width_mm = round(bw * 1000.0, 1)
-        res.hinge_clearance_2t_mm = round(2.0 * t_g * 1000.0, 1)
-        res.checks = [
-            CheckItem("جوش طولی مهاربند به گاست (۴ خط — نیروی مستقیم)", "10-2-9-2", max(tu, cu), 4.0 * l_w * cap_w1, "kN", f"4×L={l_w*1000:.0f}, aw={aw*1000:.0f}mm (φ=0.75)"),
-            CheckItem("تسلیم کششی مقطع وایتمور ۳۰°", "10-2-9-4", tu, 0.90 * fy_p * bw * t_g, "kN", f"bw={bw*1000:.0f}, tg={t_g*1000:.0f}mm"),
-            CheckItem("کمانش فشاری ورق گاست (تورنتون K=0.65)", "10-2-5", cu, 0.90 * fcr_g * bw * t_g, "kN", f"KL/r={0.65*L_avg_m/r_g:.1f}"),
-            CheckItem("برش فلز پایه در خط جوش گاست", "10-2-9-4", max(tu, cu), rn_bm, "kN", f"4×L={l_w*1000:.0f}, tg={t_g*1000:.0f}mm"),
-        ]
-
-    if mode == "CHECK":
-        t_g = max(8.0, float(d.get("chk_t_gusset_mm", res.gusset_thickness_mm) or 16.0)) / 1000.0
-        l_w = max(120.0, float(d.get("chk_l_weld_mm", res.weld_length_mm) or 350.0)) / 1000.0
-        aw = max(4.0, float(d.get("chk_aw_mm", res.weld_aw_mm) or 8.0)) / 1000.0
-        bw = max(0.08, sec_br.bf) + 2.0 * l_w * math.tan(math.radians(30.0))
-        phi_w = 4.0 * l_w * calc_fillet_weld_strength_per_m(aw, fue, phi=phi_w_use)
-        phi_tn = 0.90 * fy_p * bw * t_g
-        r_g = t_g / math.sqrt(12.0)
-        fcr_g = _calc_fcr_compression(fy_p, mat.e, (0.65 * L_avg_m) / max(1e-5, r_g))
-        phi_cn = 0.90 * fcr_g * bw * t_g
-        rn_bm = 4.0 * l_w * min(1.0 * 0.60 * fy_p * t_g, phi_w_use * 0.60 * fu_p * t_g)
-        checks = [
-            CheckItem("جوش طولی مهاربند به ورق گاست (۴ خط)", "10-3-10 / 10-2-9-2", max(tu, cu), phi_w, "kN", f"4×L={l_w*1000:.0f}, aw={aw*1000:.0f}mm (φ={phi_w_use:.2f})"),
-            CheckItem("تسلیم کششی مقطع وایتمور ۳۰°", "10-3-10", tu, phi_tn, "kN", f"bw={bw*1000:.0f}, tg={t_g*1000:.0f}mm"),
-            CheckItem("کمانش فشاری ورق گاست (تورنتون K=0.65)", "10-3-10", cu, phi_cn, "kN", f"KL/r={0.65*L_avg_m/r_g:.1f}"),
-            CheckItem("برش فلز پایه در خط جوش گاست", "10-2-9-4", max(tu, cu), rn_bm, "kN", f"4×L={l_w*1000:.0f}, tg={t_g*1000:.0f}mm"),
-        ]
-        res.gusset_thickness_mm = round(t_g * 1000.0, 1)
-        res.weld_length_mm = round(l_w * 1000.0, 1)
-        res.weld_aw_mm = round(aw * 1000.0, 1)
-        res.whitmore_width_mm = round(bw * 1000.0, 1)
-        res.hinge_clearance_2t_mm = round(2.0 * t_g * 1000.0, 1)
-        res.checks = checks
+    cfg = BracingDesignConfig(
+        seismic_system=sys_u,
+        conn_method=conn_m,
+        gusset_to_col_method=col_m,
+        bolt_grade=str(d.get("bolt_grade", "10.9") or "10.9"),
+        bolt_name=str(d.get("bolt_name", "AUTO") or "AUTO"),
+        electrode_grade=str(d.get("electrode", "E70") or "E70"),
+        plate_steel=str(d.get("steel_grade", "ST37") or "ST37"),
+        k_brace=float(d.get("k_brace", 1.0) or 1.0),
+        omega_0=float(d.get("omega_0", 2.0) or 2.0),
+        enforce_2t_clearance=bool(d.get("enforce_2t", True)),
+        apply_richard_1_4=bool(d.get("apply_richard", True)),
+        override_t_gusset_mm=float(d.get("chk_t_gusset_mm", 0) or 0) if mode == "CHECK" else 0.0,
+        override_weld_brace_L_mm=float(d.get("chk_l_weld_mm", 0) or 0) if mode == "CHECK" else 0.0,
+        override_weld_brace_aw_mm=float(d.get("chk_aw_mm", 0) or 0) if mode == "CHECK" else 0.0,
+        override_L_beam_mm=float(d.get("chk_l_beam_mm", 0) or 0) if mode == "CHECK" else 0.0,
+        override_L_col_mm=float(d.get("chk_l_col_mm", 0) or 0) if mode == "CHECK" else 0.0,
+        override_weld_beam_aw_mm=float(d.get("chk_aw_beam_mm", 0) or 0) if mode == "CHECK" else 0.0,
+        override_weld_col_aw_mm=float(d.get("chk_aw_col_mm", 0) or 0) if mode == "CHECK" else 0.0,
+    )
+    res = design_seismic_brace_connection(
+        brace=br, params=dp, cfg=cfg,
+        col=None if topo_k == "CHEVRON" else col_ref,
+        beam=None if topo_k == "COL_ONLY" else bm_ref,
+        topology_kind=topo_k,
+        unbraced_avg_len_m=L_avg_m,
+    )
+    vd = res.to_dict()
+    vd["detail_style"] = detail_style
 
     checks_d, max_dcr, all_ok, gov_name = _checks_to_dicts(res.checks)
     return {
         "module": "GUSSET_PLATE", "mode": mode, "viewer": "GUSSET",
-        "capacity_design": cap_design,
-        "title": f"ورق گاست مهاربند ({'ظرفیتی' if cap_design else 'نیروی مستقیم'}) — {br_nm} (L={L_br:.1f}m)",
-        "summary_line": f"Tu={tu:.0f} / Cu={cu:.0f} kN | PL t={res.gusset_thickness_mm:.0f}mm | L_weld={res.weld_length_mm:.0f}mm (aw={res.weld_aw_mm:.0f}) | 2t={res.hinge_clearance_2t_mm:.0f}mm",
+        "capacity_design": (sys_u in ("SCBF", "EBF")),
+        "title": f"ورق گاست مهاربند ({sys_u} / {conn_m} — {topo_k}) — {br_nm} (L={L_br:.1f}m)",
+        "summary_line": (
+            f"T={res.t_demand_kN:.0f} / C={res.c_demand_kN:.0f} kN | PL{res.gusset_thickness_mm:.0f}mm ({res.plate_steel}) | "
+            f"Lb={res.L_beam_mm:.0f}, Lc={res.L_col_mm:.0f} | 2t={res.hinge_clearance_2t_mm:.0f}mm | "
+            f"{'پیچ=' + str(res.total_bolts_per_conn) if conn_m != 'WELDED' else 'aw_b=' + str(res.aw_beam_mm)}"
+        ),
         "max_dcr": max_dcr, "is_ok": all_ok, "governing": gov_name,
         "checks": checks_d, "warnings": list(getattr(res, "notes", None) or []),
-        "viewer_data": res.to_dict(),
+        "viewer_data": vd,
     }
 
 

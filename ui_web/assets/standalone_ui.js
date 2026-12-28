@@ -402,18 +402,24 @@ window.StandaloneUI = (() => {
     } else if (m === 'GUSSET_PLATE') {
       html = `
         <div class="toolbar" style="flex-wrap:wrap;gap:7px;">
+          ${_sel('stBrSys', 'سیستم لرزه‌ای', [['SCBF', 'SCBF (ویژه)'], ['OCBF', 'OCBF (معمولی)'], ['EBF', 'EBF (واگرا)'], ['NON_SEISMIC', 'غیرلرزه‌ای']], 'SCBF', 112)}
+          ${_sel('stBrConnM', 'اجرا', [['WELDED', 'جوشی'], ['BOLTED', 'پیچی']], 'WELDED', 74)}
+          ${_sel('stBrTopo', 'توپولوژی', [['CORNER', 'گوشه تیر-ستون'], ['CHEVRON', 'شورون ۷/۸'], ['COL_ONLY', 'فقط ستون (۱۵-۱۱۲)']], 'CORNER', 120)}
+          ${_sel('stBrStyle', 'دیتیل', [['AUTO', 'استاندارد'], ['END_PLATE_16_57', 'فلنجی (۱۶-۵۷)'], ['BASE_PLATE_15_109B', 'پای ستون (۱۵-۱۰۹ب)'], ['COL_WEB_15_113', 'جان ستون (۱۵-۱۱۳)']], 'AUTO', 124)}
           ${_colPicker('stC', 'BOX200x200x10')} <input type="hidden" id="stCSec" value="BOX200x200x10"/>
-          ${_sel('stCFam', 'مقطع مهاربند', [['BOX', 'BOX / 2UNP'], ['I', 'I / H']], 'BOX', 96)}
-          ${_fld('stCD', 'd', 200, 54)} ${_fld('stCBf', 'bf', 200, 54)} ${_fld('stCTf', 'tf', 10, 48)} ${_fld('stCTw', 'tw', 10, 48)}
-          ${_fld('stBrLen', 'طول مهاربند L(m)', 4.5, 60, '0.2')} ${_fld('stBrLavg', 'L_avg گاست(mm)', 250, 62)}
-          ${_sel('stSteel', 'فولاد', steelOpts, 'ST37', 92)} ${_sel('stElec', 'الکترود', elecOpts, 'E70', 66)}
-          <label class="chk" style="color:#38bdf8;font-weight:700;"><input type="checkbox" id="stCapDesign" checked/> طراحی ظرفیتی (Ry·Fy·Ag)</label>
-          ${_fld('stGusTu', 'Tu دستی(kN)', 850, 64, '25')} ${_fld('stGusCu', 'Cu دستی(kN)', 650, 64, '25')}
+          ${_sel('stCFam', 'مقطع مهاربند', [['BOX', 'BOX / 2UNP'], ['I', 'I / H']], 'BOX', 92)}
+          ${_fld('stCD', 'd', 200, 52)} ${_fld('stCBf', 'bf', 200, 52)} ${_fld('stCTf', 'tf', 10, 46)} ${_fld('stCTw', 'tw', 10, 46)}
+          ${_fld('stBrLen', 'L(m)', 4.5, 52, '0.2')} ${_fld('stBrTheta', 'θ(°)', 45, 48)} ${_fld('stBrLavg', 'L_avg', 250, 56)}
+          ${_sel('stSteel', 'فولاد', steelOpts, 'ST37', 86)} ${_sel('stElec', 'الکترود', elecOpts, 'E70', 64)}
+          ${_sel('stBrBoltG', 'پیچ', [['10.9', '10.9'], ['8.8', '8.8'], ['A325', 'A325']], '10.9', 64)}
+          <label class="chk" style="color:#38bdf8;font-weight:700;"><input type="checkbox" id="stCapDesign" checked/> ظرفیت‌محور</label>
+          ${_fld('stGusTu', 'Tu(kN)', 850, 58, '25')} ${_fld('stGusCu', 'Cu(kN)', 650, 58, '25')}
         </div>
         <div id="stCheckSection" style="display:none;margin-top:8px;padding:8px 10px;border:1px solid rgba(245,158,11,0.45);border-radius:8px;background:rgba(245,158,11,0.08);">
           <div class="toolbar" style="flex-wrap:wrap;gap:8px;">
             <span style="font-size:11.5px;font-weight:700;color:#fbbf24;">🔍 کنترل ورق گاست نقشه (ناظر):</span>
-            ${_fld('chkGusT', 't گاست(mm)', 20, 58)} ${_fld('chkGusLw', 'طول جوش L(mm)', 380, 64)} ${_fld('chkGusAw', 'بعد جوش aw', 8, 52)}
+            ${_fld('chkGusT', 't گاست', 20, 52)} ${_fld('chkGusLw', 'L مهاربند', 380, 58)} ${_fld('chkGusAw', 'aw مهاربند', 8, 48)}
+            ${_fld('chkGusLb', 'L_beam', 620, 58)} ${_fld('chkGusLc', 'L_col', 480, 56)} ${_fld('chkGusAwB', 'aw تیر', 10, 48)} ${_fld('chkGusAwC', 'aw ستون', 8, 48)}
           </div>
         </div>`;
     } else if (m === 'COMPOSITE_CFT') {
@@ -539,9 +545,14 @@ window.StandaloneUI = (() => {
       return {
         ...base, brace_section: base.col_section, brace_family: base.col_family,
         brace_d_mm: base.col_d_mm, brace_bf_mm: base.col_bf_mm, brace_tf_mm: base.col_tf_mm, brace_tw_mm: base.col_tw_mm,
+        seismic_system: _val('stBrSys', 'SCBF'), conn_method: _val('stBrConnM', 'WELDED'),
+        topology_kind: _val('stBrTopo', 'CORNER'), detail_style: _val('stBrStyle', 'AUTO'),
+        bolt_grade: _val('stBrBoltG', '10.9'), theta_deg: _num('stBrTheta', 45),
         brace_len_m: _num('stBrLen', 4.5), unbraced_avg_mm: _num('stBrLavg', 250),
         direct_Tu_kN: _num('stGusTu', 850), direct_Cu_kN: _num('stGusCu', 650),
         chk_t_gusset_mm: _num('chkGusT', 20), chk_l_weld_mm: _num('chkGusLw', 380), chk_aw_mm: _num('chkGusAw', 8),
+        chk_l_beam_mm: _num('chkGusLb', 620), chk_l_col_mm: _num('chkGusLc', 480),
+        chk_aw_beam_mm: _num('chkGusAwB', 10), chk_aw_col_mm: _num('chkGusAwC', 8),
       };
     }
     if (_mod === 'COMPOSITE_CFT') {
@@ -580,8 +591,9 @@ window.StandaloneUI = (() => {
         TV.showPanelZone(hostId, vd);
       } else if (v === 'SCWB' && TV) {
         TV.showSCWB(hostId, vd);
-      } else if (v === 'GUSSET' && TV) {
-        TV.showGusset(hostId, vd);
+      } else if (v === 'GUSSET') {
+        if (window.Bracing3D) Bracing3D.showGusset(hostId, vd);
+        else if (TV) TV.showGusset(hostId, vd);
       } else if (v === 'COMP_BEAM' && window.Composite3D) {
         Composite3D.showBeam(hostId, '<svg viewBox="0 0 400 260" width="100%" height="100%"></svg>', vd.beam, vd.params);
       } else if (v === 'CFT_COL' && window.Composite3D) {
@@ -641,7 +653,9 @@ window.StandaloneUI = (() => {
     } else if (d.module === 'PANEL_ZONE') {
       set('chkPzCp', vd.t_continuity_max_mm || 0); set('chkPzDp', vd.t_doubler_each_X_mm || 0);
     } else if (d.module === 'GUSSET_PLATE') {
-      set('chkGusT', vd.gusset_thickness_mm); set('chkGusLw', vd.weld_length_mm); set('chkGusAw', vd.weld_aw_mm);
+      set('chkGusT', vd.gusset_thickness_mm); set('chkGusLw', vd.weld_length_mm); set('chkGusAw', vd.weld_aw_mm || 8);
+      set('chkGusLb', vd.L_beam_mm || 600); set('chkGusLc', vd.L_col_mm || 480);
+      set('chkGusAwB', vd.aw_beam_mm || 10); set('chkGusAwC', vd.aw_col_mm || 8);
     }
   }
 

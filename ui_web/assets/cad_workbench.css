@@ -1121,3 +1121,31 @@ body.light .tk-story-chip.is-checked {
   overflow: auto;
   padding: 4px 2px;
 }
+/* ==================== فاز ۸-۲: استایل صفحه مهاربندهای لرزه‌ای ==================== */
+.br-workspace {
+  display: grid;
+  grid-template-columns: 1.05fr 1.15fr;
+  gap: 12px;
+  align-items: start;
+}
+.br-ufm-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--card-2, rgba(148,163,184,0.08));
+  font-size: 11px;
+}
+.br-override-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.06);
+}
+@media (max-width: 1120px) {
+  .br-workspace { grid-template-columns: 1fr; }
+}
