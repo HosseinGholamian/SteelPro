@@ -154,7 +154,7 @@ window.CustomBPEditor = (() => {
 
     const aud = t.audit_summary || {};
     const audBadge = aud.checked_count
-      ? `<span class="pill ${aud.is_ok ? 'ok' : 'err'}">${aud.is_ok ? '✔ OK' : '✖ NG'} | Max D/C=${aud.max_dcr} (${aud.ok_count}/${aud.checked_count})</span>`
+      ? `<span class="pill ${aud.is_ok ? 'ok' : 'bad'}">${aud.is_ok ? '✔ OK' : '✖ NG'} | Max D/C=${aud.max_dcr} (${aud.ok_count}/${aud.checked_count})</span>`
       : '<span class="pill info">هنوز کنترل نشده</span>';
 
     slot.innerHTML = `
@@ -256,6 +256,7 @@ window.CustomBPEditor = (() => {
 
         <!-- ۵. دکمه‌های ذخیره، کنترل دسته‌ای ETABS و اعمال مستقیم روی پروژه (DXF/Tekla) -->
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;">
+          <button class="btn btn-sm btn-outline" style="grid-column:span 2;" onclick="CustomBPEditor.seedFromAutoDesign()">📥 بارگذاری ابعاد از طراح اصلی (design/base_plate.py)</button>
           <button class="btn btn-sm btn-primary" onclick="CustomBPEditor.saveSpec()">💾 ذخیره مختصات تیپ</button>
           <button class="btn btn-sm btn-warn" onclick="CustomBPEditor.runBatchCheck()">🔍 کنترل کل ستون‌های تیپ با ETABS</button>
           <button class="btn btn-sm btn-success" style="grid-column:span 2;" onclick="CustomBPEditor.applyAllToProject()">🚀 اعمال کل تیپ‌های دستی کف‌ستون روی پروژه (DXF و Tekla)</button>
@@ -592,7 +593,7 @@ window.CustomBPEditor = (() => {
                 <td class="ltr">${m.Pu_comp_kN}</td>
                 <td class="ltr">${m.Mux_kNm}/${m.Muy_kNm}</td>
                 <td class="ltr"><strong>${m.max_dcr}</strong></td>
-                <td><span class="pill ${m.is_ok ? 'ok' : 'err'}">${m.is_ok ? 'OK' : 'NG'}</span></td>
+                <td><span class="pill ${m.is_ok ? 'ok' : 'bad'}">${m.is_ok ? 'OK' : 'NG'}</span></td>
                 <td style="font-size:10px;">${m.governing}</td>
               </tr>`).join('')}
             </tbody>
@@ -609,7 +610,7 @@ window.CustomBPEditor = (() => {
                   <td class="ltr">${Number(c.demand || 0).toFixed(1)}</td>
                   <td class="ltr">${Number(c.capacity || 0).toFixed(1)} ${c.unit || ''}</td>
                   <td class="ltr"><strong>${Number(c.dcr || 0).toFixed(3)}</strong></td>
-                  <td><span class="pill ${c.is_ok ? 'ok' : 'err'}">${c.is_ok ? 'OK' : 'NG'}</span></td>
+                  <td><span class="pill ${c.is_ok ? 'ok' : 'bad'}">${c.is_ok ? 'OK' : 'NG'}</span></td>
                 </tr>`).join('')}
               </tbody>
             </table>
@@ -617,6 +618,14 @@ window.CustomBPEditor = (() => {
         </details>`;
     }
     _toast(`${r.audit.is_ok ? '✔' : '⚠'} کنترل تیپ «${_type.type_id}»: ${r.audit.ok_count}/${r.audit.checked_count} قبول | Max D/C = ${r.audit.max_dcr}`, r.audit.is_ok ? 'ok' : 'warn');
+  }
+
+  async function seedFromAutoDesign() {
+    if (!_type) return;
+    const r = await _call('ct_seed_from_auto_design', [_type.type_id], `در حال اجرای طراح اصلی کف‌ستون روی ستون بحرانی ${_type.type_id}...`);
+    if (!r) return;
+    _toast(`📥 ابعاد و مختصات (0,0) تیپ «${_type.type_id}» از طراح اصلی بارگذاری شد؛ اکنون می‌توانید ویرایش یا کنترل کنید.`);
+    if (window.CustomTypesUI) await CustomTypesUI.reloadPlan(false);
   }
 
   async function applyAllToProject() {
@@ -640,6 +649,6 @@ window.CustomBPEditor = (() => {
     render, onMainFieldChange, drawPreview,
     editAnchor, removeAnchor, addAnchorRow, mirrorAnchors4Q, clearAnchors, applyAnchorPreset,
     editStiff, removeStiff, addStiffRow, clearStiffeners, applyStiffPreset,
-    saveSpec, runBatchCheck, applyAllToProject,
+    saveSpec, seedFromAutoDesign, runBatchCheck, applyAllToProject,
   };
 })();

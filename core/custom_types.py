@@ -489,8 +489,12 @@ def build_plan_view_data(
         if cat == "BASE_PLATE" and base_stories:
             target_story = base_stories[0]
         elif entity_kind == "BEAM":
-            beam_stories = {bm.story or "STORY1" for bm in snap.beams.values()}
-            first_bm_st = next((s for s in stories_list if s in beam_stories), None)
+            steel_bm_stories = {
+                bm.story or "STORY1" for bm in snap.beams.values()
+                if bm.section is not None and getattr(bm.section, "is_valid_geometry", False)
+                and float(bm.section.tf or 0.0) > 1e-4 and float(bm.section.tw or 0.0) > 1e-4
+            }
+            first_bm_st = next((s for s in stories_list if s in steel_bm_stories), None)
             target_story = first_bm_st or (stories_list[0] if stories_list else "STORY1")
         else:
             target_story = stories_list[0] if stories_list else "STORY1"
@@ -546,21 +550,32 @@ def build_plan_view_data(
             "audit_ok": audit_ok,
         })
 
+    def _is_steel_bm(bm_obj: Any) -> bool:
+        s_o = bm_obj.section
+        if s_o is None or not getattr(s_o, "is_valid_geometry", False):
+            return False
+        return (float(s_o.tf or 0.0) > 1e-4) and (float(s_o.tw or 0.0) > 1e-4) and (float(s_o.d or 0.0) > 2.0 * float(s_o.tf or 0.0) + 0.01)
+
     beams_out: List[Dict[str, Any]] = []
+    n_steel_beams_all = 0
     for bm in snap.beams.values():
-        if entity_kind == "BEAM" and bm.section_name:
+        is_st_b = _is_steel_bm(bm)
+        if is_st_b:
+            n_steel_beams_all += 1
+        if entity_kind == "BEAM" and is_st_b and bm.section_name:
             sec_all_set.add(bm.section_name)
         if (bm.story or "STORY1") != target_story:
             continue
         x1, y1 = float(bm.coord_i[0]), float(bm.coord_i[1])
         x2, y2 = float(bm.coord_j[0]), float(bm.coord_j[1])
         xs.extend([x1, x2]); ys.extend([y1, y2])
-        if entity_kind == "BEAM" and bm.section_name:
+        if entity_kind == "BEAM" and is_st_b and bm.section_name:
             sec_story_set.add(bm.section_name)
         t_spec = assigned_map.get(bm.name) if entity_kind == "BEAM" else None
         audit_ok = None
         if t_spec and t_spec.audit_summary:
             audit_ok = t_spec.audit_summary.get("is_ok")
+        sb = bm.section
         beams_out.append({
             "id": bm.name,
             "label": bm.label or bm.name,
@@ -568,6 +583,12 @@ def build_plan_view_data(
             "x1": round(x1, 3), "y1": round(y1, 3),
             "x2": round(x2, 3), "y2": round(y2, 3),
             "section": bm.section_name or "-",
+            "is_steel": is_st_b,
+            "family": str(getattr(sb, "shape_family", "I") if sb else "").upper(),
+            "d_mm": round(float(sb.d or 0.0) * 1000.0, 1) if sb else 0.0,
+            "bf_mm": round(float(sb.bf or 0.0) * 1000.0, 1) if sb else 0.0,
+            "tf_mm": round(float(sb.tf or 0.0) * 1000.0, 1) if sb else 0.0,
+            "tw_mm": round(float(sb.tw or 0.0) * 1000.0, 1) if sb else 0.0,
             "pin_status": bm.pin_status or "Fixed",
             "direction": bm.direction or "",
             "length_m": round(float(bm.length_geom or 0.0), 2),
@@ -599,7 +620,7 @@ def build_plan_view_data(
     if entity_kind == "COLUMN":
         total_universe = len(base_col_ids) if cat == "BASE_PLATE" else len(snap.columns)
     else:
-        total_universe = len(snap.beams)
+        total_universe = n_steel_beams_all
     assigned_total = len(assigned_map)
 
     return {
@@ -664,6 +685,9 @@ def select_members_by_filter(
             matched.append(col.name)
     else:
         for bm in snap.beams.values():
+            sb = bm.section
+            if sb is None or not getattr(sb, "is_valid_geometry", False) or float(sb.tf or 0.0) <= 1e-4 or float(sb.tw or 0.0) <= 1e-4:
+                continue
             if st_f.upper() != "ALL" and (bm.story or "STORY1") != st_f:
                 continue
             if sec_f.upper() != "ALL" and (bm.section_name or "") != sec_f:

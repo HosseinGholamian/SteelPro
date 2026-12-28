@@ -721,3 +721,84 @@ def apply_custom_base_plates_to_summary(
         "total_types": len(summary.types),
         "total_base_columns": summary.total_base_columns,
     }
+
+
+def seed_bp_spec_from_auto_designer(
+    snap: StructuralModelSnapshot,
+    design_params: DesignParameters,
+    custom_type: CustomTypeSpec,
+) -> Dict[str, Any]:
+    """اجرای مستقیم طراح اصلی design/base_plate.py (design_single_base_plate) روی ستون بحرانی تیپ و استخراج مختصات (0,0)."""
+    cols_valid = [
+        snap.columns[cid] for cid in (custom_type.member_ids or [])
+        if cid in snap.columns and snap.columns[cid].section is not None
+    ]
+    if not cols_valid:
+        raise ValueError(f"هیچ ستون معتبری به تیپ «{custom_type.type_id}» منتسب نشده است.")
+
+    bpp = BasePlateParams(fixity_mode=str(custom_type.sub_type or "BIAXIAL_FIXED").upper())
+    best_col = cols_valid[0]
+    best_dm = None
+    best_score = -1.0
+    for c in cols_valid:
+        brs = _find_braces_at_column_bottom(c, snap)
+        dm = extract_column_base_demands(c, snap, design_params, bpp, connected_braces=brs)
+        sc = float(dm["meq_kNm"]) * 3.0 + float(dm["veq_kN"]) + 0.1 * float(dm["pu_comp_kN"])
+        if sc > best_score:
+            best_score = sc
+            best_col = c
+            best_dm = dm
+    assert best_dm is not None and best_col.section is not None
+    sec = best_col.section
+    pu_c, pu_t = float(best_dm["pu_comp_kN"]), float(best_dm["pu_tens_kN"])
+    pu_min = float(best_dm.get("pu_comp_min_kN", pu_c) or 0.0)
+    pu_in = -pu_t if (pu_c < 1.0 and pu_t > 1.0) else pu_c
+
+    r = design_single_base_plate(
+        col_name=best_col.name, col_label=best_col.label, story=best_col.story,
+        section_name=best_col.section_name, shape_family=sec.shape_family,
+        col_d_mm=sec.d * 1000.0, col_bf_mm=(sec.bf if sec.bf > 0 else sec.d) * 1000.0,
+        col_tf_mm=max(6.0, sec.tf * 1000.0), col_tw_mm=max(6.0, sec.tw * 1000.0),
+        Pu_kN=pu_in, Mux_kNm=float(best_dm["mux_kNm"]), Muy_kNm=float(best_dm["muy_kNm"]),
+        Vx_kN=float(best_dm["vx_kN"]), Vy_kN=float(best_dm["vy_kN"]),
+        bp_params=bpp, Pu_tension_kN=pu_t, Pu_comp_min_kN=pu_min,
+        col_height_m=float(best_dm.get("story_height_m", best_col.length_geom or 4.0)),
+        brace_horiz_kN=float(best_dm["brace_h_kN"]),
+        gov_combo=best_dm["gov_combo"], demand_source=best_dm["source"],
+        is_demand_critical_weld=best_dm["is_demand_critical_weld"],
+        detected_is_cft=_detect_col_is_cft(best_col),
+    )
+
+    # تبدیل موقعیت سخت‌کننده‌های طراح اصلی به خطوط مختصاتی (x1,y1)->(x2,y2)
+    segs: List[Dict[str, float]] = []
+    if r.has_stiffeners:
+        hx_i, hx_o = round(0.5 * r.col_d_mm, 1), round(0.5 * r.B_mm, 1)
+        hy_i, hy_o = round(0.5 * r.col_bf_mm, 1), round(0.5 * r.D_mm, 1)
+        ts, hs, aw = round(float(r.stiffener_thk_mm or 15.0), 1), round(float(r.stiffener_height_mm or 250.0), 1), round(float(r.weld_stiff_to_col_mm or 8.0), 1)
+        for ym in (r.stiffener_y_positions_mm or []):
+            for sgn in (-1.0, 1.0):
+                segs.append({"x1": round(sgn * hx_i, 1), "y1": round(float(ym), 1), "x2": round(sgn * hx_o, 1), "y2": round(float(ym), 1), "t_mm": ts, "h_mm": hs, "aw_mm": aw})
+        for xm in (r.stiffener_x_positions_mm or []):
+            for sgn in (-1.0, 1.0):
+                segs.append({"x1": round(float(xm), 1), "y1": round(sgn * hy_i, 1), "x2": round(float(xm), 1), "y2": round(sgn * hy_o, 1), "t_mm": ts, "h_mm": hs, "aw_mm": aw})
+
+    return {
+        "B_mm": round(float(r.B_mm), 1),
+        "D_mm": round(float(r.D_mm), 1),
+        "tp_mm": round(float(r.tp_mm), 1),
+        "grout_mm": round(float(r.grout_mm or 50.0), 1),
+        "fc_mpa": round(float(bpp.fc_mpa), 1),
+        "plate_steel": "ST52" if float(bpp.plate_fy_mpa) >= 340.0 else "ST37",
+        "override_is_cft": "YES" if r.is_cft else "NO",
+        "air_vent_hole_mm": round(float(r.air_vent_hole_mm or 0.0), 1),
+        "anchor_grade": str(bpp.anchor_grade),
+        "anchor_diam_mm": round(float(r.anchor_diam_draw_mm or 24.0), 1),
+        "anchor_embed_mm": round(float(r.anchor_embed_mm or 600.0), 1),
+        "anchor_end_type": str(r.anchor_end_type or "HOOK_90"),
+        "anchors": [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in (r.anchor_coords_mm or [])],
+        "stiffeners": segs,
+        "has_shear_key": bool(r.has_shear_key),
+        "shear_key_profile": str(r.shear_key_profile or "IPE180"),
+        "shear_key_length_mm": round(float(r.shear_key_length_mm or 250.0), 1),
+        "weld_col_to_plate_mm": 10.0,
+    }

@@ -480,6 +480,7 @@ window.CustomTypesUI = (() => {
       }
     } else {
       for (const b of (_data.beams || [])) {
+        if (b.is_steel === false) continue;
         const [x1, y1] = _worldToScreen(b.x1, b.y1, w, h);
         const [x2, y2] = _worldToScreen(b.x2, b.y2, w, h);
         const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
@@ -540,7 +541,9 @@ window.CustomTypesUI = (() => {
             const o = hit.obj;
             tip.textContent = hit.kind === 'COLUMN'
               ? `ستون ${o.label} (${o.id}) | مقطع: ${o.section} | ${o.is_base ? '★ستون پایه' : o.story} | تیپ: ${o.type_id || 'تعیین‌نشده'}`
-              : `تیر ${o.label} (${o.id}) | مقطع: ${o.section} | ${o.pin_status} | L=${o.length_m}m | تیپ: ${o.type_id || 'تعیین‌نشده'}`;
+              : (o.is_steel === false
+                  ? `تیر ${o.label} (${o.id}) | مقطع: ${o.section} | ⚠ بتنی/غیرفولادی (غیرقابل انتخاب برای اتصال فولادی)`
+                  : `تیر ${o.label} (${o.id}) | مقطع: ${o.section} (${o.d_mm}×${o.bf_mm}) | ${o.pin_status} | L=${o.length_m}m | تیپ: ${o.type_id || 'تعیین‌نشده'}`);
           } else {
             tip.textContent = 'کلیک: انتخاب/لغو | درگ چپ: کادر انتخاب (Shift افزودن / Alt کم‌کردن) | درگ راست: جابه‌جایی | اسکرول: زوم';
           }
@@ -558,9 +561,13 @@ window.CustomTypesUI = (() => {
         if (!d.moved) {
           const hit = _hitTest(sx, sy, w, h);
           if (hit) {
-            const id = hit.obj.id;
-            if (_selected.has(id)) _selected.delete(id);
-            else _selected.add(id);
+            if (hit.kind === 'BEAM' && hit.obj.is_steel === false) {
+              _toast(`تیر ${hit.obj.label} (${hit.obj.section}) مقطع بتنی/غیرفولادی است و در اتصال فولادی قابل انتخاب نیست.`, 'warn');
+            } else {
+              const id = hit.obj.id;
+              if (_selected.has(id)) _selected.delete(id);
+              else _selected.add(id);
+            }
           }
         } else {
           const ids = _boxSelectIds(d.x0, d.y0, sx, sy, w, h);
@@ -668,7 +675,13 @@ window.CustomTypesUI = (() => {
         ctx.globalAlpha = 1.0;
       }
 
-      if (!isColCat && b.type_color) {
+      const isConcB = (!isColCat && b.is_steel === false);
+      ctx.save();
+      if (isConcB) {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = isLight ? '#cbd5e1' : '#334155';
+        ctx.lineWidth = 1.4;
+      } else if (!isColCat && b.type_color) {
         ctx.strokeStyle = b.type_color;
         ctx.lineWidth = isSel || isHov ? 4.8 : 3.6;
       } else if (isSel) {
@@ -684,11 +697,13 @@ window.CustomTypesUI = (() => {
         ctx.lineWidth = isColCat ? 1.5 : (isFixed ? 2.4 : 1.6);
       }
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.restore();
 
-      // برچسب تیپ روی تیر
+      // برچسب تیپ روی تیر (+ نشانگر ✔/✖ پس از کنترل)
       if (!isColCat && b.type_id) {
         const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
-        _drawTag(ctx, mx, my - 6, b.type_id, b.type_color, isLight);
+        const tagTxt = b.audit_ok === true ? `${b.type_id} ✔` : (b.audit_ok === false ? `${b.type_id} ✖` : b.type_id);
+        _drawTag(ctx, mx, my - 6, tagTxt, b.type_color, isLight);
       }
     }
 
@@ -725,7 +740,8 @@ window.CustomTypesUI = (() => {
       ctx.restore();
 
       if (isColCat && c.type_id) {
-        _drawTag(ctx, cx, cy - sz * 0.5 - 9, c.type_id, c.type_color, isLight);
+        const cTag = c.audit_ok === true ? `${c.type_id} ✔` : (c.audit_ok === false ? `${c.type_id} ✖` : c.type_id);
+        _drawTag(ctx, cx, cy - sz * 0.5 - 9, cTag, c.type_color, isLight);
       } else if (isColCat && _cam.scale >= 22) {
         ctx.font = '10px monospace';
         ctx.fillStyle = isLight ? '#475569' : '#94a3b8';

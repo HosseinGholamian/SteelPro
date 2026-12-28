@@ -48,23 +48,18 @@ window.CustomRigidEditor = (() => {
   function _inferBeam(t, planData) {
     const bms = (planData && planData.beams) || [];
     const mids = new Set(t.member_ids || []);
-    const b = bms.find((x) => mids.has(x.id)) || bms[0];
+    const b = bms.find((x) => mids.has(x.id) && x.is_steel !== false) || bms.find((x) => x.is_steel !== false) || bms[0];
     const sec = (b && b.section) ? String(b.section) : 'IPE360';
-    // تخمین سریع ابعاد از نام پروفیل IPE/PG برای پیش‌نمایش
-    let d = 360, bf = 170, tf = 12.7, tw = 8.0;
-    const mIpe = sec.toUpperCase().match(/IPE(\d{3})/);
-    const mPg = sec.toUpperCase().match(/PG(\d{3})[X*](\d{3})/);
-    if (mIpe) {
-      d = parseInt(mIpe[1], 10);
-      bf = Math.round(d * 0.47);
-      tf = Math.round(d * 0.035 * 10) / 10;
-      tw = Math.round(d * 0.022 * 10) / 10;
-    } else if (mPg) {
-      d = parseInt(mPg[1], 10);
-      bf = parseInt(mPg[2], 10);
-      tf = 15; tw = 10;
+    if (b && Number(b.d_mm) > 50 && Number(b.tf_mm) > 1 && Number(b.tw_mm) > 1) {
+      return {
+        d_mm: Number(b.d_mm),
+        bf_mm: Number(b.bf_mm) || Math.round(Number(b.d_mm) * 0.47),
+        tf_mm: Number(b.tf_mm),
+        tw_mm: Number(b.tw_mm),
+        section: sec,
+      };
     }
-    return { d_mm: d, bf_mm: bf, tf_mm: tf, tw_mm: tw, section: sec };
+    return { d_mm: 360, bf_mm: 170, tf_mm: 12.7, tw_mm: 8.0, section: sec };
   }
 
   function _r5(v, lo = 0) { return Math.max(lo, Math.round(v / 5) * 5); }
@@ -132,7 +127,7 @@ window.CustomRigidEditor = (() => {
 
     const aud = t.audit_summary || {};
     const audBadge = aud.checked_count
-      ? `<span class="pill ${aud.is_ok ? 'ok' : 'err'}">${aud.is_ok ? '✔ OK' : '✖ NG'} | Max D/C=${aud.max_dcr} (${aud.ok_count}/${aud.checked_count})</span>`
+      ? `<span class="pill ${aud.is_ok ? 'ok' : 'bad'}">${aud.is_ok ? '✔ OK' : '✖ NG'} | Max D/C=${aud.max_dcr} (${aud.ok_count}/${aud.checked_count})</span>`
       : '<span class="pill info">هنوز کنترل نشده</span>';
 
     const bolts = [['M16', 'M16'], ['M20', 'M20'], ['M22', 'M22'], ['M24', 'M24'], ['M27', 'M27'], ['M30', 'M30']];
@@ -267,6 +262,7 @@ window.CustomRigidEditor = (() => {
         ${bodyHtml}
 
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px;">
+          <button class="btn btn-sm btn-outline" style="grid-column:span 2;" onclick="CustomRigidEditor.seedFromAutoDesign()">📥 بارگذاری ابعاد از طراح اصلی (design/wfp|bfp|rbs|tree_splice.py)</button>
           <button class="btn btn-sm btn-primary" onclick="CustomRigidEditor.saveSpec()">💾 ذخیره جزئیات تیپ</button>
           <button class="btn btn-sm btn-warn" onclick="CustomRigidEditor.runBatchCheck()">🔍 کنترل کل تیرهای تیپ با ETABS</button>
           <button class="btn btn-sm btn-success" style="grid-column:span 2;" onclick="CustomRigidEditor.applyAllToProject()">🚀 اعمال کل تیپ‌های دستی صلب روی پروژه (DXF و Tekla)</button>
@@ -459,7 +455,7 @@ window.CustomRigidEditor = (() => {
                 <td class="ltr">${m.L_real_m}</td>
                 <td class="ltr">${m.Mf_kNm}/${m.Vf_kN}</td>
                 <td class="ltr"><strong>${m.max_dcr}</strong></td>
-                <td><span class="pill ${m.is_ok ? 'ok' : 'err'}">${m.is_ok ? 'OK' : 'NG'}</span></td>
+                <td><span class="pill ${m.is_ok ? 'ok' : 'bad'}">${m.is_ok ? 'OK' : 'NG'}</span></td>
                 <td style="font-size:10px;">${m.governing}</td>
               </tr>`).join('')}
             </tbody>
@@ -476,7 +472,7 @@ window.CustomRigidEditor = (() => {
                   <td class="ltr">${Number(c.demand || 0).toFixed(1)}</td>
                   <td class="ltr">${Number(c.capacity || 0).toFixed(1)} ${c.unit || ''}</td>
                   <td class="ltr"><strong>${Number(c.dcr || 0).toFixed(3)}</strong></td>
-                  <td><span class="pill ${c.is_ok ? 'ok' : 'err'}">${c.is_ok ? 'OK' : 'NG'}</span></td>
+                  <td><span class="pill ${c.is_ok ? 'ok' : 'bad'}">${c.is_ok ? 'OK' : 'NG'}</span></td>
                 </tr>`).join('')}
               </tbody>
             </table>
@@ -484,6 +480,14 @@ window.CustomRigidEditor = (() => {
         </details>`;
     }
     _toast(`${r.audit.is_ok ? '✔' : '⚠'} کنترل تیپ صلب «${_type.type_id}»: ${r.audit.ok_count}/${r.audit.checked_count} قبول | Max D/C = ${r.audit.max_dcr}`, r.audit.is_ok ? 'ok' : 'warn');
+  }
+
+  async function seedFromAutoDesign() {
+    if (!_type) return;
+    const r = await _call('ct_seed_from_auto_design', [_type.type_id], `در حال اجرای طراح اصلی روی تیر بحرانی ${_type.type_id}...`);
+    if (!r) return;
+    _toast(`📥 ابعاد تیپ «${_type.type_id}» مستقیماً از طراح اصلی بارگذاری شد؛ اکنون می‌توانید ویرایش یا کنترل کنید.`);
+    if (window.CustomTypesUI) await CustomTypesUI.reloadPlan(false);
   }
 
   async function applyAllToProject() {
@@ -497,5 +501,5 @@ window.CustomRigidEditor = (() => {
     window.CustomTypesUI.registerSpecRenderer('RIGID_MOMENT', render);
   }
 
-  return { render, onFieldEdit, drawPreview, saveSpec, runBatchCheck, applyAllToProject };
+  return { render, onFieldEdit, drawPreview, saveSpec, seedFromAutoDesign, runBatchCheck, applyAllToProject };
 })();

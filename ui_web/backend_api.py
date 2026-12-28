@@ -3621,3 +3621,256 @@ class SteelConnBridgeAPI:
             return _ok(info)
         except Exception as exc:
             return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۳ب: بارگذاری خودکار ابعاد از طراح اصلی پروژه (design/*.py) به ادیتور دستی
+    # ==========================================================================
+    def ct_seed_from_auto_design(self, type_id: str) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if ct.category == "BASE_PLATE":
+                from design.custom_base_plate import seed_bp_spec_from_auto_designer
+                sp = seed_bp_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            elif ct.category == "RIGID_MOMENT":
+                from design.custom_rigid_moment import seed_rigid_spec_from_auto_designer
+                sp = seed_rigid_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            elif ct.category == "SIMPLE_WELDED":
+                from design.custom_simple_welded import seed_simple_welded_spec_from_auto_designer
+                sp = seed_simple_welded_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            elif ct.category == "SIMPLE_BOLTED":
+                from design.custom_simple_bolted import seed_simple_bolted_spec_from_auto_designer
+                sp = seed_simple_bolted_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            elif ct.category == "COLUMN_SPLICE":
+                from design.custom_splice_pz_continuous import seed_col_splice_spec_from_auto_designer
+                sp = seed_col_splice_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            elif ct.category == "PANEL_ZONE":
+                from design.custom_splice_pz_continuous import seed_panel_zone_spec_from_auto_designer
+                conn_map = self.typ_summary.beam_results if self.typ_summary else None
+                sp = seed_panel_zone_spec_from_auto_designer(self.snapshot, self.config.design, ct, conn_results=conn_map)
+            elif ct.category == "CONTINUOUS_BEAM":
+                from design.custom_splice_pz_continuous import seed_continuous_spec_from_auto_designer
+                sp = seed_continuous_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            else:
+                return _err(f"بارگذاری خودکار برای خانواده {ct.category} هنوز متصل نشده است.")
+            ct.spec = dict(sp)
+            self._autosave_custom_types()
+            self.log.info(f"📥 ابعاد تیپ «{tid}» مستقیماً از طراح اصلی پروژه بارگذاری شد.")
+            return _ok({"type_id": tid, "spec": sp})
+        except Exception as exc:
+            return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۴: کنترل دسته‌ای و تزریق تیپ‌های دستی اتصالات مفصلی جوشی (SIMPLE_WELDED)
+    # ==========================================================================
+    def ct_check_simple_welded_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_simple_welded import evaluate_custom_simple_welded_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            ev = evaluate_custom_simple_welded_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            out = {
+                "type_id": ev["type_id"], "sub_type": ev["sub_type"], "mode": ev["mode"],
+                "spec": ev["spec"], "audit": ev["audit"],
+                "member_results": ev["member_results"],
+                "governing_checks": ev["governing_checks"],
+                "warnings": ev["warnings"],
+            }
+            self.log.info(
+                f"🔍 کنترل تیپ دستی مفصلی جوشی «{tid}» ({ev['sub_type']}): {ev['audit']['ok_count']}/{ev['audit']['checked_count']} قبول | "
+                f"Max D/C={ev['audit']['max_dcr']} | بحرانی={ev['audit']['governing_label']}"
+            )
+            return _ok(out)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_simple_welded_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_simple_welded import apply_custom_simple_welded_to_summary
+            reg = self._get_custom_types_registry()
+            summary, info = apply_custom_simple_welded_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.simple_summary
+            )
+            self.simple_summary = summary
+            self._autosave_custom_types()
+            self.log.info(
+                f"🚀 {len(info['applied_custom_types'])} تیپ دستی مفصلی جوشی ({info['custom_ends_count']} انتها) "
+                f"روی پروژه اعمال شد — خروجی DXF و Tekla آماده است."
+            )
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۵: کنترل دسته‌ای و تزریق تیپ‌های دستی اتصالات مفصلی پیچی (SIMPLE_BOLTED)
+    # ==========================================================================
+    def ct_check_simple_bolted_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_simple_bolted import evaluate_custom_simple_bolted_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            ev = evaluate_custom_simple_bolted_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            out = {
+                "type_id": ev["type_id"], "sub_type": ev["sub_type"], "mode": ev["mode"],
+                "spec": ev["spec"], "audit": ev["audit"],
+                "member_results": ev["member_results"],
+                "governing_checks": ev["governing_checks"],
+                "warnings": ev["warnings"],
+            }
+            self.log.info(
+                f"🔍 کنترل تیپ دستی مفصلی پیچی «{tid}» ({ev['sub_type']}): {ev['audit']['ok_count']}/{ev['audit']['checked_count']} قبول | "
+                f"Max D/C={ev['audit']['max_dcr']} | بحرانی={ev['audit']['governing_label']}"
+            )
+            return _ok(out)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_simple_bolted_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_simple_bolted import apply_custom_simple_bolted_to_summary
+            reg = self._get_custom_types_registry()
+            summary, info = apply_custom_simple_bolted_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.simple_bolted_summary
+            )
+            self.simple_bolted_summary = summary
+            self._autosave_custom_types()
+            self.log.info(
+                f"🚀 {len(info['applied_custom_types'])} تیپ دستی مفصلی پیچی ({info['custom_ends_count']} انتها) "
+                f"روی پروژه اعمال شد — خروجی DXF و Tekla آماده است."
+            )
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۶: کنترل دسته‌ای و تزریق تیپ‌های دستی وصله ستون، چشمه اتصال و پیوسته تیر روی تیر
+    # ==========================================================================
+    def ct_check_col_splice_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_splice_pz_continuous import evaluate_custom_col_splice_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            ev = evaluate_custom_col_splice_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            return _ok({k: ev[k] for k in ("type_id", "sub_type", "mode", "spec", "audit", "member_results", "governing_checks", "warnings")})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_col_splice_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_splice_pz_continuous import apply_custom_col_splices_to_summary
+            reg = self._get_custom_types_registry()
+            summary, info = apply_custom_col_splices_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.column_splice_summary
+            )
+            self.column_splice_summary = summary
+            self._autosave_custom_types()
+            self.log.info(f"🚀 {len(info['applied_custom_types'])} تیپ دستی وصله ستون ({info['custom_splices_count']} وصله) روی پروژه اعمال شد.")
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_check_pz_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_splice_pz_continuous import evaluate_custom_panel_zone_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            ev = evaluate_custom_panel_zone_type(self.snapshot, self.config.design, ct, conn_results=conn_map, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            return _ok({k: ev[k] for k in ("type_id", "sub_type", "mode", "spec", "audit", "member_results", "governing_checks", "warnings")})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_pz_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_splice_pz_continuous import apply_custom_panel_zones_to_results
+            reg = self._get_custom_types_registry()
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            res_list, info = apply_custom_panel_zones_to_results(
+                self.snapshot, self.config.design, reg, existing_results=self.pz_results, conn_results=conn_map
+            )
+            self.pz_results = res_list
+            self._autosave_custom_types()
+            self.log.info(f"🚀 {len(info['applied_custom_types'])} تیپ دستی چشمه اتصال ({info['custom_joints_count']} گره) روی پروژه اعمال شد.")
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_check_continuous_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_splice_pz_continuous import evaluate_custom_continuous_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            ev = evaluate_custom_continuous_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            return _ok({k: ev[k] for k in ("type_id", "sub_type", "mode", "spec", "audit", "member_results", "governing_checks", "warnings")})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_continuous_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_splice_pz_continuous import apply_custom_continuous_to_summary
+            reg = self._get_custom_types_registry()
+            summary, info = apply_custom_continuous_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.continuous_summary
+            )
+            self.continuous_summary = summary
+            self._autosave_custom_types()
+            self.log.info(f"🚀 {len(info['applied_custom_types'])} تیپ دستی اتصال پیوسته ({info['custom_crossings_count']} تقاطع) روی پروژه اعمال شد.")
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)

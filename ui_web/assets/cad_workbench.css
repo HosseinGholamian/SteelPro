@@ -1044,3 +1044,18 @@ body.light .tk-story-chip.is-checked {
   padding: 3px 4px;
   border-bottom: 1px solid var(--border);
 }
+/* ==================== فاز ۷-۴: استایل جدول ادیتور مفصلی جوشی ==================== */
+.ctsw-root table th, .ctsw-root table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}
+/* ==================== فاز ۷-۵: استایل جدول ادیتور مفصلی پیچی ==================== */
+.ctsb-root table th, .ctsb-root table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}
+/* ==================== فاز ۷-۶: استایل جدول ادیتورهای وصله، چشمه اتصال و پیوسته ==================== */
+.ctmisc-root table th, .ctmisc-root table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}

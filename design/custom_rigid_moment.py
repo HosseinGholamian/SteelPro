@@ -601,10 +601,12 @@ def _check_single_rigid_beam(
         sh = 0.0
         dem = compute_beam_seismic_demands(beam, dp, sh_m=0.0, ductility=duc, is_wuf_w=True)
         mp_beam = fy_b * sec.z33
+        # تطبیق کامل با design/tree_splice.py (بند ۱۰-۳-۳-۳-۱۲): فاصله مرکز وصله و تفکیک دقیق لهیدگی ۳ قطعه
+        x_sp_eff = max(stub_m, min(0.28 * max(1.0, dem.l_real), max(d_m + 0.35, 0.16 * max(1.0, dem.l_real))))
         if cap_design:
-            m_fbd = max(0.0, dem.mpr - dem.vh * stub_m + 0.5 * dem.qu * (stub_m ** 2))
+            m_fbd = max(0.0, dem.mpr - dem.vh * x_sp_eff + 0.5 * dem.qu * (x_sp_eff ** 2))
             mf_sp = max(mp_beam, min(dem.mf, m_fbd))
-            vf_sp = max(abs(dem.vh - dem.qu * stub_m), 0.75 * 0.60 * fy_b * (d_m - 2.0 * tf_m) * tw_m)
+            vf_sp = max(abs(dem.vh - dem.qu * x_sp_eff), 0.75 * 0.60 * fy_b * (d_m - 2.0 * tf_m) * tw_m)
             mf, vf = dem.mf, dem.vf
         else:
             mf = max(10.0, float(spec["direct_Mu_kNm"]))
@@ -622,11 +624,17 @@ def _check_single_rigid_beam(
         an_bot = max(1e-6, (w_bot - 1.0 * d_h_std) * tp_bot)
 
         rn_sh1 = calc_bolt_shear_capacity(bp["area_m2"], bp["fnv_kn_m2"], ns=1, phi=phi_u)
-        ru_top, ru_bot, ru_bm = f_top / n_side, (2.0 * f_bot) / n_side, f_fl / n_side
+        ru_top = f_top / n_side
+        ru_bot = f_bot / max(1.0, n_side / 2.0)
+        ru_bm = ru_top + ru_bot
         rn_tb, rn_tt, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tp_top, fu_p, s_bolt, le_bolt, phi=phi_u)
         rn_bb, rn_bt, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tp_bot, fu_p, s_bolt, le_bolt, phi=phi_u)
         rn_mb, rn_mt, _ = calc_bolt_bearing_tearout(d_b, d_h_std, tf_m, fu_b, s_bolt, le_bolt, phi=phi_u)
-        rn_blk = _calc_flange_block_shear(sec, mat, n_rows_side, s_bolt, le_bolt, max(0.025, 0.20 * bf_m), d_h_std, phi_u=phi_u)
+        len_bs_tr = le_bolt + (n_rows_side - 1) * s_bolt
+        agv_tr = 2.0 * len_bs_tr * tf_m
+        anv_tr = 2.0 * max(0.0, len_bs_tr - (n_rows_side - 0.5) * d_h_std) * tf_m
+        ant_tr = 2.0 * max(0.0, (w_bot / 2.0) - 0.5 * d_h_std) * tf_m
+        rn_blk = phi_u * (min(0.6 * fy_b * agv_tr, 0.6 * fu_b * anv_tr) + 1.0 * fu_b * ant_tr)
 
         checks.extend([
             CheckItem("ظرفیت برشی جان تیر در بر ستون", "10-2-7-2", round(vf, 1), round(vn_beam, 1), "kN"),
@@ -634,8 +642,10 @@ def _check_single_rigid_beam(
             CheckItem("تسلیم کششی ورق بال داخلی (هر قطعه)", "10-2-9-4", round(f_bot, 1), round(phi_y * fy_p * a_bot, 1), "kN"),
             CheckItem("گسیختگی کششی ورق بال بیرونی", "10-2-9-4", round(f_top, 1), round(phi_u * fu_p * an_top, 1), "kN"),
             CheckItem("گسیختگی کششی ورق بال داخلی", "10-2-9-4", round(f_bot, 1), round(phi_u * fu_p * an_bot, 1), "kN"),
-            CheckItem(f"برش پیچ‌های بال ({n_side}×{b_sz}/سمت — دوبرشه)", "10-2-9-3", round(max(ru_top, ru_bot), 1), round(rn_sh1, 1), "kN/bolt", f"x_sp={stub_m*1000:.0f}mm"),
-            CheckItem("لهیدگی و پارگی ورق بیرونی / داخلی / بال تیر", "10-2-9-3", round(max(ru_top, ru_bot, ru_bm), 1), round(min(rn_tb, rn_tt, rn_bb, rn_bt, rn_mb, rn_mt), 1), "kN/bolt"),
+            CheckItem(f"برش پیچ‌های بال ({n_side}×{b_sz}/سمت — دوبرشه)", "10-2-9-3", round(max(ru_top, ru_bot), 1), round(rn_sh1, 1), "kN/bolt", f"x_sp={x_sp_eff*1000:.0f}mm"),
+            CheckItem("لهیدگی و پارگی ورق بال بیرونی", "10-2-9-3", round(ru_top, 1), round(min(rn_tb, rn_tt), 1), "kN/bolt"),
+            CheckItem("لهیدگی و پارگی ورق بال داخلی", "10-2-9-3", round(ru_bot, 1), round(min(rn_bb, rn_bt), 1), "kN/bolt"),
+            CheckItem("لهیدگی و پارگی در بال تیر", "10-2-9-3", round(ru_bm, 1), round(min(rn_mb, rn_mt), 1), "kN/bolt"),
             CheckItem("گسیختگی قالبی بال تیر در وصله", "10-2-9-4", round(f_fl, 1), round(rn_blk, 1), "kN"),
         ])
 
@@ -720,12 +730,20 @@ def evaluate_custom_rigid_type(
     spec_override: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """کنترل دسته‌ای یک تیپ دستی اتصال صلب روی تک‌تک تیرهای منتسب‌شده در مدل ETABS."""
-    beams_valid: List[BeamData] = [
-        snap.beams[bid] for bid in (custom_type.member_ids or [])
-        if bid in snap.beams and snap.beams[bid].section is not None
-    ]
+    def _is_valid_steel_beam(b: BeamData) -> bool:
+        s = b.section
+        return bool(s is not None and getattr(s, "is_valid_geometry", False) and float(s.tf or 0.0) > 1e-4 and float(s.tw or 0.0) > 1e-4 and float(s.d or 0.0) > 2.0 * float(s.tf or 0.0) + 0.01)
+
+    all_found = [snap.beams[bid] for bid in (custom_type.member_ids or []) if bid in snap.beams]
+    beams_valid: List[BeamData] = [b for b in all_found if _is_valid_steel_beam(b)]
+    skipped_non_steel = [f"{b.label}({b.section_name})" for b in all_found if not _is_valid_steel_beam(b)]
     if not beams_valid:
-        raise ValueError(f"هیچ تیر معتبری به تیپ «{custom_type.type_id}» منتسب نشده است. ابتدا تیرها را روی پلان انتخاب و منتسب کنید.")
+        if skipped_non_steel:
+            raise ValueError(
+                f"اعضای منتسب به تیپ «{custom_type.type_id}» تیر بتنی/غیرفولادی هستند ({', '.join(skipped_non_steel[:5])}). "
+                "لطفاً روی طبقات فولادی، تیرهای با مقطع بال‌دار فولادی (IPE / PG / HEB) را انتخاب کنید."
+            )
+        raise ValueError(f"هیچ تیر فولادی معتبری به تیپ «{custom_type.type_id}» منتسب نشده است. ابتدا تیرها را روی پلان انتخاب و منتسب کنید.")
 
     ref_s = beams_valid[0].section
     assert ref_s is not None
@@ -790,9 +808,130 @@ def evaluate_custom_rigid_type(
         "audit": audit,
         "member_results": sorted(member_results, key=lambda r: (r["is_ok"], -r["max_dcr"])),
         "governing_checks": [c.to_dict() for c in gov_res.checks],
-        "warnings": list(gov_res.warnings or []),
+        "warnings": (
+            ([f"⚠ {len(skipped_non_steel)} تیر غیرفولادی/بتنی نادیده گرفته شد: {', '.join(skipped_non_steel[:6])}"] if skipped_non_steel else [])
+            + list(gov_res.warnings or [])
+        ),
         "design_result_obj": gov_res,
     }
+
+
+def seed_rigid_spec_from_auto_designer(
+    snap: StructuralModelSnapshot,
+    design_params: DesignParameters,
+    custom_type: CustomTypeSpec,
+) -> Dict[str, Any]:
+    """اجرای مستقیم طراح اصلی پروژه (design/wfp.py | bfp.py | rbs.py | tree_splice.py) روی عضو بحرانی تیپ و استخراج ابعاد برای ادیتور دستی."""
+    from design.bfp import design_bfp
+    from design.rbs import design_rbs
+    from design.tree_splice import design_tree_splice
+    from design.wfp import design_wfp
+
+    beams_valid = [
+        snap.beams[bid] for bid in (custom_type.member_ids or [])
+        if bid in snap.beams and snap.beams[bid].section is not None
+        and float(snap.beams[bid].section.tf or 0.0) > 1e-4 and float(snap.beams[bid].section.tw or 0.0) > 1e-4
+    ]
+    if not beams_valid:
+        raise ValueError(f"هیچ تیر فولادی معتبری به تیپ «{custom_type.type_id}» منتسب نشده است.")
+
+    # انتخاب تیر بحرانی (بیشترین Z33 و کمترین دهانه)
+    gov_b = max(beams_valid, key=lambda b: (float(b.section.z33 or 0.0), float(b.qu_seismic or 0.0), -float(b.length_real or 5.0)))
+    st = str(custom_type.sub_type or "WFP").upper()
+    duc = "IMF" if st == "WFP" else "SMF"
+    s = gov_b.section
+    assert s is not None
+    sp = default_rigid_spec(st, s.d * 1000.0, s.bf * 1000.0, s.tf * 1000.0, s.tw * 1000.0)
+    sp["ductility"] = duc
+
+    if st == "WFP":
+        r = design_wfp(gov_b, design_params, ductility="IMF")
+        pt = r.flange_connection.get("plate_top") or {}
+        pb = r.flange_connection.get("plate_bottom") or {}
+        wb = r.web_connection or {}
+        sp.update({
+            "plate_steel": "ST52" if any("ST52" in w for w in (r.warnings or [])) else "ST37",
+            "t_top_mm": pt.get("t_mm", sp["t_top_mm"]), "b1_mm": pt.get("b1_mm", sp["b1_mm"]),
+            "b2_mm": pt.get("b2_mm", sp["b2_mm"]), "L_top_mm": pt.get("L_final_mm", sp["L_top_mm"]),
+            "lp_mm": pt.get("lp_mm", sp["lp_mm"]), "aw_top_mm": pt.get("weld_aw_mm", sp["aw_top_mm"]),
+            "lw_top_mm": round(max(40.0, float(pt.get("L_final_mm", 300)) - float(pt.get("lp_mm", 60))), 1),
+            "t_bot_mm": pb.get("t_mm", sp["t_bot_mm"]), "b3_mm": pb.get("b3_mm", sp["b3_mm"]),
+            "L_bot_mm": pb.get("L_final_mm", sp["L_bot_mm"]), "x_gap_bot_mm": pb.get("x_gap_mm", 20.0),
+            "aw_bot_mm": pb.get("weld_aw_mm", sp["aw_bot_mm"]),
+            "lw_bot_mm": round(max(40.0, float(pb.get("L_final_mm", 300)) - float(pb.get("x_gap_mm", 20))), 1),
+            "web_leg_mm": wb.get("leg_mm", sp["web_leg_mm"]), "web_t_mm": wb.get("t_mm", sp["web_t_mm"]),
+            "web_L_mm": wb.get("length_mm", sp["web_L_mm"]),
+            "web_awa_mm": wb.get("awa_mm", sp["web_awa_mm"]), "web_awb_mm": wb.get("awb_mm", sp["web_awb_mm"]),
+        })
+    elif st == "BFP":
+        r = design_bfp(gov_b, design_params, ductility=duc)
+        fl = r.flange_connection or {}
+        wb = r.web_connection or {}
+        sp.update({
+            "plate_steel": "ST52" if "52" in str(fl.get("plate_steel", "")) else "ST37",
+            "t_plate_mm": fl.get("plate_thickness_mm", sp["t_plate_mm"]),
+            "b_top_beam_mm": fl.get("top_plate_width_beam_mm", sp["b_top_beam_mm"]),
+            "b_top_col_mm": fl.get("top_plate_width_col_mm", sp["b_top_col_mm"]),
+            "b_bot_mm": fl.get("bottom_plate_width_mm", sp["b_bot_mm"]),
+            "L_plate_mm": fl.get("plate_length_mm", sp["L_plate_mm"]),
+            "bolt_type": fl.get("bolt_type", sp["bolt_type"]),
+            "bolt_rows": fl.get("bolt_rows", sp["bolt_rows"]),
+            "s_rows_mm": fl.get("spacing_rows_mm", sp["s_rows_mm"]),
+            "gage_cols_mm": fl.get("gage_cols_mm", sp["gage_cols_mm"]),
+            "le_long_mm": fl.get("edge_long_mm", sp["le_long_mm"]),
+            "web_h_mm": wb.get("plate_height_mm", sp["web_h_mm"]),
+            "web_b_mm": wb.get("plate_width_mm", sp["web_b_mm"]),
+            "web_t_mm": wb.get("plate_thickness_mm", sp["web_t_mm"]),
+            "web_bolt_type": wb.get("bolt_type", sp["web_bolt_type"]),
+            "web_bolt_rows": wb.get("bolt_rows", sp["web_bolt_rows"]),
+            "web_bolt_cols": wb.get("bolt_cols", sp["web_bolt_cols"]),
+            "web_s_mm": wb.get("bolt_spacing_mm", sp["web_s_mm"]),
+            "web_le_mm": wb.get("bolt_edge_mm", sp["web_le_mm"]),
+            "web_aw_mm": wb.get("weld_aw_mm", sp["web_aw_mm"]),
+        })
+    elif st == "RBS":
+        r = design_rbs(gov_b, design_params, ductility=duc)
+        gm = r.geometry or {}
+        wb = r.web_connection or {}
+        sp.update({
+            "a_mm": gm.get("a_mm", sp["a_mm"]), "b_mm": gm.get("b_mm", sp["b_mm"]), "c_mm": gm.get("c_mm", sp["c_mm"]),
+            "web_mode": wb.get("web_mode", sp["web_mode"]),
+            "web_h_mm": wb.get("plate_height_mm", sp["web_h_mm"]),
+            "web_b_mm": wb.get("plate_width_mm", sp["web_b_mm"]),
+            "web_t_mm": wb.get("plate_thickness_mm", sp["web_t_mm"]),
+            "web_bolt_type": str(wb.get("bolt_type", sp["web_bolt_type"])).split("(")[0],
+            "web_bolt_rows": wb.get("bolt_rows", sp["web_bolt_rows"]),
+            "web_bolt_cols": wb.get("bolt_cols", sp["web_bolt_cols"]),
+            "web_s_mm": wb.get("bolt_spacing_mm", sp["web_s_mm"]),
+            "web_le_mm": wb.get("bolt_edge_mm", sp["web_le_mm"]),
+            "web_aw_mm": wb.get("weld_aw_mm", sp["web_aw_mm"]),
+        })
+    else:
+        r = design_tree_splice(gov_b, design_params, ductility=duc)
+        fl = r.flange_connection or {}
+        wb = r.web_connection or {}
+        sp.update({
+            "plate_steel": "ST52" if "52" in str(fl.get("plate_steel", "")) else "ST37",
+            "stub_length_mm": fl.get("stub_length_mm", sp["stub_length_mm"]),
+            "tp_top_mm": fl.get("tp_top_mm", sp["tp_top_mm"]),
+            "width_top_mm": fl.get("width_top_mm", sp["width_top_mm"]),
+            "tp_bottom_mm": fl.get("tp_bottom_mm", sp["tp_bottom_mm"]),
+            "width_bottom_each_mm": fl.get("width_bottom_each_mm", sp["width_bottom_each_mm"]),
+            "bolt_type": fl.get("bolt_type", sp["bolt_type"]),
+            "rows_per_side": fl.get("rows_per_side", sp["rows_per_side"]),
+            "s_bolt_mm": fl.get("spacing_s_mm", sp["s_bolt_mm"]),
+            "le_bolt_mm": fl.get("edge_le_mm", sp["le_bolt_mm"]),
+            "web_splice_t_mm": wb.get("splice_plate_thickness_mm", sp["web_splice_t_mm"]),
+            "web_splice_h_mm": wb.get("splice_plate_height_mm", sp["web_splice_h_mm"]),
+            "web_bolt_type": wb.get("bolt_type", sp["web_bolt_type"]),
+            "web_bolt_rows": wb.get("bolt_rows_per_side", sp["web_bolt_rows"]),
+            "web_bolt_cols": wb.get("bolt_cols_per_side", sp["web_bolt_cols"]),
+            "web_s_mm": wb.get("bolt_spacing_mm", sp["web_s_mm"]),
+            "web_le_mm": wb.get("bolt_edge_mm", sp["web_le_mm"]),
+            "col_tab_t_mm": wb.get("col_shear_tab_thickness_mm", sp["col_tab_t_mm"]),
+            "col_tab_aw_mm": wb.get("col_shear_tab_weld_mm", sp["col_tab_aw_mm"]),
+        })
+    return sp
 
 
 def apply_custom_rigid_types_to_summary(
@@ -826,7 +965,11 @@ def apply_custom_rigid_types_to_summary(
         if ct.mode == "AS_SPECIFIED":
             gov_res.warnings.insert(0, f"تیپ «{ct.type_id}» در حالت قفل ابعاد مصوب (AS_SPECIFIED) برای خروجی مستقیم CAD و Tekla ثبت شده است.")
 
-        valid_bms = [snap.beams[b] for b in ct.member_ids if b in snap.beams and snap.beams[b].section is not None]
+        valid_bms = [
+            snap.beams[b] for b in ct.member_ids
+            if b in snap.beams and snap.beams[b].section is not None
+            and float(snap.beams[b].section.tf or 0.0) > 1e-4 and float(snap.beams[b].section.tw or 0.0) > 1e-4
+        ]
         if not valid_bms:
             continue
         rep_b = valid_bms[0]

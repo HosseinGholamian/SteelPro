@@ -150,6 +150,12 @@ window.CadWorkbench = (() => {
     if ($('btnThemeLight')) $('btnThemeLight').classList.toggle('active', isLight);
     if ($('btnThemeDark')) $('btnThemeDark').classList.toggle('active', !isLight);
     if (window.Building3D) Building3D.syncTheme();
+    if (window.CustomTypesUI && typeof CustomTypesUI.drawPlan === 'function') CustomTypesUI.drawPlan();
+    if (window.CustomBPEditor && typeof CustomBPEditor.drawPreview === 'function') CustomBPEditor.drawPreview();
+    if (window.CustomRigidEditor && typeof CustomRigidEditor.drawPreview === 'function') CustomRigidEditor.drawPreview();
+    if (window.CustomSimpleWeldedEditor && typeof CustomSimpleWeldedEditor.drawPreview === 'function') CustomSimpleWeldedEditor.drawPreview();
+    if (window.CustomSimpleBoltedEditor && typeof CustomSimpleBoltedEditor.drawPreview === 'function') CustomSimpleBoltedEditor.drawPreview();
+    if (window.CustomMiscEditors && typeof CustomMiscEditors.drawPreview === 'function') CustomMiscEditors.drawPreview();
   }
 
   function toggleThemeMode() {
