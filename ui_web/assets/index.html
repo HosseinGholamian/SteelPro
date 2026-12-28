@@ -149,6 +149,7 @@
         <div class="cad-rgroup">
           <div class="cad-rgroup-btns">
             <button class="nav-btn" data-page="standalone"><svg class="cad-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path class="ic-acc" d="M7 8h10M7 12h6M7 16h8"/></svg><span>استودیوی تکی<br/>(کل ۱۰ ماژول)</span></button>
+            <button class="nav-btn" data-page="custom-types"><svg class="cad-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect class="ic-acc" x="14" y="3" width="7" height="7"/><rect class="ic-acc" x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg><span>تیپ‌بندی روی پلان<br/>(Check / Tekla)</span></button>
             <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('RIGID_MOMENT')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M4 3v18M8 3v18M8 9h13v6H8"/><path class="ic-acc" d="M8 7h8v2H8zM8 15h8v2H8z"/></svg><span>کنترل صلب<br/>WFP/BFP/RBS</span></button>
             <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('SIMPLE_BOLTED')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M5 4v16M9 8h11v8H9"/><circle class="ic-acc" cx="12" cy="10" r="1.2"/><circle class="ic-acc" cx="12" cy="14" r="1.2"/></svg><span>کنترل مفصلی<br/>جوشی / پیچی</span></button>
             <button class="cad-big-btn" onclick="CadWorkbench.openStandalone('BASE_PLATE')"><svg class="cad-svg" viewBox="0 0 24 24"><path d="M8.5 3v12M15.5 3v12"/><rect class="ic-acc" x="3.5" y="15" width="17" height="2.6"/><path d="M2 19h20"/></svg><span>طراحی/کنترل<br/>کف‌ستون</span></button>
@@ -205,6 +206,7 @@
             <summary>طراحی و کنترل مستقل (بدون ETABS)</summary>
             <div class="cad-tree-items">
               <button class="cad-tree-btn" data-page="standalone"><span>استودیوی طراحی و کنترل ناظر</span><span class="cad-tree-badge">FREE</span></button>
+              <button class="cad-tree-btn" data-page="custom-types"><span>تیپ‌بندی دستی روی پلان (نقشه)</span><span class="cad-tree-badge">PLAN</span></button>
             </div>
           </details>
 
@@ -2316,8 +2318,8 @@
           </div>
         </div>
 
-        <!-- ردیف همگام‌سازی مرحله‌ای (فاز ۶-۱: انتخاب چندطبقه‌ای + ۳ حالت امن ارسال + قفل ویرایش دستی) -->
-        <div class="card" style="border-color:rgba(56,189,248,0.45);padding:10px 12px;">
+        <!-- ردیف همگام‌سازی مرحله‌ای (فاز ۶-۳: تم روشن/تیره + ترتیب از پایین به بالا + انتخاب بازه + قفل انتخاب‌شده‌های Tekla) -->
+        <div class="card tk-phased-card">
           <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:10px;">
             <div class="toolbar" style="flex-wrap:wrap;gap:10px;">
               <div class="field"><label>حالت همگام‌سازی Tekla:</label>
@@ -2327,7 +2329,7 @@
                   <option value="REPLACE_SELECTED">🟠 بازسازی کامل فقط طبقات انتخابی</option>
                 </select>
               </div>
-              <label class="chk" style="color:#fbbf24;font-weight:600;" title="قطعاتی که در Tekla ویژگی کاربری SCP_LOCKED=1 دارند هرگز حذف یا بازنویسی نمی‌شوند">
+              <label class="chk tk-lock-chk" title="قطعاتی که در Tekla ویژگی کاربری SCP_LOCKED=1 دارند هرگز حذف یا بازنویسی نمی‌شوند">
                 <input type="checkbox" id="tkRespectLocks" checked /> 🔒 محافظت از قطعات قفل‌شده (SCP_LOCKED=1)
               </label>
               <select id="ifcStoryFilter" style="display:none;"><option value="ALL" selected>ALL</option></select>
@@ -2335,31 +2337,41 @@
               <button class="btn btn-sm btn-outline" onclick="App.selectAllTeklaChecks(false)">☐ لغو انتخاب اتصالات</button>
               <span id="bimClashBadge" class="pill info" style="display:none;">-</span>
             </div>
-            <div id="tkSyncHint" style="font-size:11.5px;color:#34d399;">🔵 فقط طبقات تیک‌خورده آپدیت می‌شوند؛ سایر طبقات و قطعات قفل‌شده (SCP_LOCKED=1) کاملاً دست‌نخورده می‌مانند.</div>
+            <div id="tkSyncHint" class="tk-sync-hint mode-update">🔵 فقط طبقات تیک‌خورده آپدیت می‌شوند؛ سایر طبقات و قطعات قفل‌شده (SCP_LOCKED=1) کاملاً دست‌نخورده می‌مانند.</div>
           </div>
-          <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
-            <span style="font-size:11.5px;font-weight:700;color:#7dd3fc;">🏢 انتخاب چندطبقه‌ای فازبندی (مثلاً اول طبقات ۱ تا ۳، بعد ۴ و ۵):</span>
+
+          <div class="tk-divider-row">
+            <span class="tk-sec-lbl">🏢 انتخاب چندطبقه‌ای فازبندی (از پایین به بالا — Shift+کلیک برای بازه):</span>
+            <span id="tkStoryCountBadge" class="pill info">۰ طبقه</span>
             <button class="btn btn-sm btn-outline" onclick="App.setTeklaStoriesPreset('ALL')">همه طبقات</button>
             <button class="btn btn-sm btn-outline" onclick="App.setTeklaStoriesPreset('FIRST3')">۳ طبقه اول</button>
+            <button class="btn btn-sm btn-primary" onclick="App.setTeklaStoriesPreset('NEXT3')" title="انتخاب خودکار ۳ طبقه بعدی بالای آخرین طبقه انتخاب‌شده">⬆ فاز بعدی (+۳ طبقه)</button>
             <button class="btn btn-sm btn-outline" onclick="App.setTeklaStoriesPreset('NONE')">پاک کردن</button>
-            <div id="tkStoryChips" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+            <div class="field"><label>از:</label><select id="tkRangeFrom" style="width:118px;"></select></div>
+            <div class="field"><label>تا:</label><select id="tkRangeTo" style="width:118px;"></select></div>
+            <button class="btn btn-sm btn-outline" onclick="App.applyTeklaStoryRange()">✔ اعمال بازه</button>
+            <div id="tkStoryChips" class="tk-story-chips">
               <span style="font-size:11px;color:var(--muted);">ابتدا مدل ETABS را استخراج یا Snapshot بارگذاری کنید...</span>
             </div>
           </div>
-          <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.18);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+
+          <div class="tk-divider-row" style="justify-content:space-between;">
             <div class="toolbar" style="flex-wrap:wrap;gap:6px;">
-              <span style="font-size:11.5px;font-weight:700;color:#fbbf24;">🛡️ محافظت از اصلاحات دستی در Tekla (فاز ۶-۲):</span>
-              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('SCAN')">🔎 اسکن اصلاحات دستی در Tekla</button>
-              <button class="btn btn-sm btn-warn" onclick="App.scanTeklaManualEdits('LOCK_MODIFIED')">🔒 قفل خودکار اصلاحات دستی</button>
-              <button class="btn btn-sm btn-primary" onclick="App.scanTeklaManualEdits('LOCK_STORIES')">🛡️ قفل کل طبقات انتخابی</button>
-              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('UNLOCK_STORIES')">🔓 باز کردن قفل طبقات انتخابی</button>
+              <span class="tk-guard-lbl">🛡️ محافظت از اصلاحات دستی در Tekla:</span>
+              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('SCAN')">🔎 اسکن اصلاحات دستی</button>
+              <button class="btn btn-sm btn-warn" onclick="App.scanTeklaManualEdits('LOCK_MODIFIED')">🔒 قفل خودکار اصلاحات</button>
+              <button class="btn btn-sm btn-primary" onclick="App.scanTeklaManualEdits('LOCK_STORIES')">🛡️ قفل طبقات انتخابی</button>
+              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('UNLOCK_STORIES')">🔓 بازکردن قفل طبقات</button>
+              <button class="btn btn-sm btn-warn" onclick="App.scanTeklaManualEdits('LOCK_SELECTED')" title="قفل کردن دقیق قطعاتی که هم‌اکنون در پنجره Tekla انتخاب کرده‌اید">📌 قفل انتخاب‌شده‌های Tekla</button>
+              <button class="btn btn-sm btn-outline" onclick="App.scanTeklaManualEdits('UNLOCK_SELECTED')">بازکردن انتخاب‌شده‌ها</button>
             </div>
             <span id="tkAuditBadge" class="pill info" style="display:none;">-</span>
           </div>
-          <div id="tkAuditBox" style="display:none;margin-top:8px;padding:8px 10px;border:1px solid rgba(251,191,36,0.38);border-radius:8px;background:rgba(15,23,42,0.72);max-height:220px;overflow:auto;">
+
+          <div id="tkAuditBox" class="tk-audit-box">
             <div id="tkAuditStoriesBar" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;font-size:11px;"></div>
             <table style="width:100%;font-size:11px;border-collapse:collapse;">
-              <thead><tr style="color:#fcd34d;border-bottom:1px solid rgba(148,163,184,0.25);">
+              <thead><tr>
                 <th>شناسه عضو</th><th>نام در Tekla</th><th>طبقه</th><th>پروفیل Tekla / مرجع</th><th>تغییر هندسی (mm)</th><th>نوع تغییر دستی</th><th>قفل</th>
               </tr></thead>
               <tbody id="tkAuditTbody"></tbody>
@@ -2487,6 +2499,96 @@
         </div>
       </section>
 
+
+      <!-- ==================== صفحه ۰۰ب: تیپ‌بندی تعاملی روی پلان و کنترل نقشه (فاز ۷-۱) ==================== -->
+      <section id="page-custom-types" class="page">
+        <div class="page-header">
+          <div>
+            <div class="page-title">تیپ‌بندی تعاملی روی پلان و ورود مشخصات مصوب (Check + CAD/Tekla)</div>
+            <div class="page-sub">انتخاب مستقیم ستون‌ها و تیرها روی پلان (کلیک، کادر انتخاب یا فیلتر)، نسبت دادن به تیپ دلخواه و سوئیچ بین «کنترل با ETABS» یا «قفل ابعاد مصوب برای اتوکد و تکلا»</div>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-outline" onclick="CustomTypesUI.loadJsonDialog()">📂 بارگذاری تیپ‌ها (JSON)</button>
+            <button class="btn btn-primary" onclick="CustomTypesUI.saveJsonDialog()">💾 ذخیره فایل تیپ‌ها (JSON)</button>
+            <button class="btn btn-outline" onclick="CustomTypesUI.reloadPlan(true)">🔄 بازخوانی پلان</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div id="ctCatTabs" class="subtabs" style="flex-wrap:wrap;margin-bottom:10px;"></div>
+
+          <div class="ct-workspace">
+            <!-- ستون چپ/وسط: پلان ۲بعدی تعاملی و فیلتر انتخاب سریع -->
+            <div>
+              <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+                <div class="field"><label>طبقه:</label><select id="ctStorySelect" style="width:155px;" onchange="CustomTypesUI.onStoryChange()"></select></div>
+                <div class="field"><label>مقطع:</label><select id="ctFilterSection" style="width:130px;"><option value="ALL">همه مقاطع</option></select></div>
+                <div class="field" id="ctFilterPinWrap" style="display:none;"><label>اتصال:</label>
+                  <select id="ctFilterPin" style="width:92px;">
+                    <option value="ALL">همه</option>
+                    <option value="FIXED">گیردار</option>
+                    <option value="PINNED">مفصلی</option>
+                  </select>
+                </div>
+                <label class="chk" id="ctFilterBaseWrap"><input type="checkbox" id="ctFilterBaseOnly" checked /> فقط ستون پایه</label>
+                <label class="chk"><input type="checkbox" id="ctFilterUnassigned" /> فقط بدون تیپ</label>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.applyFilterSelect('STORY')">🎯 انتخاب در این طبقه</button>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.applyFilterSelect('ALL')">🏢 انتخاب در کل سازه</button>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.fitPlan()">⛶ Fit</button>
+              </div>
+
+              <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;justify-content:space-between;">
+                <div class="toolbar" style="gap:6px;flex-wrap:wrap;">
+                  <span id="ctSelCount" class="pill info">انتخاب‌شده: 0</span>
+                  <span id="ctActiveTypeBadge" class="pill info">تیپ فعال: -</span>
+                  <span id="ctCoverageBadge" class="pill info">پوشش تیپ‌بندی: 0 / 0</span>
+                </div>
+                <div class="toolbar" style="gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-sm btn-success" onclick="CustomTypesUI.assignSelectedToActive()">➕ انتساب به تیپ فعال</button>
+                  <button class="btn btn-sm btn-warn" onclick="CustomTypesUI.unassignSelected()">✖ لغو انتساب</button>
+                  <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.clearSelection()">پاک کردن انتخاب</button>
+                </div>
+              </div>
+
+              <div class="ct-canvas-wrap">
+                <canvas id="ctPlanCanvas"></canvas>
+                <div id="ctPlanEmpty" class="ct-plan-empty">ابتدا در منوی ۱ مدل ETABS را استخراج یا Snapshot آفلاین بارگذاری کنید.</div>
+              </div>
+              <div id="ctPlanHover" class="ct-hover-bar">کلیک: انتخاب/لغو | درگ چپ: کادر انتخاب (Shift افزودن / Alt کم‌کردن) | درگ راست: جابه‌جایی | اسکرول: زوم</div>
+            </div>
+
+            <!-- ستون راست: مدیریت تیپ‌ها و پنل مشخصات اجرایی -->
+            <div>
+              <div class="card" style="margin:0;padding:10px 12px;">
+                <div class="card-title" style="margin-bottom:8px;">
+                  <span>تعریف / ویرایش تیپ</span>
+                  <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.prepareNewType(true)">➕ تیپ جدید</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+                  <div class="field"><label>نام تیپ:</label><input type="text" id="ctFormTypeId" class="ltr" placeholder="BP-T1" style="width:100%;" /></div>
+                  <div class="field"><label>رنگ روی پلان:</label><input type="color" id="ctFormColor" value="#0284c7" style="width:52px;height:28px;padding:1px;" /></div>
+                  <div class="field" style="grid-column:span 2;"><label>نوع / زیرتیپ:</label><select id="ctFormSubType" style="width:100%;"></select></div>
+                  <div class="field" style="grid-column:span 2;"><label>حالت اجرا:</label>
+                    <select id="ctFormMode" style="width:100%;">
+                      <option value="CHECK">🔍 کنترل آیین‌نامه‌ای تحت نیروهای ETABS (Check)</option>
+                      <option value="AS_SPECIFIED">🔒 قفل ابعاد مصوب برای خروجی مستقیم CAD و Tekla</option>
+                    </select>
+                  </div>
+                  <div class="field" style="grid-column:span 2;"><label>توضیحات:</label><input type="text" id="ctFormNotes" placeholder="مثلاً تیپ نقشه مصوب دفتر طراح..." style="width:100%;" /></div>
+                </div>
+                <div style="margin-top:8px;display:flex;gap:6px;">
+                  <button class="btn btn-primary btn-sm" style="flex:1;" onclick="CustomTypesUI.saveTypeForm()">💾 ذخیره تیپ</button>
+                </div>
+
+                <div style="margin-top:10px;font-size:11.5px;font-weight:700;color:var(--accent);">فهرست تیپ‌های این خانواده:</div>
+                <div id="ctTypesList" class="ct-types-list"></div>
+
+                <div id="ctSpecEditorSlot" class="ct-spec-slot"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- ==================== صفحه ۰۰: استودیوی طراحی و کنترل تکی (بدون نیاز به ETABS) ==================== -->
       <section id="page-standalone" class="page">
@@ -2674,6 +2776,9 @@
 <script src="column_splice_3d.js"></script>
 <script src="column_splice_ui.js"></script>
 <script src="standalone_ui.js"></script>
+<script src="custom_types_ui.js"></script>
+<script src="custom_bp_editor.js"></script>
+<script src="custom_rigid_editor.js"></script>
 <script src="building_3d.js"></script>
 <script src="cad_workbench.js"></script>
 <script src="app.js"></script>

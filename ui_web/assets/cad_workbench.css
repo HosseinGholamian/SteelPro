@@ -804,3 +804,243 @@ body.light .b3d-stats-badge { background: rgba(255, 255, 255, 0.88); }
   border-radius: 2px; padding: 2px 6px; font-size: 10.5px;
 }
 .etabs-prop-kv b { color: var(--accent); font-family: var(--mono); }
+/* ==================== فاز ۶-۳: استایل تطبیق‌پذیر تم روشن و تیره برای همگام‌سازی مرحله‌ای Tekla ==================== */
+.tk-phased-card {
+  border-color: var(--accent) !important;
+  padding: 10px 12px;
+}
+.tk-sec-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.tk-lock-chk {
+  font-weight: 700;
+  color: #f59e0b;
+}
+body.light .tk-lock-chk {
+  color: #b45309;
+}
+.tk-guard-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f59e0b;
+}
+body.light .tk-guard-lbl {
+  color: #b45309;
+}
+.tk-sync-hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.tk-sync-hint.mode-append {
+  color: #34d399;
+}
+body.light .tk-sync-hint.mode-append {
+  color: #047857;
+}
+.tk-sync-hint.mode-replace {
+  color: #f59e0b;
+}
+body.light .tk-sync-hint.mode-replace {
+  color: #b45309;
+}
+.tk-sync-hint.mode-update {
+  color: #38bdf8;
+}
+body.light .tk-sync-hint.mode-update {
+  color: #0369a1;
+}
+.tk-divider-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.tk-story-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  width: 100%;
+  margin-top: 4px;
+}
+.tk-story-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.tk-story-chip:hover {
+  border-color: var(--accent);
+}
+.tk-story-chip.is-checked {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+body.light .tk-story-chip {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+body.light .tk-story-chip.is-checked {
+  background: #e0f2fe;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+.tk-story-chip input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+.tk-audit-box {
+  display: none;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-2);
+  color: var(--text);
+  max-height: 230px;
+  overflow: auto;
+}
+.tk-audit-box thead tr {
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+}
+.tk-audit-box td, .tk-audit-box th {
+  padding: 4px 6px;
+}
+/* ==================== فاز ۷-۱: استایل تیپ‌بندی دستی روی پلان (تم روشن و تیره) ==================== */
+.ct-workspace {
+  display: grid;
+  grid-template-columns: 1.45fr 0.95fr;
+  gap: 12px;
+  align-items: start;
+}
+.ct-canvas-wrap {
+  position: relative;
+  height: 520px;
+  min-height: 440px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--card-2);
+}
+#ctPlanCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.ct-plan-empty {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--card-2);
+}
+.ct-hover-bar {
+  margin-top: 6px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 11.5px;
+  min-height: 28px;
+}
+.ct-types-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 285px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.ct-type-item {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.ct-type-item:hover {
+  border-color: var(--accent);
+}
+.ct-type-item.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.ct-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.35);
+  flex-shrink: 0;
+}
+.ct-spec-slot {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px dashed var(--border-hi, var(--border));
+  border-radius: 8px;
+  background: var(--card-2);
+  color: var(--text);
+}
+/* ==================== فاز ۷-۲: استایل ادیتور مختصات (0,0) کف‌ستون ==================== */
+.ctbp-grid4 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 6px;
+}
+.ctbp-preview-wrap {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+}
+.ctbp-root table th, .ctbp-root table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}
+/* ==================== فاز ۷-۳: استایل ادیتور اتصالات صلب دستی ==================== */
+.ctrg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px 6px;
+}
+.ctrg-sec {
+  margin: 7px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+.ctrg-root table th, .ctrg-root table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border);
+}

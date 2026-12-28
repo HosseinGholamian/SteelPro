@@ -241,6 +241,7 @@ class BasePlateDesignResult:
     stiffener_thk_mm: float = 0.0
     stiffener_y_positions_mm: List[float] = field(default_factory=list)
     stiffener_x_positions_mm: List[float] = field(default_factory=list)
+    custom_stiffener_segments_mm: List[Dict[str, float]] = field(default_factory=list)
     stiffener_panel_mu_max: float = 0.0     # kN·mm/mm
     stiffener_dcr_plate: float = 0.0
     stiffener_dcr_shear: float = 0.0

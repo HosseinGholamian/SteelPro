@@ -18,9 +18,11 @@ window.CadWorkbench = (() => {
     bom: 'rtab-export',
     tekla: 'rtab-export',
     standalone: 'rtab-standalone',
+    'custom-types': 'rtab-standalone',
   };
 
   const QUICK_COMMANDS = [
+    { label: 'تیپ‌بندی دستی روی پلان و کنترل نقشه (Plan Typifier — Check / Tekla)', keys: 'custom types plan typifier تیپ بندی پلان نقشه مصوب کنترل', tag: 'PLAN', run: () => openPage('custom-types') },
     { label: 'استودیوی طراحی و کنترل تکی ناظر (بدون ETABS — کل ۱۰ ماژول)', keys: 'standalone manual check ناظر کنترل تکی بدون ایتبس', tag: 'CHECK', run: () => openStandalone('RIGID_MOMENT') },
     { label: 'اتصال به ETABS و نگاشت بارها', keys: 'etabs connect load mapping اتصال بار', tag: 'MODEL', run: () => openPage('connect') },
     { label: 'بارگذاری Snapshot آفلاین (JSON)', keys: 'snapshot json open load باز کردن', tag: 'FILE', run: () => { openPage('connect'); if (window.App) App.loadSnapshot(); } },

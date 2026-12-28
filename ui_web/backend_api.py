@@ -3366,3 +3366,258 @@ class SteelConnBridgeAPI:
             return _ok({"path": str(Path(out).resolve())})
         except Exception as exc:
             return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۱: هسته تیپ‌بندی دستی روی پلان (Custom Types & Plan Selection)
+    # ==========================================================================
+    def _get_custom_types_registry(self) -> Any:
+        from core.custom_types import CustomTypeRegistry, default_sidecar_path
+        cur_key = ""
+        if self.snapshot is not None:
+            cur_key = f"{getattr(self.snapshot, 'model_filename', '')}|{len(self.snapshot.columns)}|{len(self.snapshot.beams)}"
+        reg = getattr(self, "_custom_types_registry", None)
+        if reg is not None and getattr(self, "_custom_types_model_key", "") == cur_key:
+            return reg
+        sp = default_sidecar_path(self.snapshot, self.config.project_name)
+        if sp.exists():
+            try:
+                reg = CustomTypeRegistry.load_json(sp)
+            except Exception:
+                reg = CustomTypeRegistry(
+                    project_name=self.config.project_name,
+                    model_filename=str(getattr(self.snapshot, "model_filename", "") or ""),
+                )
+        else:
+            reg = CustomTypeRegistry(
+                project_name=self.config.project_name,
+                model_filename=str(getattr(self.snapshot, "model_filename", "") or ""),
+            )
+        self._custom_types_registry = reg
+        self._custom_types_model_key = cur_key
+        return reg
+
+    def _autosave_custom_types(self) -> None:
+        try:
+            from core.custom_types import default_sidecar_path
+            reg = self._get_custom_types_registry()
+            reg.save_json(default_sidecar_path(self.snapshot, self.config.project_name))
+        except Exception:
+            pass
+
+    def ct_get_plan_data(self, story: str = "", category: str = "BASE_PLATE") -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _ok({"has_snapshot": False})
+            from core.custom_types import build_plan_view_data
+            reg = self._get_custom_types_registry()
+            return _ok(build_plan_view_data(self.snapshot, reg, story=story, category=category))
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_save_type(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            d = dict(payload or {})
+            reg = self._get_custom_types_registry()
+            spec = reg.create_or_update(
+                category=str(d.get("category", "BASE_PLATE")),
+                type_id=str(d.get("type_id", "")),
+                sub_type=str(d.get("sub_type", "")),
+                mode=str(d.get("mode", "CHECK")),
+                color=str(d.get("color", "")),
+                notes=str(d.get("notes", "")),
+                spec=d.get("spec") if "spec" in d else None,
+                old_type_id=str(d.get("old_type_id", "")),
+            )
+            self._autosave_custom_types()
+            return _ok(spec.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_delete_type(self, type_id: str) -> Dict[str, Any]:
+        try:
+            reg = self._get_custom_types_registry()
+            ok = reg.delete_type(type_id)
+            self._autosave_custom_types()
+            return _ok({"deleted": ok, "type_id": type_id})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_set_type_mode(self, type_id: str, mode: str) -> Dict[str, Any]:
+        try:
+            reg = self._get_custom_types_registry()
+            spec = reg.set_mode(type_id, mode)
+            self._autosave_custom_types()
+            return _ok(spec.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_assign_members(self, type_id: str, member_ids: List[str], exclusive: bool = True) -> Dict[str, Any]:
+        try:
+            reg = self._get_custom_types_registry()
+            res = reg.assign_members(type_id, member_ids or [], exclusive_in_category=bool(exclusive))
+            self._autosave_custom_types()
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_unassign_members(self, member_ids: List[str], category: str = "", type_id: str = "") -> Dict[str, Any]:
+        try:
+            reg = self._get_custom_types_registry()
+            removed = reg.unassign_members(member_ids or [], category=category or None, type_id=type_id or "")
+            self._autosave_custom_types()
+            return _ok({"removed": removed})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_select_by_filter(self, flt: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from core.custom_types import select_members_by_filter
+            d = dict(flt or {})
+            reg = self._get_custom_types_registry()
+            ids = select_members_by_filter(
+                self.snapshot,
+                category=str(d.get("category", "BASE_PLATE")),
+                story=str(d.get("story", "ALL")),
+                section=str(d.get("section", "ALL")),
+                pin_status=str(d.get("pin_status", "ALL")),
+                direction=str(d.get("direction", "ALL")),
+                base_only=bool(d.get("base_only", False)),
+                unassigned_only=bool(d.get("unassigned_only", False)),
+                registry=reg,
+            )
+            return _ok({"member_ids": ids, "count": len(ids)})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_save_json_dialog(self) -> Dict[str, Any]:
+        try:
+            reg = self._get_custom_types_registry()
+            fpath = self._save_file_dialog(f"{self.config.project_name}_custom_types.json", ("JSON Files (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".json"):
+                fpath = str(fpath) + ".json"
+            out = reg.save_json(fpath)
+            self.log.info(f"✔ فایل تیپ‌بندی دستی ذخیره شد ({len(reg.types)} تیپ): {out}")
+            return _ok({"path": str(Path(out).resolve()), "types_count": len(reg.types)})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_load_json_dialog(self) -> Dict[str, Any]:
+        try:
+            from core.custom_types import CustomTypeRegistry
+            fpath = self._open_file_dialog("بارگذاری فایل تیپ‌بندی دستی (JSON)", ("JSON Files (*.json)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            reg = CustomTypeRegistry.load_json(fpath)
+            self._custom_types_registry = reg
+            self._autosave_custom_types()
+            self.log.info(f"✔ فایل تیپ‌بندی دستی بارگذاری شد ({len(reg.types)} تیپ): {fpath}")
+            return _ok({"path": str(Path(fpath).resolve()), "types_count": len(reg.types)})
+        except Exception as exc:
+            return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۲: کنترل دسته‌ای و تزریق تیپ‌های دستی کف‌ستون با مختصات (0,0) به DXF و Tekla
+    # ==========================================================================
+    def ct_check_bp_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_base_plate import evaluate_custom_base_plate_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            ev = evaluate_custom_base_plate_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            out = {
+                "type_id": ev["type_id"],
+                "mode": ev["mode"],
+                "spec": ev["spec"],
+                "audit": ev["audit"],
+                "member_results": ev["member_results"],
+                "governing_checks": ev["governing_checks"],
+                "warnings": ev["warnings"],
+            }
+            self.log.info(
+                f"🔍 کنترل تیپ دستی کف‌ستون «{tid}»: {ev['audit']['ok_count']}/{ev['audit']['checked_count']} قبول | "
+                f"Max D/C={ev['audit']['max_dcr']} | بحرانی={ev['audit']['governing_label']}"
+            )
+            return _ok(out)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_bp_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_base_plate import apply_custom_base_plates_to_summary
+            reg = self._get_custom_types_registry()
+            summary, info = apply_custom_base_plates_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.base_plate_summary
+            )
+            self.base_plate_summary = summary
+            self._autosave_custom_types()
+            self.log.info(
+                f"🚀 {len(info['applied_custom_types'])} تیپ دستی کف‌ستون ({info['custom_columns_count']} ستون) "
+                f"روی پروژه اعمال شد — خروجی DXF و Tekla آماده است."
+            )
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۳: کنترل دسته‌ای و تزریق تیپ‌های دستی اتصالات صلب (WFP/BFP/RBS/Tree)
+    # ==========================================================================
+    def ct_check_rigid_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_rigid_moment import evaluate_custom_rigid_type
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            if spec_override is not None:
+                ct.spec = dict(spec_override)
+            ev = evaluate_custom_rigid_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            ct.spec = dict(ev["spec"])
+            self._autosave_custom_types()
+            out = {
+                "type_id": ev["type_id"], "sub_type": ev["sub_type"], "mode": ev["mode"],
+                "spec": ev["spec"], "audit": ev["audit"],
+                "member_results": ev["member_results"],
+                "governing_checks": ev["governing_checks"],
+                "warnings": ev["warnings"],
+            }
+            self.log.info(
+                f"🔍 کنترل تیپ دستی صلب «{tid}» ({ev['sub_type']}): {ev['audit']['ok_count']}/{ev['audit']['checked_count']} قبول | "
+                f"Max D/C={ev['audit']['max_dcr']} | بحرانی={ev['audit']['governing_label']}"
+            )
+            return _ok(out)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_rigid_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_rigid_moment import apply_custom_rigid_types_to_summary
+            reg = self._get_custom_types_registry()
+            summary, info = apply_custom_rigid_types_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.typ_summary
+            )
+            self.typ_summary = summary
+            self._autosave_custom_types()
+            self.log.info(
+                f"🚀 {len(info['applied_custom_types'])} تیپ دستی اتصال صلب ({info['custom_beams_count']} تیر) "
+                f"روی پروژه اعمال شد — خروجی DXF و Tekla آماده است."
+            )
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)

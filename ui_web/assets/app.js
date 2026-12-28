@@ -96,6 +96,7 @@ window.App = (() => {
         if (key === 'baseplate' && window.BasePlateUI) BasePlateUI.onPageOpen();
         if (key === 'colsplice' && window.ColumnSpliceUI) ColumnSpliceUI.onPageOpen();
         if (key === 'standalone' && window.StandaloneUI) StandaloneUI.onPageOpen();
+        if (key === 'custom-types' && window.CustomTypesUI) CustomTypesUI.onPageOpen();
         if (window.CadWorkbench) CadWorkbench.syncNavUI(key);
       });
     });
@@ -1438,7 +1439,11 @@ window.App = (() => {
     }, 320);
   }
   async function runBimClashCheck() {
-    const sf = $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL';
+    const stInfo = _getSelectedTeklaStories();
+    let sf = $('ifcStoryFilter') ? $('ifcStoryFilter').value : 'ALL';
+    if (stInfo && stInfo.all && stInfo.all.length > 0 && stInfo.picked.length > 0) {
+      sf = (stInfo.picked.length < stInfo.all.length) ? stInfo.picked.join(',') : 'ALL';
+    }
     const d = await callApi('run_bim_clash_check', [sf], 'در حال اسکن تداخل‌های سه‌بعدی و ناحیه حفاظت‌شده...');
     if (!d) return;
     const bdg = $('bimClashBadge');
@@ -1531,18 +1536,21 @@ window.App = (() => {
     });
   }
 
+  let _lastTeklaChipIdx = -1;
+
   function onTeklaSyncModeChange() {
     const mode = $('tkSyncMode') ? $('tkSyncMode').value : 'UPDATE_UNLOCKED';
     const hint = $('tkSyncHint');
     if (!hint) return;
+    hint.style.color = '';
     if (mode === 'APPEND_ONLY') {
-      hint.style.color = '#4ade80';
+      hint.className = 'tk-sync-hint mode-append';
       hint.textContent = '🟢 حالت امن افزودن (APPEND_ONLY): صفر حذف از مدل باز Tekla؛ بهترین حالت پس از اصلاحات دستی روی طبقات قبلی برای افزودن طبقات جدید.';
     } else if (mode === 'REPLACE_SELECTED') {
-      hint.style.color = '#fbbf24';
+      hint.className = 'tk-sync-hint mode-replace';
       hint.textContent = '🟠 بازسازی طبقات انتخابی (REPLACE_SELECTED): فقط اتصالات/جزئیات طبقات تیک‌خورده بازسازی می‌شوند؛ سایر طبقات ۱۰۰٪ دست‌نخورده می‌مانند.';
     } else {
-      hint.style.color = '#38bdf8';
+      hint.className = 'tk-sync-hint mode-update';
       hint.textContent = '🔵 فقط طبقات تیک‌خورده آپدیت می‌شوند؛ سایر طبقات و قطعات قفل‌شده (SCP_LOCKED=1) کاملاً دست‌نخورده می‌مانند.';
     }
   }
@@ -1563,8 +1571,18 @@ window.App = (() => {
   }
 
   function _syncHiddenStoryFilter() {
-    const sel = $('ifcStoryFilter');
+    const cbs = [...document.querySelectorAll('#tkStoryChips input[type="checkbox"][data-story]')];
+    cbs.forEach((cb) => {
+      const lbl = cb.closest('label.tk-story-chip');
+      if (lbl) lbl.classList.toggle('is-checked', Boolean(cb.checked));
+    });
     const info = _getSelectedTeklaStories();
+    const cntEl = $('tkStoryCountBadge');
+    if (cntEl && info && info.all) {
+      cntEl.textContent = `انتخاب‌شده: ${info.picked.length} از ${info.all.length} طبقه`;
+      cntEl.className = 'pill ' + (info.picked.length === 0 ? 'warn' : (info.picked.length === info.all.length ? 'ok' : 'info'));
+    }
+    const sel = $('ifcStoryFilter');
     if (!sel || !info || !info.all) return;
     if (info.picked.length === 0 || info.picked.length === info.all.length) {
       sel.value = 'ALL';
@@ -1576,11 +1594,32 @@ window.App = (() => {
   function setTeklaStoriesPreset(preset) {
     const cbs = [...document.querySelectorAll('#tkStoryChips input[type="checkbox"][data-story]')];
     if (!cbs.length) return;
-    cbs.forEach((cb, idx) => {
-      if (preset === 'ALL') cb.checked = true;
-      else if (preset === 'NONE') cb.checked = false;
-      else if (preset === 'FIRST3') cb.checked = (idx < 3);
-    });
+    if (preset === 'NEXT3') {
+      let lastIdx = -1;
+      cbs.forEach((cb, i) => { if (cb.checked) lastIdx = i; });
+      const start = (lastIdx < 0 || lastIdx >= cbs.length - 1) ? 0 : (lastIdx + 1);
+      const end = Math.min(cbs.length - 1, start + 2);
+      cbs.forEach((cb, i) => { cb.checked = (i >= start && i <= end); });
+      if ($('tkRangeFrom')) $('tkRangeFrom').value = String(start);
+      if ($('tkRangeTo')) $('tkRangeTo').value = String(end);
+    } else {
+      cbs.forEach((cb, idx) => {
+        if (preset === 'ALL') cb.checked = true;
+        else if (preset === 'NONE') cb.checked = false;
+        else if (preset === 'FIRST3') cb.checked = (idx < 3);
+      });
+    }
+    _syncHiddenStoryFilter();
+  }
+
+  function applyTeklaStoryRange() {
+    const cbs = [...document.querySelectorAll('#tkStoryChips input[type="checkbox"][data-story]')];
+    if (!cbs.length) return;
+    const i1 = parseInt($('tkRangeFrom') ? $('tkRangeFrom').value : '0', 10) || 0;
+    const i2 = parseInt($('tkRangeTo') ? $('tkRangeTo').value : String(cbs.length - 1), 10) || 0;
+    const lo = Math.min(i1, i2);
+    const hi = Math.max(i1, i2);
+    cbs.forEach((cb, idx) => { cb.checked = (idx >= lo && idx <= hi); });
     _syncHiddenStoryFilter();
   }
 
@@ -1690,24 +1729,52 @@ window.App = (() => {
   }
 
   function _populateIfcStories(stories) {
+    // _get_sorted_stories از بالا به پایین (بام تا پایه) می‌آید؛ برای فازبندی اجرا در Tekla از پایین به بالا (طبقه اول تا آخر) نمایش می‌دهیم
+    const bottomUp = Array.isArray(stories) ? [...stories].reverse() : [];
     const sel = $('ifcStoryFilter');
-    if (sel && Array.isArray(stories)) {
+    if (sel && bottomUp.length) {
       const prev = sel.value || 'ALL';
       sel.innerHTML = '<option value="ALL">کل ساختمان (همه طبقات)</option>' +
-        stories.map((s) => `<option value="${s}">فقط طبقه ${s}</option>`).join('');
+        bottomUp.map((s) => `<option value="${s}">فقط طبقه ${s}</option>`).join('');
       if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
     }
+    const rFrom = $('tkRangeFrom');
+    const rTo = $('tkRangeTo');
+    if (rFrom && rTo && bottomUp.length) {
+      const optHtml = bottomUp.map((s, i) => `<option value="${i}">${i + 1}. ${s}</option>`).join('');
+      rFrom.innerHTML = optHtml;
+      rTo.innerHTML = optHtml;
+      rFrom.value = '0';
+      rTo.value = String(Math.min(2, bottomUp.length - 1));
+    }
     const chips = $('tkStoryChips');
-    if (chips && Array.isArray(stories) && stories.length) {
+    if (chips && bottomUp.length) {
       const prevChecked = new Set(
         [...chips.querySelectorAll('input[type="checkbox"][data-story]:checked')].map((el) => el.getAttribute('data-story'))
       );
       const keepPrev = prevChecked.size > 0;
-      chips.innerHTML = stories.map((s) => {
-        const chk = keepPrev ? (prevChecked.has(s) ? 'checked' : '') : 'checked';
-        return `<label class="chk" style="padding:2px 8px;border:1px solid rgba(56,189,248,0.35);border-radius:14px;background:rgba(15,23,42,0.6);font-size:11.5px;cursor:pointer;"><input type="checkbox" data-story="${s}" ${chk} onchange="App.onTeklaStoryChipChange()"/> ${s}</label>`;
+      chips.innerHTML = bottomUp.map((s, idx) => {
+        const isChk = keepPrev ? prevChecked.has(s) : true;
+        return `<label class="tk-story-chip ${isChk ? 'is-checked' : ''}" data-idx="${idx}" onclick="App.onTeklaStoryChipClick(event, ${idx})"><input type="checkbox" data-story="${s}" data-idx="${idx}" ${isChk ? 'checked' : ''} onchange="App.onTeklaStoryChipChange()"/> <span class="ltr">${s}</span></label>`;
       }).join('');
+      _lastTeklaChipIdx = -1;
+      _syncHiddenStoryFilter();
     }
+  }
+
+  function onTeklaStoryChipClick(ev, idx) {
+    if (ev && ev.shiftKey && _lastTeklaChipIdx >= 0 && _lastTeklaChipIdx !== idx) {
+      const cbs = [...document.querySelectorAll('#tkStoryChips input[type="checkbox"][data-story]')];
+      const curCb = cbs[idx];
+      const targetVal = curCb ? curCb.checked : true;
+      const lo = Math.min(_lastTeklaChipIdx, idx);
+      const hi = Math.max(_lastTeklaChipIdx, idx);
+      for (let i = lo; i <= hi; i++) {
+        if (cbs[i]) cbs[i].checked = targetVal;
+      }
+      _syncHiddenStoryFilter();
+    }
+    _lastTeklaChipIdx = idx;
   }
 
   function onTeklaStoryChipChange() {
@@ -1729,6 +1796,8 @@ window.App = (() => {
       LOCK_MODIFIED: 'در حال شناسایی و قفل خودکار قطعات ویرایش‌شده در Tekla...',
       LOCK_STORIES: 'در حال قفل کردن کل طبقات انتخابی در Tekla (SCP_LOCKED=1)...',
       UNLOCK_STORIES: 'در حال باز کردن قفل طبقات انتخابی در Tekla...',
+      LOCK_SELECTED: 'در حال قفل کردن قطعات انتخاب‌شده در پنجره باز Tekla...',
+      UNLOCK_SELECTED: 'در حال باز کردن قفل قطعات انتخاب‌شده در پنجره باز Tekla...',
     };
     const d = await callApi('scan_or_lock_tekla_edits', [action, selStories], labels[action] || labels.SCAN);
     if (!d) return;
@@ -1770,7 +1839,7 @@ window.App = (() => {
             <td>${(it.reasons || []).map((r) => reasonFa[r] || r).join(' + ')}</td>
             <td><span class="pill ${it.is_locked ? 'warn' : 'info'}">${it.is_locked ? '🔒 قفل' : 'آزاد'}</span></td>
           </tr>`).join('')
-        : '<tr><td colspan="7" style="text-align:center;color:#4ade80;">✔ هیچ اختلاف دستی نسبت به مدل مرجع روی اعضای اسکلت در Tekla شناسایی نشد.</td></tr>';
+        : '<tr><td colspan="7" style="text-align:center;color:var(--ok, #16a34a);font-weight:600;">✔ هیچ اختلاف دستی نسبت به مدل مرجع روی اعضای اسکلت در Tekla شناسایی نشد.</td></tr>';
     }
 
     if (action === 'LOCK_MODIFIED') {
@@ -1779,6 +1848,18 @@ window.App = (() => {
       toast(`🛡️ طبقات انتخابی در Tekla قفل شدند (+${d.newly_locked || 0} قطعه قفل جدید | جمع قفل‌ها: ${d.total_locked || 0}).`);
     } else if (action === 'UNLOCK_STORIES') {
       toast(`🔓 قفل طبقات انتخابی برداشته شد (${d.newly_unlocked || 0} قطعه آزاد شد).`);
+    } else if (action === 'LOCK_SELECTED') {
+      if (!d.selected_in_tekla) {
+        toast('هیچ قطعه‌ای در پنجره Tekla انتخاب نشده است! ابتدا قطعات موردنظر را در Tekla انتخاب (Select) کرده و دوباره بزنید.', 'warn');
+      } else {
+        toast(`📌 ${d.selected_in_tekla} قطعه انتخاب‌شده در Tekla قفل شدند (+${d.newly_locked || 0} جدید | جمع قفل‌ها: ${d.total_locked || 0}).`);
+      }
+    } else if (action === 'UNLOCK_SELECTED') {
+      if (!d.selected_in_tekla) {
+        toast('هیچ قطعه‌ای در پنجره Tekla انتخاب نشده است!', 'warn');
+      } else {
+        toast(`🔓 قفل ${d.selected_in_tekla} قطعه انتخاب‌شده در Tekla برداشته شد (${d.newly_unlocked || 0} آزاد شد).`);
+      }
     } else {
       toast(`🔎 اسکن Tekla تکمیل شد (${d.elapsed_sec}s): ${d.modified_count || 0} عضو ویرایش‌شده دستی | ${d.total_locked || 0} قطعه قفل‌شده.`);
     }
@@ -1821,6 +1902,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    selectAllTeklaChecks, onTeklaSyncModeChange, setTeklaStoriesPreset, onTeklaStoryChipChange, scanTeklaManualEdits, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
+    selectAllTeklaChecks, onTeklaSyncModeChange, setTeklaStoriesPreset, applyTeklaStoryRange, onTeklaStoryChipClick, onTeklaStoryChipChange, scanTeklaManualEdits, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
   };
 })();

@@ -138,8 +138,21 @@ def _draw_iso_base_plate(msp: Any, ox: float, oy: float, r: Any, type_id: str) -
         draw_iso_box(msp, ox, oy, dcs / 2 - tfcs, dcs / 2, -bfcs / 2, bfcs / 2, tps, tps + col_h, layer="S-STEEL-MAIN")
         draw_iso_box(msp, ox, oy, -dcs / 2 + tfcs, dcs / 2 - tfcs, -twcs / 2, twcs / 2, tps, tps + col_h, layer="S-STEEL-MAIN")
 
-    # ۵) سخت‌کننده‌های ذوزنقه‌ای (همگام با stiffener_y_positions_mm و stiffener_x_positions_mm)
-    if r.has_stiffeners and hss > 20.0:
+    # ۵) سخت‌کننده‌های ذوزنقه‌ای (پشتیبانی از مختصات دستی custom_stiffener_segments_mm + حالت خودکار)
+    _c_segs_iso = list(getattr(r, "custom_stiffener_segments_mm", None) or [])
+    if _c_segs_iso:
+        for _sg in _c_segs_iso:
+            x1s, y1s = float(_sg.get("x1", 0.0)) * sc, float(_sg.get("y1", 0.0)) * sc
+            x2s, y2s = float(_sg.get("x2", 0.0)) * sc, float(_sg.get("y2", 0.0)) * sc
+            hs_s = max(20.0, float(_sg.get("h_mm", r.stiffener_height_mm or 250.0)) * sc)
+            ts_s = max(6.0, float(_sg.get("t_mm", r.stiffener_thk_mm or 15.0)) * sc)
+            if abs(x2s - x1s) >= abs(y2s - y1s):
+                ym_s = 0.5 * (y1s + y2s)
+                draw_iso_box(msp, ox, oy, min(x1s, x2s), max(x1s, x2s), ym_s - ts_s / 2, ym_s + ts_s / 2, tps, tps + hs_s * 0.72, layer="S-STIFF")
+            else:
+                xm_s = 0.5 * (x1s + x2s)
+                draw_iso_box(msp, ox, oy, xm_s - ts_s / 2, xm_s + ts_s / 2, min(y1s, y2s), max(y1s, y2s), tps, tps + hs_s * 0.72, layer="S-STIFF")
+    elif r.has_stiffeners and hss > 20.0:
         y_sts = [float(v) * sc for v in (getattr(r, "stiffener_y_positions_mm", None) or [])]
         if not y_sts:
             y_sts = [-(bfcs / 2 - tss / 2), (bfcs / 2 - tss / 2)]
@@ -262,10 +275,22 @@ def _draw_one_base_plate_pro(msp: Any, grp: Any, slot_x0: float, slot_x1: float,
         _rect(msp, cx_plan + dcs / 2 - tfcs, cy_plan - bfcs / 2, tfcs, bfcs, layer="S-STEEL-MAIN", color=3)
         _rect(msp, cx_plan - dcs / 2 + tfcs, cy_plan - twcs / 2, max(10.0, dcs - 2 * tfcs), twcs, layer="S-STEEL-MAIN", color=3)
 
-    # ── ۴) سخت‌کننده‌ها (زرد) + مثلث‌های جوش قرمز در محل اتصال به ستون (دقیقاً همگام با Tekla) ──
+    # ── ۴) سخت‌کننده‌ها (زرد) — پشتیبانی از خطوط مختصاتی دستی custom_stiffener_segments_mm + حالت خودکار ──
+    _c_segs_plan = list(getattr(r, "custom_stiffener_segments_mm", None) or [])
     y_sts_mm = [float(v) for v in (getattr(r, "stiffener_y_positions_mm", None) or [])]
     x_sts_mm = [float(v) for v in (getattr(r, "stiffener_x_positions_mm", None) or [])]
-    if r.has_stiffeners:
+    if _c_segs_plan:
+        for _sg in _c_segs_plan:
+            px1, py1 = cx_plan + float(_sg.get("x1", 0.0)) * sc, cy_plan + float(_sg.get("y1", 0.0)) * sc
+            px2, py2 = cx_plan + float(_sg.get("x2", 0.0)) * sc, cy_plan + float(_sg.get("y2", 0.0)) * sc
+            L_s = math.hypot(px2 - px1, py2 - py1)
+            if L_s < 2.0:
+                continue
+            ht = max(5.0, 0.5 * float(_sg.get("t_mm", 15.0)) * sc)
+            nx_s, ny_s = -(py2 - py1) / L_s * ht, (px2 - px1) / L_s * ht
+            poly_s = [(px1 + nx_s, py1 + ny_s), (px2 + nx_s, py2 + ny_s), (px2 - nx_s, py2 - ny_s), (px1 - nx_s, py1 - ny_s)]
+            msp.add_lwpolyline(poly_s, close=True, dxfattribs={"layer": "S-STIFF", "color": 2})
+    elif r.has_stiffeners:
         ts_mm = max(10.0, float(r.stiffener_thk_mm or 15.0))
         tss = max(10.0, ts_mm * sc)
         b1s = max(20.0, 0.5 * (Bs - dcs))

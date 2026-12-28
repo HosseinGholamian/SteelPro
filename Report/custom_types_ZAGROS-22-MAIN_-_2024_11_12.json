@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "project_name": "Untitled_Steel_Project",
+  "model_filename": "D:\\work\\zagros\\saze\\ZAGROS-22-MAIN - 2024.11.12.EDB",
+  "saved_at": "2026-12-29 00:22:12",
+  "types": [
+    {
+      "type_id": "BP-T1",
+      "category": "BASE_PLATE",
+      "sub_type": "BIAXIAL_FIXED",
+      "mode": "CHECK",
+      "color": "#0284c7",
+      "member_ids": [],
+      "member_count": 0,
+      "spec": {},
+      "notes": "",
+      "audit_summary": {},
+      "updated_at": "2026-12-29 00:19:59"
+    },
+    {
+      "type_id": "MR-T1",
+      "category": "RIGID_MOMENT",
+      "sub_type": "WFP",
+      "mode": "AS_SPECIFIED",
+      "color": "#0284c7",
+      "member_ids": [
+        "13979",
+        "13997",
+        "13967"
+      ],
+      "member_count": 3,
+      "spec": {},
+      "notes": "",
+      "audit_summary": {},
+      "updated_at": "2026-12-29 00:22:12"
+    },
+    {
+      "type_id": "MR-T3",
+      "category": "RIGID_MOMENT",
+      "sub_type": "WFP",
+      "mode": "CHECK",
+      "color": "#059669",
+      "member_ids": [
+        "13977",
+        "13995",
+        "13971",
+        "14147",
+        "11909",
+        "4839",
+        "11977"
+      ],
+      "member_count": 7,
+      "spec": {},
+      "notes": "",
+      "audit_summary": {},
+      "updated_at": "2026-12-29 00:21:58"
+    }
+  ]
+}

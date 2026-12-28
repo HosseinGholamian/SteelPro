@@ -599,12 +599,13 @@ def execute_send_frame(
 
     _prog(4, f"اسکن یکپارچه مدل Tekla ({_sync_mode} — نمایه‌سازی اسکلت + محافظت از قفل‌های دستی)...")
     part_obj_by_id: Dict[str, Any] = {}
+    member_story_by_id: Dict[str, str] = {}
     locked_member_ids: set = set()
     locked_uids: set = set()
     existing_uids: set = set()
     cap_obj_by_uid: Dict[str, Any] = {}
     existing_role_stories: set = set()
-    locked_role_stories: set = set()
+    _del_candidates: List[tuple] = []   # (obj, scp_uid, is_lck, role, st_u)
     _to_del_batch: List[Any] = []
     n_deleted_old = 0
     n_skipped_locked = 0
@@ -628,6 +629,7 @@ def execute_send_frame(
             scp_id = _safe_get_uda_str(obj, "SCP_ID")
             if scp_id:
                 part_obj_by_id[scp_id] = obj
+                member_story_by_id[scp_id] = _safe_get_uda_str(obj, "SCP_STORY").strip().upper()
                 if is_lck:
                     locked_member_ids.add(scp_id)
                 continue
@@ -636,17 +638,63 @@ def execute_send_frame(
             st_u = _safe_get_uda_str(obj, "SCP_STORY").strip().upper()
             if role:
                 existing_role_stories.add((role, st_u))
-                if is_lck:
-                    locked_role_stories.add((role, st_u))
 
-            # تصمیم پاکسازی طبق حالت انتخابی و فیلتر چندطبقه‌ای
+            # فاز ۶-۳: جمع‌آوری کاندیداها در پاس ۱ و اعمال محافظت گروهی SCP_UID پس از اتمام اسکن (صفر آسیب به قطعات هم‌گروه قفل‌شده!)
             if _sync_mode == "APPEND_ONLY":
                 continue
             if role and (role in _roles_to_clean) and _story_in_target(st_u, _target_stories):
-                if is_lck and (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks):
-                    n_skipped_locked += 1
+                _del_candidates.append((obj, scp_uid, is_lck, role, st_u))
+
+        _protect_locks = (_sync_mode == "UPDATE_UNLOCKED" or _respect_locks)
+        for _ob, _uid_c, _lck_c, _role_c, _st_c in _del_candidates:
+            if _protect_locks and (_lck_c or (_uid_c and _uid_c in locked_uids)):
+                n_skipped_locked += 1
+                continue
+            _to_del_batch.append(_ob)
+
+        # پاکسازی امن برش‌های بولی (Cope / RBS / WAH / Cont) و ریست پرچم UDA روی تیرهای میزبان غیرقفل در طبقات هدف
+        if _sync_mode != "APPEND_ONLY" and (_roles_to_clean & {"SIMPLE_CONN", "RIGID_CONN", "CONT_CONN"}):
+            _clean_simple = "SIMPLE_CONN" in _roles_to_clean
+            _clean_rigid = "RIGID_CONN" in _roles_to_clean
+            _clean_cont = "CONT_CONN" in _roles_to_clean
+            for _mid, _mobj in part_obj_by_id.items():
+                if _protect_locks and (_mid in locked_member_ids):
                     continue
-                _to_del_batch.append(obj)
+                if not _story_in_target(member_story_by_id.get(_mid, ""), _target_stories):
+                    continue
+                try:
+                    _ben = _mobj.GetBooleans()
+                    if _ben is not None:
+                        while _ben.MoveNext():
+                            _bo = _ben.Current
+                            if _bo is None:
+                                continue
+                            if _protect_locks and _is_obj_locked(_bo):
+                                n_skipped_locked += 1
+                                continue
+                            _br = _safe_get_uda_str(_bo, "SCP_ROLE")
+                            if (_clean_simple and _br == "SIMPLE_CONN") or (_clean_rigid and _br == "RIGID_CONN") or (_clean_cont and _br == "CONT_CONN"):
+                                _to_del_batch.append(_bo)
+                except Exception:
+                    pass
+                if _clean_simple:
+                    for _uk in ("SCP_COPED_I", "SCP_COPED_J", "SCP_COPED_ARC_I", "SCP_COPED_ARC_J"):
+                        try:
+                            _mobj.SetUserProperty(_uk, "")
+                        except Exception:
+                            pass
+                if _clean_rigid:
+                    for _uk in ("SCP_RBS_I", "SCP_RBS_J", "SCP_WAH_I", "SCP_WAH_J"):
+                        try:
+                            _mobj.SetUserProperty(_uk, "")
+                        except Exception:
+                            pass
+                if _clean_cont:
+                    for _uk in ("SCP_CONT_COPED_0", "SCP_CONT_COPED_1"):
+                        try:
+                            _mobj.SetUserProperty(_uk, "")
+                        except Exception:
+                            pass
 
         if _to_del_batch:
             _prog(5, f"پاکسازی امن {len(_to_del_batch)} قطعه غیرقفل در طبقات انتخابی...")
@@ -779,7 +827,7 @@ def execute_send_frame(
                     continue
             elif _sync_mode == "UPDATE_UNLOCKED" or _respect_locks:
                 host_locked = any(str(it.get(hk) or "") in locked_member_ids for hk in host_keys)
-                if (uid and uid in locked_uids) or host_locked or any((rn, st_u) in locked_role_stories for rn in role_names):
+                if (uid and uid in locked_uids) or host_locked:
                     n_skipped_locked += 1
                     continue
             out_f.append(it)
@@ -1002,7 +1050,7 @@ def execute_scan_manual_edits(
     """
     t0 = time.perf_counter()
     act = str(action or "SCAN").strip().upper()
-    if act not in ("SCAN", "LOCK_MODIFIED", "LOCK_STORIES", "UNLOCK_STORIES"):
+    if act not in ("SCAN", "LOCK_MODIFIED", "LOCK_STORIES", "UNLOCK_STORIES", "LOCK_SELECTED", "UNLOCK_SELECTED"):
         act = "SCAN"
 
     try:
@@ -1029,6 +1077,40 @@ def execute_scan_manual_edits(
                 "story": str(_it.get("story", "")),
                 "name": str(_it.get("name", _mid)),
             }
+
+    # فاز ۶-۳: پشتیبانی از قفل/بازکردن مستقیم قطعات انتخاب‌شده توسط کاربر در پنجره باز Tekla!
+    selected_uids: set = set()
+    selected_ids: set = set()
+    selected_count_in_tekla = 0
+    if act in ("LOCK_SELECTED", "UNLOCK_SELECTED"):
+        try:
+            _sel_en = None
+            _ui_sel_fn = getattr(rt, "get_selected_objects", None)
+            if callable(_ui_sel_fn):
+                _sel_en = _ui_sel_fn()
+            else:
+                import Tekla.Structures.Model.UI as TSUI  # type: ignore
+                _sel_en = TSUI.ModelObjectSelector().GetSelectedObjects()
+            while _sel_en is not None and _sel_en.MoveNext():
+                _so = _sel_en.Current
+                if _so is None:
+                    continue
+                selected_count_in_tekla += 1
+                _suid = _safe_get_uda_str(_so, "SCP_UID")
+                _sid = _safe_get_uda_str(_so, "SCP_ID")
+                if _suid:
+                    selected_uids.add(_suid)
+                if _sid:
+                    selected_ids.add(_sid)
+                if act == "LOCK_SELECTED":
+                    _safe_set_uda(_so, "SCP_LOCKED", "1")
+                else:
+                    try:
+                        _so.SetUserProperty("SCP_LOCKED", "")
+                    except Exception:
+                        pass
+        except Exception:
+            pass
 
     stories_in_tekla: Dict[str, Dict[str, int]] = {}
     modified_items: List[Dict[str, Any]] = []
@@ -1104,12 +1186,29 @@ def execute_scan_manual_edits(
                     pass
                 is_lck = False
                 newly_unlocked += 1
+        elif act == "LOCK_SELECTED":
+            _ouid = _safe_get_uda_str(obj, "SCP_UID")
+            if (_ouid and _ouid in selected_uids) or (scp_id and scp_id in selected_ids):
+                if not is_lck:
+                    _safe_set_uda(obj, "SCP_LOCKED", "1")
+                    is_lck = True
+                    newly_locked += 1
+        elif act == "UNLOCK_SELECTED":
+            _ouid = _safe_get_uda_str(obj, "SCP_UID")
+            if (_ouid and _ouid in selected_uids) or (scp_id and scp_id in selected_ids):
+                if is_lck:
+                    try:
+                        obj.SetUserProperty("SCP_LOCKED", "")
+                    except Exception:
+                        pass
+                    is_lck = False
+                    newly_unlocked += 1
 
         if is_lck:
             total_locked += 1
             st_rec["locked"] += 1
 
-    if newly_locked > 0 or newly_unlocked > 0:
+    if newly_locked > 0 or newly_unlocked > 0 or selected_count_in_tekla > 0:
         rt.model.CommitChanges()
 
     return {
@@ -1117,6 +1216,7 @@ def execute_scan_manual_edits(
         "tekla_version": rt.tekla_version,
         "model_name": rt.model_name,
         "action": act,
+        "selected_in_tekla": selected_count_in_tekla,
         "target_stories": sorted(target_stories) if target_stories is not None else ["ALL"],
         "total_members_in_tekla": total_members,
         "total_details_in_tekla": total_details,

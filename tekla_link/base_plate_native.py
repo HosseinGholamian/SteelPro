@@ -70,6 +70,7 @@ def apply_all_base_plates_native(
         stats.replaced_old = _cleanup_old_base_plates(rt, story_filter=story_filter)
 
     TSM, TSG = rt.TSM, rt.TSG
+    _cur_uid = [""]
 
     def _pt(x: float, y: float, z: float) -> Any:
         return TSG.Point(float(x), float(y), float(z))
@@ -91,6 +92,8 @@ def apply_all_base_plates_native(
             _safe_set_uda(pl, "SCP_ROLE", "BASE_PLATE")
             _safe_set_uda(pl, "SCP_STORY", story)
             _safe_set_uda(pl, "SCP_TYPE", tid)
+            if _cur_uid[0]:
+                _safe_set_uda(pl, "SCP_UID", _cur_uid[0])
             stats.plates += 1
             return pl
         return None
@@ -108,6 +111,8 @@ def apply_all_base_plates_native(
             if w.Insert():
                 _safe_set_uda(w, "SCP_ROLE", "BASE_PLATE")
                 _safe_set_uda(w, "SCP_STORY", story)
+                if _cur_uid[0]:
+                    _safe_set_uda(w, "SCP_UID", _cur_uid[0])
                 stats.welds += 1
         except Exception:
             pass
@@ -118,6 +123,7 @@ def apply_all_base_plates_native(
             pct = pct_start + int((pct_end - pct_start) * idx / tot)
             progress_cb(pct, f"ساخت بومی کف‌ستون‌ها ({idx+1}/{len(bp_items)} | ورق:{stats.plates}، میل‌مهار:{stats.anchors})...")
 
+        _cur_uid[0] = str(item.get("scp_uid") or f"BP::{item.get('col_id', '')}")
         cx, cy, z0 = float(item["cx_mm"]), float(item["cy_mm"]), float(item["z_bot_mm"])
         rx = tuple(item.get("rx", (1.0, 0.0, 0.0)))
         ly = tuple(item.get("ly", (0.0, 1.0, 0.0)))
@@ -159,6 +165,8 @@ def apply_all_base_plates_native(
                         if bp_cut.Insert():
                             _safe_set_uda(bp_cut, "SCP_ROLE", "BASE_PLATE")
                             _safe_set_uda(bp_cut, "SCP_STORY", story)
+                            if _cur_uid[0]:
+                                _safe_set_uda(bp_cut, "SCP_UID", _cur_uid[0])
                     finally:
                         op.Delete()
             except Exception:
@@ -193,6 +201,8 @@ def apply_all_base_plates_native(
                     _safe_set_uda(rod, "SCP_ROLE", "BASE_PLATE")
                     _safe_set_uda(rod, "SCP_STORY", story)
                     _safe_set_uda(rod, "SCP_TYPE", tid)
+                    if _cur_uid[0]:
+                        _safe_set_uda(rod, "SCP_UID", _cur_uid[0])
                     stats.anchors += 1
                     if end_type.startswith("HEADED"):
                         ep_w = max(110.0, db * 4.5)
@@ -205,7 +215,32 @@ def apply_all_base_plates_native(
                         )
                         _add_weld(rod, ep, 8.0, story)
 
-        if bool(item.get("has_stiffeners", False)):
+        _custom_segs = list(item.get("custom_stiffener_segments_mm") or [])
+        if _custom_segs:
+            for si, seg in enumerate(_custom_segs):
+                sx1, sy1 = float(seg.get("x1", 0.0)), float(seg.get("y1", 0.0))
+                sx2, sy2 = float(seg.get("x2", 0.0)), float(seg.get("y2", 0.0))
+                if math.hypot(sx2 - sx1, sy2 - sy1) < 15.0:
+                    continue
+                # نقطه نزدیک‌تر به مرکز ستون (0,0) = نقطه داخلی (ارتفاع کامل hs) و نقطه دورتر = لبه بیرونی (ذوزنقه 0.25*hs)
+                if (sx1 * sx1 + sy1 * sy1) > (sx2 * sx2 + sy2 * sy2):
+                    sx1, sy1, sx2, sy2 = sx2, sy2, sx1, sy1
+                ts_s = max(8.0, float(seg.get("t_mm", item.get("stiffener_thk_mm", 15.0)) or 15.0))
+                hs_s = max(80.0, float(seg.get("h_mm", item.get("stiffener_height_mm", 250.0)) or 250.0))
+                aw_s = max(5.0, float(seg.get("aw_mm", item.get("weld_stiff_to_col_mm", 8.0)) or 8.0))
+                sx_top = sx1 + 0.35 * (sx2 - sx1)
+                sy_top = sy1 + 0.35 * (sy2 - sy1)
+                pts_sc = [
+                    _loc(sx1, sy1, 0.0), _loc(sx2, sy2, 0.0),
+                    _loc(sx2, sy2, 0.25 * hs_s), _loc(sx_top, sy_top, hs_s),
+                    _loc(sx1, sy1, hs_s),
+                ]
+                st_pc = _add_plate(f"BP_STIFF_C_{tid}_{si}", ts_s, pts_sc, mat, story, tid, pclass="12")
+                if st_pc is not None:
+                    stats.stiffeners += 1
+                    _add_weld(col_obj, st_pc, aw_s, story)
+                    _add_weld(bp_pl, st_pc, aw_s, story)
+        elif bool(item.get("has_stiffeners", False)):
             hs = max(150.0, float(item.get("stiffener_height_mm", 250.0) or 250.0))
             ts = max(10.0, float(item.get("stiffener_thk_mm", 15.0) or 15.0))
             awc = max(6.0, float(item.get("weld_stiff_to_col_mm", 8.0) or 8.0))
@@ -272,6 +307,8 @@ def apply_all_base_plates_native(
                     _safe_set_uda(sk, "SCP_ROLE", "BASE_PLATE")
                     _safe_set_uda(sk, "SCP_STORY", story)
                     _safe_set_uda(sk, "SCP_TYPE", tid)
+                    if _cur_uid[0]:
+                        _safe_set_uda(sk, "SCP_UID", _cur_uid[0])
                     stats.shear_keys += 1
                     _add_weld(bp_pl, sk, 10.0, story)
             else:
