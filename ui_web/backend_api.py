@@ -3874,3 +3874,188 @@ class SteelConnBridgeAPI:
             return _ok(info)
         except Exception as exc:
             return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۷: کنترل یکجای کل تیپ‌ها، اعمال یکجای کل ۷ خانواده و گزارش ممیزی Word/Excel
+    # ==========================================================================
+    def ct_check_all_types(self, category_filter: str = "ALL") -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_types_batch import run_check_all_custom_types
+            reg = self._get_custom_types_registry()
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            res = run_check_all_custom_types(
+                self.snapshot, self.config.design, reg,
+                category_filter=str(category_filter or "ALL"),
+                conn_results=conn_map,
+                include_details=False,
+            )
+            self._autosave_custom_types()
+            self.log.info(
+                f"🔍 ممیزی یکجای تیپ‌های دستی ({res['category_filter']}): "
+                f"{res['ok_types']}/{res['checked_types']} تیپ قبول | NG={res['ng_types']} | "
+                f"خطا={res['error_types']} | Max D/C={res['overall_max_dcr']:.3f}"
+            )
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_all_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_types_batch import run_apply_all_custom_types
+            reg = self._get_custom_types_registry()
+            existing = {
+                "base_plate_summary": self.base_plate_summary,
+                "typ_summary": self.typ_summary,
+                "simple_summary": self.simple_summary,
+                "simple_bolted_summary": self.simple_bolted_summary,
+                "column_splice_summary": self.column_splice_summary,
+                "pz_results": self.pz_results,
+                "continuous_summary": self.continuous_summary,
+            }
+            updated, report = run_apply_all_custom_types(
+                self.snapshot, self.config.design, reg, existing_summaries=existing
+            )
+            self.base_plate_summary = updated.get("base_plate_summary")
+            self.typ_summary = updated.get("typ_summary")
+            self.simple_summary = updated.get("simple_summary")
+            self.simple_bolted_summary = updated.get("simple_bolted_summary")
+            self.column_splice_summary = updated.get("column_splice_summary")
+            self.pz_results = updated.get("pz_results") or []
+            self.continuous_summary = updated.get("continuous_summary")
+            self._autosave_custom_types()
+            self.log.info(
+                f"🚀 اعمال یکجای تیپ‌های دستی تکمیل شد: {report['applied_categories']} خانواده | "
+                f"{report['applied_types_total']} تیپ ({report['applied_members_total']} عضو/گره) آماده خروجی DXF، Word و Tekla."
+            )
+            return _ok(report)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_export_audit_word_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            if not reg.types:
+                return _err("هنوز هیچ تیپ دستی روی پلان تعریف نشده است.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_CustomTypes_Audit.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            from reports.custom_types_audit_report import export_custom_types_audit_word
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            out = export_custom_types_audit_word(
+                self.snapshot, self.config.design, reg, fpath,
+                project_name=self.config.project_name, conn_results=conn_map,
+            )
+            self._autosave_custom_types()
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_export_audit_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            if not reg.types:
+                return _err("هنوز هیچ تیپ دستی روی پلان تعریف نشده است.")
+            fpath = self._save_file_dialog(f"{self.config.project_name}_CustomTypes_Audit.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            from reports.custom_types_audit_report import export_custom_types_audit_excel
+            conn_map = self.typ_summary.beam_results if self.typ_summary else None
+            out = export_custom_types_audit_excel(
+                self.snapshot, self.config.design, reg, fpath,
+                project_name=self.config.project_name, conn_results=conn_map,
+            )
+            self._autosave_custom_types()
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+    # ==========================================================================
+    # فاز ۷-۸: ابزارهای سرعتی UX (Duplicate تیپ، کپی طبقه، ایمپورت از طراحی خودکار، Undo)
+    # ==========================================================================
+    def ct_duplicate_type(self, source_type_id: str, new_type_id: str = "") -> Dict[str, Any]:
+        try:
+            from design.custom_types_ux import duplicate_custom_type
+            reg = self._get_custom_types_registry()
+            dup = duplicate_custom_type(reg, str(source_type_id or ""), str(new_type_id or ""))
+            self._autosave_custom_types()
+            self.log.info(f"📄 کپی تیپ «{source_type_id}» با نام جدید «{dup.type_id}» ساخته شد.")
+            return _ok(dup.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_copy_story_assignments(
+        self,
+        category: str,
+        source_story: str,
+        target_stories: List[str],
+        overwrite: bool = True,
+    ) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_types_ux import copy_story_assignments
+            reg = self._get_custom_types_registry()
+            res = copy_story_assignments(
+                self.snapshot, reg, str(category or "BASE_PLATE"),
+                str(source_story or ""), list(target_stories or []), overwrite=bool(overwrite),
+            )
+            self._autosave_custom_types()
+            self.log.info(
+                f"📋 تیپ‌بندی طبقه «{res['source_story']}» به {len(res['target_stories'])} طبقه کپی شد "
+                f"({res['total_matched']} عضو تطبیق یافت)."
+            )
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_import_from_auto_design(self, category: str, overwrite_existing: bool = False) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            from design.custom_types_ux import import_auto_design_to_custom_types
+            reg = self._get_custom_types_registry()
+            existing = {
+                "base_plate_summary": self.base_plate_summary,
+                "typ_summary": self.typ_summary,
+                "simple_summary": self.simple_summary,
+                "simple_bolted_summary": self.simple_bolted_summary,
+                "column_splice_summary": self.column_splice_summary,
+                "pz_results": self.pz_results,
+                "continuous_summary": self.continuous_summary,
+            }
+            res = import_auto_design_to_custom_types(
+                self.snapshot, self.config.design, reg, str(category or "BASE_PLATE"),
+                existing_summaries=existing, overwrite_existing=bool(overwrite_existing),
+            )
+            self._autosave_custom_types()
+            self.log.info(f"📥 {res['imported_count']} تیپ از طراحی خودکار خانواده {res['category']} به پلان دستی وارد شد.")
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_get_registry_snapshot(self) -> Dict[str, Any]:
+        try:
+            reg = self._get_custom_types_registry()
+            return _ok(reg.to_dict())
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_restore_registry_snapshot(self, snap_dict: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            from core.custom_types import CustomTypeRegistry
+            reg = CustomTypeRegistry.from_dict(dict(snap_dict or {}))
+            self._custom_types_registry = reg
+            self._autosave_custom_types()
+            return _ok({"types_count": len(reg.types)})
+        except Exception as exc:
+            return _err(exc)

@@ -96,6 +96,7 @@ def draw_iso_beam_connection(
     beam_tw: float = 12.0,
     col_family: str = "BOX",
     col_d: float = 480.0,
+    bfp_web_cols: int = 1,
 ) -> None:
     """ترسیم نمای ایزومتریک ۳بعدی کامل اتصال تیر به ستون (RBS / TREE_SPLICE / BFP / WFP)."""
     col_h = max(1750.0, beam_d * 3.0)
@@ -171,7 +172,14 @@ def draw_iso_beam_connection(
                 for iy in (-0.55, 0.55):
                     bx, by = iso_pt(ix * l_pl, iy * yb, zt + t_pl, ox, oy)
                     space.add_circle((bx, by), radius=14.0, dxfattribs={"layer": "S-BOLT"})
-            draw_iso_box(space, ox, oy, 0.0, 150.0, -tw2 - 14.0, -tw2, zb + beam_tf + 50.0, zt - beam_tf - 50.0, layer="S-STEEL-SEC")
+            w_bfp_tab = 210.0 if int(bfp_web_cols or 1) >= 2 else 150.0
+            draw_iso_box(space, ox, oy, 0.0, w_bfp_tab, -tw2 - 14.0, -tw2, zb + beam_tf + 50.0, zt - beam_tf - 50.0, layer="S-STEEL-SEC")
+            x_wcols = (80.0, 155.0) if int(bfp_web_cols or 1) >= 2 else (85.0,)
+            for xw in x_wcols:
+                for i_wb in range(4):
+                    zz = zb + beam_tf + 95.0 + i_wb * ((beam_d - 2 * beam_tf - 190.0) / 3.0)
+                    bx, by = iso_pt(xw, -tw2 - 15.0, zz, ox, oy)
+                    space.add_circle((bx, by), radius=13.0, dxfattribs={"layer": "S-BOLT"})
             add_leader_callout(space, iso_pt(l_pl * 0.6, 0.0, zt + t_pl, ox, oy), iso_pt(l_pl * 0.7, -yb - 120.0, zt + 220.0, ox, oy), 260.0, "BOLTED FLANGE PLATE (BFP)", text_h=34.0)
             add_bevel_weld_symbol(space, iso_pt(0.0, -yb * 0.4, zt + t_pl, ox, oy), dir_x=1.0, dir_y=1.0, scale=1.15)
 

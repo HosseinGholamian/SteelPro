@@ -180,47 +180,56 @@ def add_column_splice_chapter(
     if cs_summary is None or not getattr(cs_summary, "types", None):
         return
     if start_on_new_page:
-        b.page_break()
+        b.doc.add_page_break()
 
     p = cs_summary.params
-    b.h1(f"فصل {chapter_num}: تحلیل و طراحی وصله ستون‌های فولادی و مختلط (Column Splices — LRFD)")
-    b.p(
+    b.add_h(f"فصل {chapter_num}: تحلیل و طراحی وصله ستون‌های فولادی و مختلط (Column Splices — LRFD)", level=1, size=14.5)
+    b.add_p(
         f"در این فصل طراحی و تیپ‌بندی کارگاهی کل {cs_summary.total_splices} موقعیت وصله ستون "
-        f"(در {len(cs_summary.types)} تیپ اجرایی CS-1 تا CS-{len(cs_summary.types)}) مطابق مبحث دهم مقررات ملی ساختمان "
-        f"(ویرایش ۱۴۰۱ — بندهای ۱۰-۲-۹-۵، ۱۰-۲-۹-۶، ۱۰-۳-۲-۱۲، ۱۰-۳-۳-۳-۱۱ و ۱۰-۳-۵-۷-۸) و فصل ۱۵ کتاب دکتر اصغری ارائه شده است."
+        f"(در {len(cs_summary.types)} تیپ اجرایی) مطابق مبحث دهم مقررات ملی ساختمان "
+        f"(ویرایش ۱۴۰۱ — بندهای ۱۰-۲-۹-۵، ۱۰-۲-۹-۶، ۱۰-۳-۲-۱۲، ۱۰-۳-۳-۳-۱۱ و ۱۰-۳-۵-۷-۸) و فصل ۱۵ کتاب دکتر اصغری ارائه شده است.",
+        size=10.0,
     )
 
-    b.kv_table([
-        ("سیستم باربر لرزه‌ای مبنا", f"{p.seismic_system} | روش اجرایی: {p.splice_method} | مبنا: {p.design_basis}"),
-        ("تعداد کل وصله‌ها / تیپ‌ها", f"{cs_summary.total_splices} موقعیت ({cs_summary.total_section_changes} تغییر مقطع + {cs_summary.total_periodic_12m} شاخه ۱۲m) در {len(cs_summary.types)} تیپ"),
-        ("تعداد کله‌قندی ۱:۶ / انتقال CFT→Box", f"{cs_summary.total_taper_1_6} کله‌قندی ۱:۶ | {getattr(cs_summary, 'total_cft_to_steel', 0)} انتقال CFT به باکس خالی"),
-        ("مصالح ورق / الکترود / پیچ", f"Fy={p.plate_fy_mpa:.0f} MPa | الکترود {p.electrode_grade} | پیچ {p.bolt_grade} ({p.bolt_connection_mode})"),
-        ("وضعیت کلی و وزن فولاد وصله‌ها", f"{cs_summary.total_ok}/{cs_summary.total_splices} قبول | کل پیچ‌ها: {cs_summary.total_bolts} | وزن کل: {cs_summary.total_steel_weight_kg:,.1f} kg"),
-    ])
+    b.make_table(
+        ["پارامتر مبنای طرح وصله ستون", "مقدار"],
+        [
+            ["سیستم باربر لرزه‌ای مبنا", f"{p.seismic_system} | روش اجرایی: {p.splice_method} | مبنا: {p.design_basis}"],
+            ["تعداد کل وصله‌ها / تیپ‌ها", f"{cs_summary.total_splices} موقعیت ({cs_summary.total_section_changes} تغییر مقطع + {cs_summary.total_periodic_12m} شاخه ۱۲m) در {len(cs_summary.types)} تیپ"],
+            ["تعداد کله‌قندی ۱:۶ / انتقال CFT→Box", f"{cs_summary.total_taper_1_6} کله‌قندی ۱:۶ | {getattr(cs_summary, 'total_cft_to_steel', 0)} انتقال CFT به باکس خالی"],
+            ["مصالح ورق / الکترود / پیچ", f"Fy={p.plate_fy_mpa:.0f} MPa | الکترود {p.electrode_grade} | پیچ {p.bolt_grade} ({p.bolt_connection_mode})"],
+            ["وضعیت کلی و وزن فولاد وصله‌ها", f"{cs_summary.total_ok}/{cs_summary.total_splices} قبول | کل پیچ‌ها: {cs_summary.total_bolts} | وزن کل: {cs_summary.total_steel_weight_kg:,.1f} kg"],
+        ],
+    )
 
     # روابط مرجع MathCAD به صورت OMML
-    b.h2(f"{chapter_num}-۱. روابط مبنای مبحث دهم (۱۴۰۱) و کتاب اصغری (فصل ۱۵)")
-    b.omml_eq(
-        [_mv("M"), _mr("u,req"), _mr(" ≥ "), _mv("R"), _mr("y"), _mv("M"), _mr("p,min"), _mr("  ,  "),
-         _mv("V"), _mr("u,req"), _mr(" ≥ "), _mfrac([_mr("∑"), _mv("R"), _mr("y"), _mv("M"), _mr("p")], [_mv("H"), _mr("c")])],
-        "بند ۱۰-۳-۳-۳-۱۱ / ۱۰-۳-۵-۷-۸",
-    )
-    b.omml_eq(
-        [_mv("P"), _mr("uf"), _mr(" = "), _mv("N"), _mr("uf"), _mr(" + "), _mfrac([_mv("M"), _mr("uf")], [_mv("d"), _mr("c")]),
-         _mr("  ,  "), _mv("f"), _mr("ru"), _mr(" = "),
-         _msqrt([_mparen([_mv("f"), _mr("vx"), _mr(" + "), _mv("f"), _mr("Tx")]), _mr("² + "), _mparen([_mv("f"), _mr("vy"), _mr(" + "), _mv("f"), _mr("Ty")]), _mr("²")])],
-        "روابط ۱۵-۲۳۸ تا ۱۵-۲۴۵ (مثال ۱۵-۴۰ و ۴۱)",
-    )
-    b.omml_eq(
-        [_mv("R"), _mr("filler"), _mr(" = 1 − 0.0154"), _mparen([_mv("t"), _mr("filler"), _mr(" − 6")]), _mr(" ≥ 0.85  ,  "),
-         _mv("L"), _mr("taper"), _mr(" ≥ 6·Δ")],
-        "بند ۱۰-۲-۹-۵-ت و شکل ۱۰-۲-۹-۲۰",
-    )
+    b.add_h(f"{chapter_num}-۱. روابط مبنای مبحث دهم (۱۴۰۱) و کتاب اصغری (فصل ۱۵)", level=2, size=12.0)
+    b.add_mathcad_block([
+        (
+            "حداقل لنگر و برش لرزه‌ای وصله ستون",
+            _mv("M", "u,req") + _mr(" ≥ ") + _mv("R", "y") + _mv("M", "p,min") + _mr("   ,   ")
+            + _mv("V", "u,req") + _mr(" ≥ ") + _mfrac(_mr("∑") + _mv("R", "y") + _mv("M", "p"), _mv("H", "c")),
+            "بند ۱۰-۳-۳-۳-۱۱ / ۱۰-۳-۵-۷-۸", None,
+        ),
+        (
+            "نیروی بال و برآیند تنش گروه جوش/پیچ خارج از مرکز",
+            _mv("P", "uf") + _mr(" = ") + _mv("N", "uf") + _mr(" + ") + _mfrac(_mv("M", "uf"), _mv("d", "c"))
+            + _mr("   ,   ") + _mv("f", "ru") + _mr(" = ")
+            + _msqrt(_mparen(_mv("f", "vx") + _mr(" + ") + _mv("f", "Tx")) + _mr("² + ") + _mparen(_mv("f", "vy") + _mr(" + ") + _mv("f", "Ty")) + _mr("²")),
+            "روابط ۱۵-۲۳۸ تا ۱۵-۲۴۵", None,
+        ),
+        (
+            "ضریب کاهش ورق پرکننده و طول پخ کله‌قندی ۱:۶",
+            _mv("R", "filler") + _mr(" = 1 − 0.0154") + _mparen(_mv("t", "filler") + _mr(" − 6")) + _mr(" ≥ 0.85   ,   ")
+            + _mv("L", "taper") + _mr(" ≥ 6·Δ"),
+            "بند ۱۰-۲-۹-۵-ت و شکل ۱۰-۲-۹-۲۰", None,
+        ),
+    ])
 
     # جدول جامع تیپ‌ها
-    b.h2(f"{chapter_num}-۲. جدول جامع تیپ‌بندی وصله ستون‌ها (CS-1 .. CS-{len(cs_summary.types)})")
+    b.add_h(f"{chapter_num}-۲. جدول جامع تیپ‌بندی وصله ستون‌ها ({len(cs_summary.types)} تیپ)", level=2, size=12.0)
     hdr = ["تیپ", "تعداد", "مقطع پایین → بالا", "روش اجرا", "تبدیل مقطع / کله‌قندی", "ورق بال / CJP", "ورق جان / پیچ", "تراز درز (mm)", "D/C", "وضعیت"]
-    rows: List[List[Any]] = []
+    rows: List[List[str]] = []
     for g in cs_summary.types:
         r = g.design_result
         if r is None:
@@ -228,26 +237,32 @@ def add_column_splice_chapter(
         tr_lbl = f"کله‌قندی 1:6 (L={r.taper_length_mm:.0f})" if r.has_taper_1_6 else (r.flange_filler_spec if r.flange_filler_t_mm > 0 else "هم‌سایز")
         web_lbl = f"{r.total_bolts_per_splice}×{r.bolt_name}-{r.bolt_grade}" if r.splice_method == "INDIRECT_BOLTED" else r.web_plate_spec
         rows.append([
-            g.type_id, g.member_count, f"{g.bot_section} → {g.top_section}",
-            r.splice_method, tr_lbl, r.flange_plate_spec, web_lbl,
+            str(g.type_id), str(g.member_count), f"{g.bot_section} → {g.top_section}",
+            str(r.splice_method), str(tr_lbl), str(r.flange_plate_spec), str(web_lbl),
             f"{r.splice_elev_above_floor_mm:.0f}", f"{r.max_dcr:.3f}", "OK" if r.is_ok else "NG",
         ])
-    b.styled_table(hdr, rows, col_widths_cm=[1.2, 1.0, 3.6, 1.8, 2.3, 2.2, 2.0, 1.3, 1.1, 1.0])
+    b.make_table(hdr, rows, status_col=9)
 
     # تشریح محاسبات هر تیپ (تا ۱۲ تیپ بحرانی/پرتعداد)
-    b.h2(f"{chapter_num}-۳. تشریح گام‌به‌گام محاسبات و کنترل‌های آیین‌نامه‌ای تیپ‌ها")
+    b.add_h(f"{chapter_num}-۳. تشریح گام‌به‌گام محاسبات و کنترل‌های آیین‌نامه‌ای تیپ‌ها", level=2, size=12.0)
     with tempfile.TemporaryDirectory() as td:
         for idx, g in enumerate(cs_summary.types[:12], start=1):
             r = g.design_result
             if r is None:
                 continue
-            b.h3(f"تیپ {g.type_id}: {g.bot_section} → {g.top_section} ({g.member_count} موقعیت | {r.splice_method} | {r.seismic_system})")
-            b.kv_table([
-                ("ابعاد ستون پایین / بالا (mm)", f"{r.d_bot_mm:.0f}×{r.bf_bot_mm:.0f} (tf={r.tf_bot_mm:.1f}) → {r.d_top_mm:.0f}×{r.bf_top_mm:.0f} (tf={r.tf_top_mm:.1f})"),
-                ("نیروهای طراحی LRFD", f"Nu={r.Nu_design_kN:.1f} kN | Mu={r.Mu_design_kNm:.1f} kN·m | Vu={r.Vu_design_kN:.1f} kN | Mp,min={r.Mp_min_kNm:.1f} kN·m"),
-                ("تنش کمانش و سهم اجزا", f"Fcr={r.Fcr_col_mpa:.1f} MPa | Puf={r.Puf_kN:.1f} kN | Nuw={r.Nuw_kN:.1f} kN | Vuw={r.Vuw_kN:.1f} kN | Muw={r.Muw_kNm:.1f} kN·m"),
-                ("جزئیات اجرایی وصله", f"بال: {r.flange_plate_spec} | جان: {r.web_plate_spec} | پرکننده: {r.flange_filler_spec or 'ندارد'} | وزن: {r.weight_steel_kg:.1f} kg"),
-            ])
+            b.add_step_banner(
+                f"تیپ {g.type_id}: {g.bot_section} → {g.top_section} ({g.member_count} موقعیت)",
+                f"{r.splice_method} | {r.seismic_system}",
+            )
+            b.make_table(
+                ["مشخصه طراحی وصله", "مقدار"],
+                [
+                    ["ابعاد ستون پایین / بالا (mm)", f"{r.d_bot_mm:.0f}×{r.bf_bot_mm:.0f} (tf={r.tf_bot_mm:.1f}) → {r.d_top_mm:.0f}×{r.bf_top_mm:.0f} (tf={r.tf_top_mm:.1f})"],
+                    ["نیروهای طراحی LRFD", f"Nu={r.Nu_design_kN:.1f} kN | Mu={r.Mu_design_kNm:.1f} kN·m | Vu={r.Vu_design_kN:.1f} kN | Mp,min={r.Mp_min_kNm:.1f} kN·m"],
+                    ["تنش کمانش و سهم اجزا", f"Fcr={r.Fcr_col_mpa:.1f} MPa | Puf={r.Puf_kN:.1f} kN | Nuw={r.Nuw_kN:.1f} kN | Vuw={r.Vuw_kN:.1f} kN | Muw={r.Muw_kNm:.1f} kN·m"],
+                    ["جزئیات اجرایی وصله", f"بال: {r.flange_plate_spec} | جان: {r.web_plate_spec} | پرکننده: {r.flange_filler_spec or 'ندارد'} | وزن: {r.weight_steel_kg:.1f} kg"],
+                ],
+            )
 
             if embed_schematics:
                 png_p = _draw_column_splice_png(r, g.type_id, Path(td) / f"cs_{idx}.png")
@@ -256,10 +271,10 @@ def add_column_splice_chapter(
                     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     p_img.add_run().add_picture(str(png_p), width=Inches(6.2))
 
-            chk_rows = [[c.name, c.code_ref, f"{c.demand:.2f}", f"{c.capacity:.2f}", c.unit, f"{c.dcr:.3f}", "OK" if c.is_ok else "NG"] for c in r.checks]
-            b.styled_table(["کنترل آیین‌نامه‌ای", "مرجع", "نیاز", "ظرفیت", "واحد", "D/C", "وضعیت"], chk_rows, col_widths_cm=[5.2, 2.3, 1.8, 1.8, 1.2, 1.3, 1.2])
+            chk_rows = [[c.name, str(getattr(c, "clause", getattr(c, "code_ref", "-"))), f"{c.demand:.2f}", f"{c.capacity:.2f}", str(c.unit), f"{c.dcr:.3f}", "OK" if c.is_ok else "NG"] for c in r.checks]
+            b.make_table(["کنترل آیین‌نامه‌ای", "مرجع", "نیاز", "ظرفیت", "واحد", "D/C", "وضعیت"], chk_rows, status_col=6)
             if r.warnings:
-                b.p("تذکرات اجرایی: " + " | ".join(r.warnings))
+                b.add_p("تذکرات اجرایی: " + " | ".join(r.warnings), size=9.5)
 
 
 def export_column_splice_word_docx(
@@ -272,11 +287,12 @@ def export_column_splice_word_docx(
     log = get_logger("ColumnSpliceWord")
     out_p = Path(filepath)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    with debug_step(log, "تولید دفترچه Word وصله ستون‌ها"):
+    with debug_step(f"تولید دفترچه Word وصله ستون‌ها: {out_p.name}", "ColumnSpliceWord"):
         doc = Document()
         b = _CalcDocBuilder(doc)
-        b.h1(f"دفترچه محاسبات طراحی و کنترل وصله ستون‌ها — پروژه {project_name}")
-        b.p(f"تاریخ تولید: {datetime.now().strftime('%Y-%m-%d %H:%M')} | مبنا: مبحث دهم (۱۴۰۱ — LRFD) و فصل ۱۵ کتاب دکتر اصغری")
+        b.add_h(f"دفترچه محاسبات طراحی و کنترل وصله ستون‌ها — پروژه {project_name}", level=1, size=16.0)
+        b.add_p(f"تاریخ تولید: {datetime.now().strftime('%Y-%m-%d %H:%M')} | مبنا: مبحث دهم (۱۴۰۱ — LRFD) و فصل ۱۵ کتاب دکتر اصغری", size=10.0)
         add_column_splice_chapter(b, cs_summary, chapter_num=1, embed_schematics=embed_schematics, start_on_new_page=False)
         doc.save(out_p)
+        log.info(f"✔ دفترچه محاسبات وصله ستون ذخیره شد: {out_p}")
     return out_p

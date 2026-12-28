@@ -447,6 +447,7 @@ window.CustomMiscEditors = (() => {
           </div>
         </details>`;
     }
+    if (window.CustomTypesUI && typeof CustomTypesUI.syncAuditStatus === 'function') CustomTypesUI.syncAuditStatus(_type.type_id, r.audit);
     _toast(`${r.audit.is_ok ? '✔' : '⚠'} کنترل تیپ «${_type.type_id}»: ${r.audit.ok_count}/${r.audit.checked_count} قبول | Max D/C = ${r.audit.max_dcr}`, r.audit.is_ok ? 'ok' : 'warn');
   }
 

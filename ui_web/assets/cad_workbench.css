@@ -1059,3 +1059,65 @@ body.light .tk-story-chip.is-checked {
   padding: 3px 4px;
   border-bottom: 1px solid var(--border);
 }
+/* ==================== فاز ۷-۷: نوار عملیات یکجا و پنل داشبورد ممیزی کل ==================== */
+.ct-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, rgba(148, 163, 184, 0.08));
+}
+.ct-batch-panel {
+  margin-bottom: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--card-bg, var(--panel));
+}
+.ct-batch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 7px;
+}
+.ct-batch-panel table th, .ct-batch-panel table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+/* ==================== فاز ۷-۸: استایل ارتقای UX صفحه تیپ‌بندی ==================== */
+.ct-canvas-wrap.paint-active {
+  border: 2px solid #16a34a !important;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18);
+}
+.ct-canvas-wrap.paint-active #ctPlanCanvas {
+  cursor: cell;
+}
+.ct-type-form-wrap {
+  padding: 8px 9px;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, rgba(148, 163, 184, 0.08));
+}
+.ct-copy-story-panel {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--card-bg, var(--panel));
+}
+.ct-copy-story-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 4px 8px;
+  max-height: 115px;
+  overflow: auto;
+  padding: 4px 2px;
+}

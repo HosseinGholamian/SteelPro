@@ -458,7 +458,7 @@ def export_column_splices_dxf(
     log = get_logger("ColumnSpliceDXF")
     out_p = Path(filepath)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    with debug_step(log, "تولید شیت اتوکد DXF وصله ستون‌ها (S-11)"):
+    with debug_step(f"تولید شیت اتوکد DXF وصله ستون‌ها (S-11): {out_p.name}", "ColumnSpliceDXF"):
         doc = create_standard_dxf_doc(units_mm=True)
         mgr = A1SheetManager(doc, scale=10.0, project_name=project_name, consultant_name=consultant_name)
         n_sh = build_column_splice_dxf_sheets(mgr, cs_summary, sheet_code_prefix="S-11")

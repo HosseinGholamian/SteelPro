@@ -24,6 +24,10 @@ window.CustomTypesUI = (() => {
   let _cam = { scale: 40, cx: 0, cy: 0, fitted: false };
   let _drag = null;              // { kind: 'BOX'|'PAN', x0, y0, x1, y1, moved, shift, alt }
   let _canvasBound = false;
+  let _paintMode = false;
+  let _heatmapMode = false;
+  let _undoStack = [];
+  let _keysBound = false;
 
   // هوک‌های ادیتور جزئیات برای فازهای ۷-۲ تا ۷-۶ (ثبت پلاگین بدون تغییر هسته ۷-۱)
   const _specRenderers = {};
@@ -190,8 +194,37 @@ window.CustomTypesUI = (() => {
     if ($('ctFormNotes')) $('ctFormNotes').value = t.notes || '';
   }
 
+  function toggleTypeFormPanel(forceOpen) {
+    const w = $('ctTypeFormWrap');
+    if (!w) return;
+    const next = (typeof forceOpen === 'boolean') ? forceOpen : (w.style.display === 'none');
+    w.style.display = next ? 'block' : 'none';
+  }
+
+  async function _pushUndo() {
+    const snap = await _call('ct_get_registry_snapshot', [], '');
+    if (!snap) return;
+    _undoStack.push(snap);
+    if (_undoStack.length > 15) _undoStack.shift();
+    if ($('ctUndoBtn')) $('ctUndoBtn').disabled = (_undoStack.length === 0);
+  }
+
+  async function undoLastAction() {
+    if (!_undoStack.length) {
+      _toast('تغییری برای بازگردانی (Undo) وجود ندارد.', 'warn');
+      return;
+    }
+    const prev = _undoStack.pop();
+    if ($('ctUndoBtn')) $('ctUndoBtn').disabled = (_undoStack.length === 0);
+    const r = await _call('ct_restore_registry_snapshot', [prev], 'در حال بازگردانی آخرین تغییر (Undo)...');
+    if (!r) return;
+    _toast('↶ آخرین تغییر با موفقیت بازگردانی شد.');
+    await reloadPlan(false);
+  }
+
   function prepareNewType(focusInput = true) {
     _editingOldTypeId = '';
+    if (focusInput) toggleTypeFormPanel(true);
     const pref = (_data && _data.category_meta && _data.category_meta.prefix) ? _data.category_meta.prefix : 'T-';
     const existing = new Set(((_data && _data.types) || []).map((t) => t.type_id));
     let n = 1;
@@ -237,6 +270,7 @@ window.CustomTypesUI = (() => {
     if (!r) return;
     _activeTypeId = r.type_id;
     _editingOldTypeId = r.type_id;
+    toggleTypeFormPanel(false);
     _toast(`✔ تیپ «${r.type_id}» (${r.mode === 'AS_SPECIFIED' ? 'قفل مصوب CAD/Tekla' : 'حالت کنترل ناظر'}) ذخیره شد.`);
     await reloadPlan(false);
   }
@@ -252,11 +286,12 @@ window.CustomTypesUI = (() => {
   }
 
   async function deleteType(typeId) {
+    await _pushUndo();
     const r = await _call('ct_delete_type', [typeId], 'در حال حذف تیپ...');
     if (!r) return;
     if (_activeTypeId === typeId) _activeTypeId = '';
     if (_editingOldTypeId === typeId) _editingOldTypeId = '';
-    _toast(`تیپ «${typeId}» حذف شد.`, 'warn');
+    _toast(`تیپ «${typeId}» حذف شد (برای بازگردانی Ctrl+Z بزنید).`, 'warn');
     await reloadPlan(false);
   }
 
@@ -267,10 +302,10 @@ window.CustomTypesUI = (() => {
       return;
     }
     if (!_activeTypeId) {
-      // ساخت خودکار تیپ از فرم فعلی
       await saveTypeForm();
       if (!_activeTypeId) return;
     }
+    await _pushUndo();
     const r = await _call('ct_assign_members', [_activeTypeId, [..._selected], true], 'در حال انتساب اعضا به تیپ...');
     if (!r) return;
     _toast(`✔ ${r.added} عضو جدید به تیپ «${r.type_id}» منتسب شد (جمع اعضای تیپ: ${r.total_members}${r.moved_from_other_types ? ` | انتقال از تیپ دیگر: ${r.moved_from_other_types}` : ''}).`);
@@ -282,6 +317,7 @@ window.CustomTypesUI = (() => {
       _toast('ابتدا اعضایی را برای لغو انتساب انتخاب کنید.', 'warn');
       return;
     }
+    await _pushUndo();
     const r = await _call('ct_unassign_members', [[..._selected], _cat, ''], 'در حال لغو انتساب...');
     if (!r) return;
     _toast(`انتساب ${r.removed || 0} عضو در این خانواده لغو شد.`, 'warn');
@@ -351,6 +387,10 @@ window.CustomTypesUI = (() => {
       const active = (t.type_id === _activeTypeId);
       const isLock = (t.mode === 'AS_SPECIFIED');
       const specKeys = Object.keys(t.spec || {}).length;
+      const aud = t.audit_summary || {};
+      const audPill = aud.checked_count
+        ? `<span class="pill ${aud.is_ok ? 'ok' : 'bad'}" style="font-size:10px;">${aud.is_ok ? '✔' : '✖'} ${aud.max_dcr}</span>`
+        : '';
       return `<div class="ct-type-item ${active ? 'active' : ''}" onclick="CustomTypesUI.selectType('${t.type_id}', false)">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
           <div style="display:flex;align-items:center;gap:6px;">
@@ -358,7 +398,7 @@ window.CustomTypesUI = (() => {
             <strong class="ltr" style="font-size:12.5px;">${t.type_id}</strong>
             <span style="font-size:10.5px;color:var(--muted);">${t.sub_type}</span>
           </div>
-          <span class="pill info">${t.member_count || 0} عضو</span>
+          <div style="display:flex;align-items:center;gap:4px;">${audPill}<span class="pill info">${t.member_count || 0} عضو</span></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:5px;flex-wrap:wrap;">
           <button class="btn btn-sm ${isLock ? 'btn-warn' : 'btn-outline'}" onclick="event.stopPropagation();CustomTypesUI.toggleTypeMode('${t.type_id}')" title="تغییر بین حالت کنترل ناظر (CHECK) و قفل ابعاد مصوب (AS_SPECIFIED)">
@@ -366,6 +406,8 @@ window.CustomTypesUI = (() => {
           </button>
           <div style="display:flex;gap:4px;">
             <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.selectType('${t.type_id}', true)" title="انتخاب اعضای این تیپ روی پلان">🎯</button>
+            <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.editTypeMeta('${t.type_id}')" title="ویرایش نام، رنگ یا زیرتیپ">✏️</button>
+            <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.duplicateType('${t.type_id}')" title="ساخت کپی فوری از این تیپ (Duplicate)">📄</button>
             <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.deleteType('${t.type_id}')" title="حذف تیپ">🗑</button>
           </div>
         </div>
@@ -552,36 +594,92 @@ window.CustomTypesUI = (() => {
       }
     });
 
-    window.addEventListener('mouseup', (ev) => {
+    window.addEventListener('mouseup', async (ev) => {
       if (!_drag || !_data) return;
       const [sx, sy, w, h] = getPos(ev);
       const d = _drag;
       _drag = null;
       if (d.kind === 'BOX') {
+        let hitIds = [];
         if (!d.moved) {
           const hit = _hitTest(sx, sy, w, h);
           if (hit) {
             if (hit.kind === 'BEAM' && hit.obj.is_steel === false) {
               _toast(`تیر ${hit.obj.label} (${hit.obj.section}) مقطع بتنی/غیرفولادی است و در اتصال فولادی قابل انتخاب نیست.`, 'warn');
             } else {
-              const id = hit.obj.id;
-              if (_selected.has(id)) _selected.delete(id);
-              else _selected.add(id);
+              hitIds = [hit.obj.id];
             }
           }
         } else {
-          const ids = _boxSelectIds(d.x0, d.y0, sx, sy, w, h);
+          hitIds = _boxSelectIds(d.x0, d.y0, sx, sy, w, h);
+        }
+
+        if (_paintMode && hitIds.length > 0) {
           if (d.alt) {
-            ids.forEach((id) => _selected.delete(id));
+            await _pushUndo();
+            const ru = await _call('ct_unassign_members', [hitIds, _cat, ''], '');
+            if (ru) {
+              _toast(`🖌️ انتساب ${ru.removed || 0} عضو با قلم‌مو لغو شد.`, 'warn');
+              await reloadPlan(false);
+            }
+          } else {
+            if (!_activeTypeId) {
+              _toast('ابتدا یک تیپ را انتخاب یا ایجاد کنید تا قلم‌مو روی آن اعمال شود.', 'warn');
+            } else {
+              await _pushUndo();
+              const ra = await _call('ct_assign_members', [_activeTypeId, hitIds, true], '');
+              if (ra) {
+                _toast(`🖌️ ${hitIds.length} عضو فوراً به «${ra.type_id}» منسوب شد (جمع: ${ra.total_members}).`);
+                await reloadPlan(false);
+              }
+            }
+          }
+          return;
+        }
+
+        if (!d.moved) {
+          if (hitIds.length) {
+            const id = hitIds[0];
+            if (_selected.has(id)) _selected.delete(id);
+            else _selected.add(id);
+          }
+        } else {
+          if (d.alt) {
+            hitIds.forEach((id) => _selected.delete(id));
           } else {
             if (!d.shift) _selected.clear();
-            ids.forEach((id) => _selected.add(id));
+            hitIds.forEach((id) => _selected.add(id));
           }
         }
         _updateStatsBadges();
         drawPlan();
       }
     });
+
+    if (!_keysBound) {
+      _keysBound = true;
+      window.addEventListener('keydown', (ev) => {
+        const pg = $('page-custom-types');
+        if (!pg || !pg.classList.contains('active')) return;
+        const tag = (document.activeElement && document.activeElement.tagName) ? document.activeElement.tagName.toUpperCase() : '';
+        if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
+          ev.preventDefault();
+          undoLastAction();
+        } else if (ev.key === 'Enter') {
+          if (_selected.size > 0) { ev.preventDefault(); assignSelectedToActive(); }
+        } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
+          if (_selected.size > 0) { ev.preventDefault(); unassignSelected(); }
+        } else if (ev.key === 'Escape') {
+          if (_selected.size > 0) clearSelection();
+          else if (_paintMode) togglePaintMode();
+        } else if (ev.key.toLowerCase() === 'f') {
+          ev.preventDefault(); fitPlan();
+        } else if (ev.key.toLowerCase() === 'p') {
+          ev.preventDefault(); togglePaintMode();
+        }
+      });
+    }
 
     cv.addEventListener('wheel', (ev) => {
       if (!_data) return;
@@ -681,6 +779,11 @@ window.CustomTypesUI = (() => {
         ctx.setLineDash([4, 4]);
         ctx.strokeStyle = isLight ? '#cbd5e1' : '#334155';
         ctx.lineWidth = 1.4;
+      } else if (!isColCat && _heatmapMode) {
+        ctx.strokeStyle = !b.type_id
+          ? (isLight ? '#94a3b8' : '#475569')
+          : (b.audit_ok === true ? '#16a34a' : (b.audit_ok === false ? '#dc2626' : '#f59e0b'));
+        ctx.lineWidth = b.type_id ? (isSel || isHov ? 5.0 : 3.8) : 1.8;
       } else if (!isColCat && b.type_color) {
         ctx.strokeStyle = b.type_color;
         ctx.lineWidth = isSel || isHov ? 4.8 : 3.6;
@@ -703,7 +806,10 @@ window.CustomTypesUI = (() => {
       if (!isColCat && b.type_id) {
         const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
         const tagTxt = b.audit_ok === true ? `${b.type_id} ✔` : (b.audit_ok === false ? `${b.type_id} ✖` : b.type_id);
-        _drawTag(ctx, mx, my - 6, tagTxt, b.type_color, isLight);
+        const tagCol = _heatmapMode
+          ? (b.audit_ok === true ? '#16a34a' : (b.audit_ok === false ? '#dc2626' : '#d97706'))
+          : b.type_color;
+        _drawTag(ctx, mx, my - 6, tagTxt, tagCol, isLight);
       }
     }
 
@@ -722,7 +828,11 @@ window.CustomTypesUI = (() => {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(-(c.angle_deg || 0) * Math.PI / 180);
-      if (isColCat && c.type_color) {
+      if (isColCat && _heatmapMode) {
+        ctx.fillStyle = !c.type_id
+          ? (isLight ? '#94a3b8' : '#475569')
+          : (c.audit_ok === true ? '#16a34a' : (c.audit_ok === false ? '#dc2626' : '#f59e0b'));
+      } else if (isColCat && c.type_color) {
         ctx.fillStyle = c.type_color;
       } else if (isSel) {
         ctx.fillStyle = '#f59e0b';
@@ -741,7 +851,10 @@ window.CustomTypesUI = (() => {
 
       if (isColCat && c.type_id) {
         const cTag = c.audit_ok === true ? `${c.type_id} ✔` : (c.audit_ok === false ? `${c.type_id} ✖` : c.type_id);
-        _drawTag(ctx, cx, cy - sz * 0.5 - 9, cTag, c.type_color, isLight);
+        const cCol = _heatmapMode
+          ? (c.audit_ok === true ? '#16a34a' : (c.audit_ok === false ? '#dc2626' : '#d97706'))
+          : c.type_color;
+        _drawTag(ctx, cx, cy - sz * 0.5 - 9, cTag, cCol, isLight);
       } else if (isColCat && _cam.scale >= 22) {
         ctx.font = '10px monospace';
         ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
@@ -783,11 +896,293 @@ window.CustomTypesUI = (() => {
     ctx.restore();
   }
 
+  function syncAuditStatus(typeId, auditObj) {
+    if (!_data || !typeId) return;
+    const t = (_data.types || []).find((x) => x.type_id === typeId);
+    if (t) {
+      t.audit_summary = auditObj ? { ...auditObj } : {};
+    }
+    const okVal = (auditObj && auditObj.checked_count) ? Boolean(auditObj.is_ok) : null;
+    for (const c of (_data.columns || [])) {
+      if (c.type_id === typeId) c.audit_ok = okVal;
+    }
+    for (const b of (_data.beams || [])) {
+      if (b.type_id === typeId) b.audit_ok = okVal;
+    }
+    _renderTypesList();
+    drawPlan();
+    // همگام‌سازی برچسب بالای ادیتور فعال بدون بازنویسی جدول نتیجه
+    const slot = $('ctSpecEditorSlot');
+    if (slot && auditObj && auditObj.checked_count) {
+      const hdrPill = slot.querySelector('.pill');
+      if (hdrPill) {
+        hdrPill.className = 'pill ' + (auditObj.is_ok ? 'ok' : 'bad');
+        hdrPill.textContent = `${auditObj.is_ok ? '✔ OK' : '✖ NG'} | Max D/C=${auditObj.max_dcr} (${auditObj.ok_count}/${auditObj.checked_count})`;
+      }
+    }
+  }
+
+  function closeBatchPanel() {
+    const p = $('ctBatchReportPanel');
+    if (p) p.style.display = 'none';
+  }
+
+  async function jumpToType(catId, typeId) {
+    if (catId && catId !== _cat) {
+      _cat = catId;
+      _activeTypeId = typeId || '';
+      _editingOldTypeId = typeId || '';
+      _selected.clear();
+      _renderCatTabs();
+      await reloadPlan(true);
+    }
+    if (typeId) {
+      selectType(typeId, true);
+    }
+  }
+
+  async function checkAllTypes(catFilter = 'ALL') {
+    if (!_data) { _toast('ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.', 'warn'); return; }
+    const r = await _call('ct_check_all_types', [catFilter], 'در حال کنترل یکجای تمام تیپ‌های دستی تحت نیروهای ETABS...');
+    if (!r) return;
+    const panel = $('ctBatchReportPanel');
+    if (panel) {
+      const okAll = Boolean(r.all_ok);
+      const rows = (r.type_rows || []).map((row) => {
+        const stCls = row.status === 'OK' ? 'ok' : (row.status === 'SKIPPED' ? 'info' : 'bad');
+        const modeTxt = row.mode === 'AS_SPECIFIED' ? '🔒 مصوب' : '🔍 کنترل';
+        return `<tr>
+          <td><strong class="ltr">${row.type_id}</strong></td>
+          <td>${row.category_fa}</td>
+          <td class="ltr">${row.sub_type}</td>
+          <td>${modeTxt}</td>
+          <td class="ltr">${row.checked_count ? `${row.ok_count}/${row.checked_count}` : row.member_count}</td>
+          <td class="ltr"><strong>${row.checked_count ? Number(row.max_dcr || 0).toFixed(3) : '-'}</strong></td>
+          <td><span class="pill ${stCls}">${row.status}</span></td>
+          <td style="font-size:10.5px;">${row.governing_check || '-'}</td>
+          <td><button class="btn btn-sm btn-outline" onclick="CustomTypesUI.jumpToType('${row.category}','${row.type_id}')">🎯 پرش</button></td>
+        </tr>`;
+      }).join('');
+      panel.style.display = 'block';
+      panel.innerHTML = `
+        <div class="ct-batch-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:${okAll ? '#16a34a' : '#d97706'};font-size:12.5px;">${okAll ? '✔ ممیزی کل تیپ‌های دستی قبول شد' : '⚠ نتیجه ممیزی یکجای کل تیپ‌های دستی'}</strong>
+            <span class="pill info">کل: ${r.total_types} تیپ</span>
+            <span class="pill ok">قبول: ${r.ok_types}</span>
+            ${r.ng_types > 0 ? `<span class="pill bad">نیاز به اصلاح: ${r.ng_types}</span>` : ''}
+            ${r.error_types > 0 ? `<span class="pill bad">خطا: ${r.error_types}</span>` : ''}
+            ${r.skipped_types > 0 ? `<span class="pill warn">بدون عضو: ${r.skipped_types}</span>` : ''}
+            <span class="pill ${r.overall_max_dcr <= 1.001 ? 'ok' : 'bad'} ltr">Max D/C = ${Number(r.overall_max_dcr || 0).toFixed(3)}</span>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.closeBatchPanel()">✕ بستن</button>
+        </div>
+        <div style="max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:6px;">
+          <table style="width:100%;font-size:11px;border-collapse:collapse;">
+            <thead><tr><th>کد تیپ</th><th>خانواده</th><th>زیرتیپ</th><th>حالت</th><th>قبول/کل</th><th>D/C</th><th>وضعیت</th><th>کنترل حاکم</th><th></th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:10px;">هنوز تیپی تعریف نشده است.</td></tr>'}</tbody>
+          </table>
+        </div>`;
+    }
+    await reloadPlan(false);
+    _toast(
+      `${r.all_ok ? '✔' : '⚠'} کنترل یکجا کامل شد: ${r.ok_types}/${r.checked_types} تیپ قبول | Max D/C = ${Number(r.overall_max_dcr || 0).toFixed(3)}`,
+      r.all_ok ? 'ok' : 'warn'
+    );
+  }
+
+  async function applyAllCategoriesToProject() {
+    if (!_data) { _toast('ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.', 'warn'); return; }
+    const r = await _call('ct_apply_all_to_project', [], 'در حال اعمال یکجای کل ۷ خانواده تیپ دستی روی پروژه (DXF، Word و Tekla)...');
+    if (!r) return;
+    const panel = $('ctBatchReportPanel');
+    if (panel) {
+      const rows = (r.categories || []).map((c) => {
+        const cls = c.status === 'APPLIED' ? 'ok' : (c.status === 'ERROR' ? 'bad' : 'info');
+        const stFa = c.status === 'APPLIED' ? '✔ اعمال شد' : (c.status === 'ERROR' ? '✖ خطا' : '— بدون تیپ');
+        return `<tr>
+          <td><strong>${c.title_fa}</strong></td>
+          <td><span class="pill ${cls}">${stFa}</span></td>
+          <td class="ltr">${c.applied_types}</td>
+          <td class="ltr">${c.applied_members}</td>
+          <td style="font-size:10.5px;">${c.message}</td>
+        </tr>`;
+      }).join('');
+      panel.style.display = 'block';
+      panel.innerHTML = `
+        <div class="ct-batch-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:#16a34a;font-size:12.5px;">🚀 اعمال یکجای تیپ‌های دستی روی پروژه تکمیل شد</strong>
+            <span class="pill ok">${r.applied_categories} خانواده فعال</span>
+            <span class="pill info">${r.applied_types_total} تیپ (${r.applied_members_total} عضو/گره)</span>
+            ${r.error_categories > 0 ? `<span class="pill bad">${r.error_categories} خطا</span>` : ''}
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.closeBatchPanel()">✕ بستن</button>
+        </div>
+        <div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;">
+          <table style="width:100%;font-size:11px;border-collapse:collapse;">
+            <thead><tr><th>خانواده اتصال</th><th>وضعیت</th><th>تعداد تیپ</th><th>تعداد عضو/گره</th><th>نتیجه</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    }
+    await reloadPlan(false);
+    _toast(`🚀 ${r.applied_categories} خانواده (${r.applied_types_total} تیپ / ${r.applied_members_total} عضو) روی پروژه اعمال شد — خروجی DXF، Word و Tekla آماده است!`);
+  }
+
+  async function exportAuditWord() {
+    const r = await _call('ct_export_audit_word_dialog', [], 'در حال تولید دفترچه ممیزی Word کل تیپ‌های دستی...');
+    if (!r || r.cancelled) return;
+    _toast('📄 دفترچه ممیزی Word ذخیره شد: ' + r.path);
+  }
+
+  async function exportAuditExcel() {
+    const r = await _call('ct_export_audit_excel_dialog', [], 'در حال تولید گزارش اکسل ممیزی کل تیپ‌های دستی...');
+    if (!r || r.cancelled) return;
+    _toast('📊 گزارش ممیزی Excel ذخیره شد: ' + r.path);
+  }
+
+  function editTypeMeta(typeId) {
+    selectType(typeId, false);
+    toggleTypeFormPanel(true);
+    if ($('ctFormTypeId')) $('ctFormTypeId').focus();
+  }
+
+  async function duplicateType(typeId) {
+    await _pushUndo();
+    const r = await _call('ct_duplicate_type', [typeId, ''], 'در حال کپی‌کردن تیپ...');
+    if (!r) return;
+    _activeTypeId = r.type_id;
+    _editingOldTypeId = r.type_id;
+    _toast(`📄 تیپ جدید «${r.type_id}» از روی «${typeId}» ساخته شد.`);
+    await reloadPlan(false);
+  }
+
+  function togglePaintMode() {
+    _paintMode = !_paintMode;
+    const btn = $('ctPaintModeBtn');
+    const wrap = document.querySelector('.ct-canvas-wrap');
+    if (btn) {
+      btn.className = 'btn btn-sm ' + (_paintMode ? 'btn-success' : 'btn-outline');
+      btn.textContent = _paintMode ? '🖌️ قلم‌مو: روشن (کلیک=انتساب)' : '🖌️ قلم‌مو: خاموش';
+    }
+    if (wrap) wrap.classList.toggle('paint-active', _paintMode);
+    if (_paintMode) {
+      _toast(_activeTypeId
+        ? `🖌️ حالت قلم‌مو روی تیپ «${_activeTypeId}» روشن شد (کلیک/کادر = انتساب | Alt+کلیک = لغو).`
+        : '🖌️ حالت قلم‌مو روشن شد — یک تیپ را انتخاب کنید.', 'ok');
+    }
+  }
+
+  function toggleHeatmapMode() {
+    _heatmapMode = !_heatmapMode;
+    const btn = $('ctHeatmapBtn');
+    if (btn) {
+      btn.className = 'btn btn-sm ' + (_heatmapMode ? 'btn-warn' : 'btn-outline');
+      btn.textContent = _heatmapMode ? '🌡️ نمایش: وضعیت OK/NG' : '🌡️ نمایش: رنگ تیپ';
+    }
+    drawPlan();
+  }
+
+  function searchAndFocusMember() {
+    if (!_data) return;
+    const inp = $('ctSearchMemberInput');
+    const q = (inp ? inp.value : '').trim().toUpperCase();
+    if (!q) return;
+    const isColCat = _data.category_meta && _data.category_meta.entity_kind === 'COLUMN';
+    const list = isColCat ? (_data.columns || []) : (_data.beams || []);
+    const found = list.find((o) => String(o.label || '').toUpperCase() === q || String(o.id || '').toUpperCase() === q)
+      || list.find((o) => String(o.label || '').toUpperCase().includes(q) || String(o.id || '').toUpperCase().includes(q));
+    if (!found) {
+      _toast(`عضو «${q}» در طبقه فعلی (${_story}) یافت نشد.`, 'warn');
+      return;
+    }
+    _selected.clear();
+    _selected.add(found.id);
+    const tx = isColCat ? found.x : 0.5 * (found.x1 + found.x2);
+    const ty = isColCat ? found.y : 0.5 * (found.y1 + found.y2);
+    _cam.cx = tx;
+    _cam.cy = ty;
+    _cam.scale = Math.max(_cam.scale, 55);
+    _updateStatsBadges();
+    drawPlan();
+    _toast(`🔎 عضو «${found.label}» (${found.section}) پیدا و انتخاب شد.`);
+  }
+
+  function toggleCopyStoryPanel(forceOpen) {
+    const p = $('ctCopyStoryPanel');
+    if (!p || !_data) return;
+    const open = (typeof forceOpen === 'boolean') ? forceOpen : (p.style.display === 'none');
+    if (!open) { p.style.display = 'none'; return; }
+    const others = (_data.stories || []).filter((s) => s !== _story);
+    if (!others.length) {
+      _toast('طبقه دیگری در مدل برای کپی کردن وجود ندارد.', 'warn');
+      return;
+    }
+    p.style.display = 'block';
+    p.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+        <strong style="font-size:11.5px;color:var(--accent);">📋 کپی تیپ‌بندی طبقه «<span class="ltr">${_story}</span>» به طبقات مقصد (بر اساس مختصات X,Y):</strong>
+        <div style="display:flex;gap:4px;">
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.selectCopyStories('ALL')">همه</button>
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.selectCopyStories('NONE')">هیچ‌کدام</button>
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.toggleCopyStoryPanel(false)">✕</button>
+        </div>
+      </div>
+      <div class="ct-copy-story-grid">
+        ${others.map((s) => `<label class="chk" style="font-size:11px;"><input type="checkbox" class="ct-cp-st" value="${s}"/> <span class="ltr">${s}</span></label>`).join('')}
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:7px;flex-wrap:wrap;gap:6px;">
+        <label class="chk" style="font-size:11px;"><input type="checkbox" id="ctCopyOverwrite" checked/> بازنویسی تیپ قبلی در طبقات مقصد</label>
+        <button class="btn btn-sm btn-success" onclick="CustomTypesUI.runCopyStory()">✔ اجرای کپی به طبقات انتخابی</button>
+      </div>`;
+  }
+
+  function selectCopyStories(mode) {
+    document.querySelectorAll('.ct-cp-st').forEach((cb) => { cb.checked = (mode === 'ALL'); });
+  }
+
+  async function runCopyStory() {
+    const targets = [...document.querySelectorAll('.ct-cp-st:checked')].map((cb) => cb.value);
+    if (!targets.length) {
+      _toast('حداقل یک طبقه مقصد را تیک بزنید.', 'warn');
+      return;
+    }
+    const ov = $('ctCopyOverwrite') ? $('ctCopyOverwrite').checked : true;
+    await _pushUndo();
+    const r = await _call('ct_copy_story_assignments', [_cat, _story, targets, ov], `در حال کپی تیپ‌بندی طبقه ${_story} به ${targets.length} طبقه...`);
+    if (!r) return;
+    toggleCopyStoryPanel(false);
+    _toast(`📋 تیپ‌بندی طبقه «${r.source_story}» به ${r.target_stories.length} طبقه کپی شد (${r.total_matched} عضو تطبیق یافت).`);
+    await reloadPlan(false);
+  }
+
+  async function importFromAutoDesign() {
+    if (!_data) { _toast('ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.', 'warn'); return; }
+    await _pushUndo();
+    const r = await _call('ct_import_from_auto_design', [_cat, false], 'در حال ایمپورت تیپ‌ها از طراحی خودکار...');
+    if (!r) return;
+    _toast(`📥 ${r.imported_count} تیپ از طراحی خودکار وارد پلان شد. اکنون می‌توانید روی پلان ویرایش یا قفل کنید.`);
+    await reloadPlan(false);
+  }
+
+  function openTeklaPanel() {
+    const btn = document.querySelector('.nav-btn[data-page="tekla"]') || document.querySelector('.cad-tree-btn[data-page="tekla"]');
+    if (btn) btn.click();
+    else _toast('از نوار ابزار بالا منوی Tekla Structures را باز کنید.', 'info');
+  }
+
   return {
     onPageOpen, selectCategory, reloadPlan, onStoryChange,
     prepareNewType, selectType, saveTypeForm, toggleTypeMode, deleteType,
     assignSelectedToActive, unassignSelected, clearSelection, applyFilterSelect,
-    saveJsonDialog, loadJsonDialog, fitPlan, drawPlan,
+    saveJsonDialog, loadJsonDialog, fitPlan, drawPlan, syncAuditStatus,
+    checkAllTypes, applyAllCategoriesToProject, exportAuditWord, exportAuditExcel,
+    jumpToType, closeBatchPanel,
+    toggleTypeFormPanel, editTypeMeta, duplicateType, undoLastAction,
+    togglePaintMode, toggleHeatmapMode, searchAndFocusMember,
+    toggleCopyStoryPanel, selectCopyStories, runCopyStory,
+    importFromAutoDesign, openTeklaPanel,
     registerSpecRenderer,
   };
 })();

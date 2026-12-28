@@ -245,6 +245,7 @@ class CustomTypeRegistry:
             if tid in self.types:
                 raise ValueError(f"تیپ با نام «{tid}» هم‌اکنون وجود دارد.")
             existing = self.types.pop(old_key)
+            sub_changed = (existing.sub_type != sub) or (existing.category != cat)
             existing.type_id = tid
             existing.category = cat
             existing.sub_type = sub
@@ -252,13 +253,20 @@ class CustomTypeRegistry:
             existing.color = color or existing.color or self._next_color(cat)
             existing.notes = notes
             if spec is not None:
+                if dict(spec) != existing.spec:
+                    existing.audit_summary = {}
                 existing.spec = dict(spec)
+            elif sub_changed:
+                existing.spec = {}
+            if sub_changed:
+                existing.audit_summary = {}
             existing.updated_at = now
             self.types[tid] = existing
             return existing
 
         if tid in self.types:
             t = self.types[tid]
+            sub_changed = (t.sub_type != sub) or (t.category != cat)
             t.category = cat
             t.sub_type = sub
             t.mode = md
@@ -266,7 +274,13 @@ class CustomTypeRegistry:
                 t.color = color
             t.notes = notes
             if spec is not None:
+                if dict(spec) != t.spec:
+                    t.audit_summary = {}
                 t.spec = dict(spec)
+            elif sub_changed:
+                t.spec = {}
+            if sub_changed:
+                t.audit_summary = {}
             t.updated_at = now
             return t
 
@@ -324,6 +338,7 @@ class CustomTypeRegistry:
         in_set = set(clean_in)
         moved_from = 0
 
+        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         if exclusive_in_category and in_set:
             for other_id, other in self.types.items():
                 if other_id == tid or other.category != target.category:
@@ -331,7 +346,11 @@ class CustomTypeRegistry:
                 before = len(other.member_ids)
                 if before:
                     other.member_ids = [m for m in other.member_ids if m not in in_set]
-                    moved_from += before - len(other.member_ids)
+                    diff = before - len(other.member_ids)
+                    if diff > 0:
+                        moved_from += diff
+                        other.audit_summary = {}
+                        other.updated_at = now_ts
 
         existing_set = set(target.member_ids)
         added = 0
@@ -340,7 +359,9 @@ class CustomTypeRegistry:
                 target.member_ids.append(m)
                 existing_set.add(m)
                 added += 1
-        target.updated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if added > 0:
+            target.audit_summary = {}
+        target.updated_at = now_ts
         return {"type_id": tid, "added": added, "moved_from_other_types": moved_from, "total_members": len(target.member_ids)}
 
     def unassign_members(self, member_ids: Sequence[str], category: Optional[str] = None, type_id: str = "") -> int:
@@ -348,6 +369,7 @@ class CustomTypeRegistry:
         if not rem_set:
             return 0
         removed = 0
+        now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         tid = _norm_type_id(type_id)
         cat = _norm_category(category) if category else None
         for k, t in self.types.items():
@@ -357,7 +379,11 @@ class CustomTypeRegistry:
                 continue
             before = len(t.member_ids)
             t.member_ids = [m for m in t.member_ids if m not in rem_set]
-            removed += before - len(t.member_ids)
+            diff = before - len(t.member_ids)
+            if diff > 0:
+                removed += diff
+                t.audit_summary = {}
+                t.updated_at = now_ts
         return removed
 
     def list_types(self, category: Optional[str] = None) -> List[Dict[str, Any]]:

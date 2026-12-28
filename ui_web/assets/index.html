@@ -2515,7 +2515,22 @@
         </div>
 
         <div class="card">
-          <div id="ctCatTabs" class="subtabs" style="flex-wrap:wrap;margin-bottom:10px;"></div>
+          <div id="ctCatTabs" class="subtabs" style="flex-wrap:wrap;margin-bottom:8px;"></div>
+
+          <div id="ctBatchBar" class="ct-batch-bar">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-warn" onclick="CustomTypesUI.checkAllTypes('ALL')">🔍 کنترل یکجای کل تیپ‌های دستی</button>
+              <button class="btn btn-sm btn-success" onclick="CustomTypesUI.applyAllCategoriesToProject()">🚀 اعمال یکجای کل ۷ خانواده روی پروژه (DXF و Tekla)</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.importFromAutoDesign()" title="وارد کردن تیپ‌های ساخته‌شده توسط طراح خودکار همین خانواده به پلان">📥 ایمپورت از طراحی خودکار</button>
+              <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.exportAuditWord()">📄 گزارش Word</button>
+              <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.exportAuditExcel()">📊 گزارش Excel</button>
+              <button class="btn btn-sm btn-primary" onclick="CustomTypesUI.openTeklaPanel()" title="انتقال مستقیم به صفحه لینک بومی Tekla Structures">🏗 پنل Tekla</button>
+            </div>
+          </div>
+
+          <div id="ctBatchReportPanel" class="ct-batch-panel" style="display:none;"></div>
 
           <div class="ct-workspace">
             <!-- ستون چپ/وسط: پلان ۲بعدی تعاملی و فیلتر انتخاب سریع -->
@@ -2532,21 +2547,31 @@
                 </div>
                 <label class="chk" id="ctFilterBaseWrap"><input type="checkbox" id="ctFilterBaseOnly" checked /> فقط ستون پایه</label>
                 <label class="chk"><input type="checkbox" id="ctFilterUnassigned" /> فقط بدون تیپ</label>
-                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.applyFilterSelect('STORY')">🎯 انتخاب در این طبقه</button>
-                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.applyFilterSelect('ALL')">🏢 انتخاب در کل سازه</button>
-                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.fitPlan()">⛶ Fit</button>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.applyFilterSelect('STORY')">🎯 انتخاب این طبقه</button>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.applyFilterSelect('ALL')">🏢 انتخاب کل سازه</button>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.toggleCopyStoryPanel()" title="کپی تیپ‌بندی طبقه فعلی به طبقات تیپ دیگر بر اساس هم‌مختصاتی">📋 کپی به طبقات</button>
+                <div class="field" style="gap:3px;">
+                  <input type="text" id="ctSearchMemberInput" class="ltr" placeholder="جستجو C14 / B22..." style="width:118px;padding:3px 6px;font-size:11.5px;" onkeydown="if(event.key==='Enter'){event.preventDefault();CustomTypesUI.searchAndFocusMember();}" />
+                  <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.searchAndFocusMember()" title="پیدا کردن و زوم روی عضو">🔎</button>
+                </div>
+                <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.fitPlan()" title="Fit (F)">⛶ Fit</button>
               </div>
 
+              <div id="ctCopyStoryPanel" class="ct-copy-story-panel" style="display:none;"></div>
+
               <div class="toolbar" style="flex-wrap:wrap;gap:6px;margin-bottom:8px;justify-content:space-between;">
-                <div class="toolbar" style="gap:6px;flex-wrap:wrap;">
+                <div class="toolbar" style="gap:5px;flex-wrap:wrap;">
+                  <button id="ctPaintModeBtn" class="btn btn-sm btn-outline" onclick="CustomTypesUI.togglePaintMode()" title="کلید P — با روشن بودن قلم‌مو، هر کلیک یا کادر روی پلان فوراً به تیپ فعال منسوب می‌شود">🖌️ قلم‌مو: خاموش</button>
+                  <button id="ctHeatmapBtn" class="btn btn-sm btn-outline" onclick="CustomTypesUI.toggleHeatmapMode()" title="تغییر رنگ‌بندی پلان بین رنگ تیپ‌ها و وضعیت ممیزی (سبز=OK / قرمز=NG)">🌡️ نمایش: رنگ تیپ</button>
                   <span id="ctSelCount" class="pill info">انتخاب‌شده: 0</span>
                   <span id="ctActiveTypeBadge" class="pill info">تیپ فعال: -</span>
-                  <span id="ctCoverageBadge" class="pill info">پوشش تیپ‌بندی: 0 / 0</span>
+                  <span id="ctCoverageBadge" class="pill info">پوشش: 0 / 0</span>
                 </div>
-                <div class="toolbar" style="gap:6px;flex-wrap:wrap;">
-                  <button class="btn btn-sm btn-success" onclick="CustomTypesUI.assignSelectedToActive()">➕ انتساب به تیپ فعال</button>
-                  <button class="btn btn-sm btn-warn" onclick="CustomTypesUI.unassignSelected()">✖ لغو انتساب</button>
-                  <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.clearSelection()">پاک کردن انتخاب</button>
+                <div class="toolbar" style="gap:5px;flex-wrap:wrap;">
+                  <button class="btn btn-sm btn-success" onclick="CustomTypesUI.assignSelectedToActive()" title="کلید Enter">➕ انتساب</button>
+                  <button class="btn btn-sm btn-warn" onclick="CustomTypesUI.unassignSelected()" title="کلید Delete">✖ لغو</button>
+                  <button id="ctUndoBtn" class="btn btn-sm btn-outline" onclick="CustomTypesUI.undoLastAction()" disabled title="بازگشت آخرین تغییر (Ctrl+Z)">↶ Undo</button>
+                  <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.clearSelection()" title="کلید Esc">پاک</button>
                 </div>
               </div>
 
@@ -2560,24 +2585,30 @@
             <!-- ستون راست: مدیریت تیپ‌ها و پنل مشخصات اجرایی -->
             <div>
               <div class="card" style="margin:0;padding:10px 12px;">
-                <div class="card-title" style="margin-bottom:8px;">
-                  <span>تعریف / ویرایش تیپ</span>
-                  <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.prepareNewType(true)">➕ تیپ جدید</button>
-                </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
-                  <div class="field"><label>نام تیپ:</label><input type="text" id="ctFormTypeId" class="ltr" placeholder="BP-T1" style="width:100%;" /></div>
-                  <div class="field"><label>رنگ روی پلان:</label><input type="color" id="ctFormColor" value="#0284c7" style="width:52px;height:28px;padding:1px;" /></div>
-                  <div class="field" style="grid-column:span 2;"><label>نوع / زیرتیپ:</label><select id="ctFormSubType" style="width:100%;"></select></div>
-                  <div class="field" style="grid-column:span 2;"><label>حالت اجرا:</label>
-                    <select id="ctFormMode" style="width:100%;">
-                      <option value="CHECK">🔍 کنترل آیین‌نامه‌ای تحت نیروهای ETABS (Check)</option>
-                      <option value="AS_SPECIFIED">🔒 قفل ابعاد مصوب برای خروجی مستقیم CAD و Tekla</option>
-                    </select>
+                <div class="card-title" style="margin-bottom:6px;">
+                  <span>مدیریت تیپ‌های این خانواده</span>
+                  <div style="display:flex;gap:4px;">
+                    <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.toggleTypeFormPanel()" title="باز یا بسته کردن فرم ویرایش نام/زیرتیپ/رنگ">✏️ ویرایش فرم</button>
+                    <button class="btn btn-sm btn-primary" onclick="CustomTypesUI.prepareNewType(true)">➕ تیپ جدید</button>
                   </div>
-                  <div class="field" style="grid-column:span 2;"><label>توضیحات:</label><input type="text" id="ctFormNotes" placeholder="مثلاً تیپ نقشه مصوب دفتر طراح..." style="width:100%;" /></div>
                 </div>
-                <div style="margin-top:8px;display:flex;gap:6px;">
-                  <button class="btn btn-primary btn-sm" style="flex:1;" onclick="CustomTypesUI.saveTypeForm()">💾 ذخیره تیپ</button>
+                <div id="ctTypeFormWrap" class="ct-type-form-wrap" style="display:none;">
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;">
+                    <div class="field"><label>نام تیپ:</label><input type="text" id="ctFormTypeId" class="ltr" placeholder="BP-T1" style="width:100%;" /></div>
+                    <div class="field"><label>رنگ روی پلان:</label><input type="color" id="ctFormColor" value="#0284c7" style="width:52px;height:28px;padding:1px;" /></div>
+                    <div class="field" style="grid-column:span 2;"><label>نوع / زیرتیپ:</label><select id="ctFormSubType" style="width:100%;"></select></div>
+                    <div class="field" style="grid-column:span 2;"><label>حالت اجرا:</label>
+                      <select id="ctFormMode" style="width:100%;">
+                        <option value="CHECK">🔍 کنترل آیین‌نامه‌ای تحت نیروهای ETABS (Check)</option>
+                        <option value="AS_SPECIFIED">🔒 قفل ابعاد مصوب برای خروجی مستقیم CAD و Tekla</option>
+                      </select>
+                    </div>
+                    <div class="field" style="grid-column:span 2;"><label>توضیحات:</label><input type="text" id="ctFormNotes" placeholder="مثلاً تیپ نقشه مصوب دفتر طراح..." style="width:100%;" /></div>
+                  </div>
+                  <div style="margin-top:8px;display:flex;gap:6px;">
+                    <button class="btn btn-primary btn-sm" style="flex:1;" onclick="CustomTypesUI.saveTypeForm()">💾 ذخیره تیپ</button>
+                    <button class="btn btn-outline btn-sm" onclick="CustomTypesUI.toggleTypeFormPanel(false)">بستن</button>
+                  </div>
                 </div>
 
                 <div style="margin-top:10px;font-size:11.5px;font-weight:700;color:var(--accent);">فهرست تیپ‌های این خانواده:</div>
