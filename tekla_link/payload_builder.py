@@ -67,6 +67,7 @@ def build_tekla_frame_payload(
     pz_results: Optional[Sequence[Any]] = None,
     continuous_summary: Optional[Any] = None,
     gusset_results: Optional[Sequence[Any]] = None,
+    bracing_summary: Optional[Any] = None,
     beam_bracing_results: Optional[Sequence[Any]] = None,
     stair_package: Optional[Any] = None,
     stair_packages: Optional[Sequence[Any]] = None,
@@ -770,6 +771,7 @@ def build_tekla_frame_payload(
     # فاز ۴ پل زنده Tekla: ورق‌های گاست مهاربند + مهار جانبی تیرها (Fly-Brace) + سخت‌کننده‌های جان تیر
     # ==========================================================================
     gusset_plates_out: List[Dict[str, Any]] = []
+    x_splices_out: List[Dict[str, Any]] = []
     fly_braces_out: List[Dict[str, Any]] = []
     web_stiffeners_out: List[Dict[str, Any]] = []
 
@@ -833,8 +835,55 @@ def build_tekla_frame_payload(
             return best_depth, best_id
 
         # ── ۱) ورق‌های گاست مهاربند (گوشه ۵رأسی و شورون دومهاربنده) ─────────
+        x_splices_out: List[Dict[str, Any]] = []
         if opts.include_gussets and _res_brs_p4:
-            _gus_map = {getattr(gr, "brace_name", ""): gr for gr in (gusset_results or ())}
+            _gus_map: Dict[str, Any] = {getattr(gr, "brace_name", ""): gr for gr in (gusset_results or ())}
+            _brace_tid_map: Dict[str, str] = {}
+            if bracing_summary is not None and getattr(bracing_summary, "types", None):
+                for _btg in bracing_summary.types:
+                    _bdr = getattr(_btg, "design_result", None)
+                    if _bdr is None:
+                        continue
+                    for _mr_b in (getattr(_btg, "member_records", None) or []):
+                        _bn_k = str(_mr_b.get("brace_name", "") or "")
+                        if _bn_k:
+                            _gus_map[_bn_k] = _bdr
+                            _brace_tid_map[_bn_k] = str(_btg.type_id)
+                # استخراج وصله‌های وسط ضربدری X (شکل ۱۵-۱۱۱ اصغری) برای ساخت بومی در Tekla
+                try:
+                    from design.bracing import detect_all_braced_topologies
+                    _topo_tk = detect_all_braced_topologies(snap, story_filter="ALL")
+                    _xs_res_list = list(getattr(bracing_summary, "x_splices", None) or [])
+                    for _xi_idx, _xi in enumerate(_topo_tk.get("x_intersections") or []):
+                        _st_x = str(_xi.get("story", "") or "")
+                        if _st_x and (not _is_all_stories) and _st_x.upper() not in {s.upper() for s, _ in story_elevs}:
+                            continue
+                        _c_xyz = _xi.get("coord_xyz_m") or [0.0, 0.0, 0.0]
+                        _xs_r = _xs_res_list[_xi_idx] if _xi_idx < len(_xs_res_list) else (_xs_res_list[0] if _xs_res_list else None)
+                        _b_ids_x = [str(x) for x in (_xi.get("brace_names") or [])]
+                        _u_x = (1.0, 0.0, 0.0)
+                        _n_x = (0.0, 1.0, 0.0)
+                        if _b_ids_x and _b_ids_x[0] in _res_brs_p4:
+                            _rb0 = _res_brs_p4[_b_ids_x[0]]
+                            _u_x = _rb0.u_axis
+                            _hl = max(1e-6, _m_p4.hypot(_u_x[0], _u_x[1]))
+                            _n_x = (-_u_x[1] / _hl, _u_x[0] / _hl, 0.0)
+                        x_splices_out.append({
+                            "name": f"XSPLICE_{_xi.get('point', _xi_idx + 1)}",
+                            "story": _st_x,
+                            "center_mm": [round(_c_xyz[0] * 1000.0, 2), round(_c_xyz[1] * 1000.0, 2), round(_c_xyz[2] * 1000.0, 2)],
+                            "u_axis": [round(_u_x[0], 4), round(_u_x[1], 4), round(_u_x[2], 4)],
+                            "n_plane": [round(_n_x[0], 4), round(_n_x[1], 4), round(_n_x[2], 4)],
+                            "brace_ids": _b_ids_x,
+                            "cover_t_mm": round(float(getattr(_xs_r, "cover_plate_t_mm", 15.0) or 15.0), 1),
+                            "cover_b_mm": round(float(getattr(_xs_r, "cover_plate_b_mm", 180.0) or 180.0), 1),
+                            "cover_L_mm": round(float(getattr(_xs_r, "cover_plate_L_mm", 750.0) or 750.0), 1),
+                            "aw_mm": round(float(getattr(_xs_r, "weld_aw_mm", 8.0) or 8.0), 1),
+                            "is_tension_only": bool(getattr(_xs_r, "is_tension_only", False)),
+                            "material": str(getattr(bracing_summary.config, "plate_steel", "ST37") or "ST37"),
+                        })
+                except Exception:
+                    pass
             _buckets_g: Dict[Tuple[str, int, int, int], List[Tuple[Any, int]]] = {}
             for _rbr4 in _res_brs_p4.values():
                 for _eidx, _pt in ((0, _rbr4.cl_p_i_mm), (1, _rbr4.cl_p_j_mm)):
@@ -902,13 +951,28 @@ def build_tekla_frame_payload(
                     [round(_pnd[0] + _uh[0] * px, 2), round(_pnd[1] + _uh[1] * px, 2), round(_pnd[2] + _sgn_z * py, 2)]
                     for px, py in _pts2d_ch
                 ]
-                _mat_g = "ST52" if (_r1.brace.material and _r1.brace.material.fy_mpa >= 310.0) else "ST37"
+                _g_ref = _g1 or _g2
+                _mat_g = str(getattr(_g_ref, "plate_steel", "") or ("ST52" if (_r1.brace.material and _r1.brace.material.fy_mpa >= 310.0) else "ST37"))
+                _aw_b_ch = float(getattr(_g_ref, "aw_beam_mm", 0.0) or max(6.0, min(14.0, 0.55 * _tg)))
+                _aw_br_ch = float(getattr(_g_ref, "weld_aw_mm", 0.0) or _aw_b_ch)
                 gusset_plates_out.append({
                     "name": f"GUS_CHEV_{_r1.brace.label}_{_r2.brace.label}",
                     "story": _st_g,
                     "kind": "CHEVRON",
+                    "type_id": _brace_tid_map.get(_r1.brace.name, _brace_tid_map.get(_r2.brace.name, "")),
+                    "seismic_system": str(getattr(_g_ref, "seismic_system", "SCBF") or "SCBF"),
+                    "conn_method": str(getattr(_g_ref, "conn_method", "WELDED") or "WELDED"),
+                    "gusset_to_col_method": "WELDED",
                     "t_mm": round(_tg, 1),
-                    "aw_mm": round(max(6.0, min(12.0, 0.55 * _tg)), 1),
+                    "aw_mm": round(_aw_b_ch, 1),
+                    "aw_beam_mm": round(_aw_b_ch, 1),
+                    "aw_col_mm": 0.0,
+                    "aw_brace_mm": round(_aw_br_ch, 1),
+                    "hinge_2t_mm": round(float(getattr(_g_ref, "hinge_clearance_2t_mm", 2.0 * _tg) or (2.0 * _tg)), 1),
+                    "bolt_name": str(getattr(_g_ref, "bolt_name", "") or ""),
+                    "bolt_grade": str(getattr(_g_ref, "bolt_grade", "10.9") or "10.9"),
+                    "bolt_d_mm": round(float(getattr(_g_ref, "bolt_d_mm", 0.0) or 0.0), 1),
+                    "bolt_rows_brace": int(getattr(_g_ref, "flange_bolt_rows", 0) or 0),
                     "material": _mat_g,
                     "brace_ids": [_r1.brace.name, _r2.brace.name],
                     "col_id": "",
@@ -976,13 +1040,37 @@ def build_tekla_frame_payload(
                         [round(_pnd[0] + _uh[0] * px, 2), round(_pnd[1] + _uh[1] * px, 2), round(_pnd[2] + _sgn_z * py, 2)]
                         for px, py in _pts2d_g
                     ]
-                    _mat_g = "ST52" if (_rbr4.brace.material and _rbr4.brace.material.fy_mpa >= 310.0) else "ST37"
+                    _mat_g = str(getattr(_gres, "plate_steel", "") or ("ST52" if (_rbr4.brace.material and _rbr4.brace.material.fy_mpa >= 310.0) else "ST37"))
+                    _aw_b_c = float(getattr(_gres, "aw_beam_mm", 0.0) or max(6.0, min(14.0, 0.55 * _tg)))
+                    _aw_c_c = float(getattr(_gres, "aw_col_mm", 0.0) or _aw_b_c)
+                    _aw_br_c = float(getattr(_gres, "weld_aw_mm", 0.0) or _aw_b_c)
+                    _col_face_p1 = [round(_pnd[0] + _uh[0] * _x0_g, 2), round(_pnd[1] + _uh[1] * _x0_g, 2), round(_pnd[2] + _sgn_z * _y0_g, 2)]
+                    _col_face_p2 = [round(_pnd[0] + _uh[0] * _x0_g, 2), round(_pnd[1] + _uh[1] * _x0_g, 2), round(_pnd[2] + _sgn_z * _y_col_e, 2)]
                     gusset_plates_out.append({
                         "name": f"GUS_{_rbr4.brace.label}_{_elbl}",
                         "story": _rbr4.story,
                         "kind": "CORNER" if _has_c else "MID_BEAM",
+                        "end_tag": _elbl,
+                        "brace_id": _rbr4.brace.name,
+                        "type_id": _brace_tid_map.get(_rbr4.brace.name, ""),
+                        "seismic_system": str(getattr(_gres, "seismic_system", "SCBF") or "SCBF"),
+                        "conn_method": str(getattr(_gres, "conn_method", "WELDED") or "WELDED"),
+                        "gusset_to_col_method": str(getattr(_gres, "gusset_to_col_method", "WELDED") or "WELDED"),
                         "t_mm": round(_tg, 1),
-                        "aw_mm": round(max(6.0, min(12.0, 0.55 * _tg)), 1),
+                        "aw_mm": round(_aw_b_c, 1),
+                        "aw_beam_mm": round(_aw_b_c, 1),
+                        "aw_col_mm": round(_aw_c_c, 1),
+                        "aw_brace_mm": round(_aw_br_c, 1),
+                        "hinge_2t_mm": round(float(getattr(_gres, "hinge_clearance_2t_mm", 2.0 * _tg) or (2.0 * _tg)), 1),
+                        "bolt_name": str(getattr(_gres, "bolt_name", "") or ""),
+                        "bolt_grade": str(getattr(_gres, "bolt_grade", "10.9") or "10.9"),
+                        "bolt_d_mm": round(float(getattr(_gres, "bolt_d_mm", 0.0) or 0.0), 1),
+                        "bolt_rows_brace": int(getattr(_gres, "flange_bolt_rows", 0) or 0),
+                        "col_bolt_rows": int(getattr(_gres, "col_bolt_rows", 0) or 0),
+                        "col_t_plate_mm": round(float(getattr(_gres, "col_t_plate_mm", 0.0) or 0.0), 1),
+                        "col_face_p1": _col_face_p1,
+                        "col_face_p2": _col_face_p2,
+                        "u_horiz": [round(_uh[0], 4), round(_uh[1], 4), 0.0],
                         "material": _mat_g,
                         "brace_ids": [_rbr4.brace.name],
                         "col_id": _col_id_g,
@@ -1761,6 +1849,7 @@ def build_tekla_frame_payload(
         "panel_zones": panel_zones_out,
         "continuous_connections": continuous_conns_out,
         "gusset_plates": gusset_plates_out,
+        "brace_x_splices": x_splices_out,
         "fly_braces": fly_braces_out,
         "web_stiffeners": web_stiffeners_out,
         "floor_slabs": floor_slabs_out,

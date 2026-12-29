@@ -16,7 +16,7 @@ const ThreeViewers = (() => {
 
   function _evictHiddenGLIfNeeded(exceptVp) {
     while (_activeGLViewports.length >= MAX_ACTIVE_WEBGL) {
-      let victimIdx = _activeGLViewports.findIndex((v) => v !== exceptVp && (!v.host || v.host.offsetParent === null));
+      let victimIdx = _activeGLViewports.findIndex((v) => v !== exceptVp && (!v.host || (v.host.offsetWidth <= 0 && v.host.offsetHeight <= 0)));
       if (victimIdx === -1) {
         victimIdx = _activeGLViewports.findIndex((v) => v !== exceptVp);
       }
@@ -1559,18 +1559,23 @@ function _buildFlyBrace3D(item) {
       });
     }
 
+    _isHostVisible() {
+      // نکته مهم DOM: برای position:fixed (حالت تمام‌صفحه) مقدار offsetParent برابر null است!
+      return !!(this.host && (this.host.offsetWidth > 0 || this.host.offsetHeight > 0));
+    }
+
     _startLoop() {
       if (this._animId) return;
       const tick = () => {
         this._animId = requestAnimationFrame(tick);
         if (this.mode !== '3d') return;
-        if (!this.host || this.host.offsetParent === null) return; // توقف رندر در تب‌های مخفی -> جلوگیری از سفید شدن WebGL!
+        if (!this._isHostVisible()) return;
         if (this._isGLContextLost()) {
           if (this._threeBuilder && !this._recoveringGL) {
             this._recoveringGL = true;
             setTimeout(() => {
               this._recoveringGL = false;
-              if (this.mode === '3d' && this.host && this.host.offsetParent !== null) {
+              if (this.mode === '3d' && this._isHostVisible()) {
                 this._disposeWebGL();
                 this._render3DScene();
               }
@@ -1588,19 +1593,20 @@ function _buildFlyBrace3D(item) {
     }
 
     _resizeThree() {
-      if (this.mode === '3d' && this._threeBuilder && this.host && this.host.offsetParent !== null) {
+      if (this.mode === '3d' && this._threeBuilder && this._isHostVisible()) {
         if (!this.renderer || this._isGLContextLost()) {
           this._render3DScene();
           return;
         }
       }
       if (!this.renderer || !this.camera) return;
-      const w = this.stage3D.clientWidth;
-      const h = this.stage3D.clientHeight;
+      const w = this.stage3D.clientWidth || this.host.clientWidth;
+      const h = this.stage3D.clientHeight || this.host.clientHeight;
       if (w < 10 || h < 10) return;
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      if (this.scene) this.renderer.render(this.scene, this.camera);
       this._updateLabelsProjection();
     }
 
@@ -1859,7 +1865,10 @@ function _buildFlyBrace3D(item) {
       document.body.classList.toggle('has-fs-viewer', next);
       const btn = this.host.querySelector('.vp-fs');
       if (btn) btn.textContent = next ? '✕ خروج (ESC)' : '⛶ تمام‌صفحه';
-      setTimeout(() => { this._resizeThree(); this._updateLabelsProjection(); }, 40);
+      const doSync = () => { this._resizeThree(); this._updateLabelsProjection(); };
+      requestAnimationFrame(doSync);
+      setTimeout(doSync, 45);
+      setTimeout(doSync, 160);
     }
   }
 

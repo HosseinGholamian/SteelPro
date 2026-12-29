@@ -1358,15 +1358,28 @@ def design_seismic_brace_connection(
             flange_bolt_rows = int(c.override_bolt_rows_flange) if c.override_bolt_rows_flange > 0 else n_f_req
             flange_bolt_cols = 2
 
-            # انتخاب نبشی دوبل بال (4L)
+            # انتخاب نبشی دوبل بال (4L) با کنترل همزمان تسلیم کششی و گسیختگی قالبی
             sel_ang = ANGLE_PROFILES[-1]
-            for ang in ANGLE_PROFILES:
-                if ang["leg_mm"] < max(90, int(bolt_edge * 2.2)):
-                    continue
-                ag_2l = 2.0 * (2.0 * ang["leg_mm"] - ang["t_mm"]) * ang["t_mm"]
-                if phi_y * ag_2l * fy_p * 1e-3 >= puf:
-                    sel_ang = ang
+            found_ang = False
+            max_row_bump = 1 if c.override_bolt_rows_flange > 0 else 8
+            for _ in range(max_row_bump):
+                for ang in ANGLE_PROFILES:
+                    if ang["leg_mm"] < max(90, int(bolt_edge * 2.2)):
+                        continue
+                    ag_2l_t = 2.0 * (2.0 * ang["leg_mm"] - ang["t_mm"]) * ang["t_mm"]
+                    if phi_y * ag_2l_t * fy_p * 1e-3 < puf:
+                        continue
+                    agv_t = ((flange_bolt_rows - 1) * bolt_pitch + bolt_edge) * ang["t_mm"]
+                    anv_t = agv_t - (flange_bolt_rows - 0.5) * binfo["dn_mm"] * ang["t_mm"]
+                    ant_t = max(10.0, bolt_edge - 0.5 * binfo["dn_mm"]) * ang["t_mm"]
+                    bs_t = _block_shear_phi_rn_kN(agv_t, anv_t, ant_t, fy_p, fu_p, phi_r)
+                    if bs_t >= 0.5 * puf:
+                        sel_ang = ang
+                        found_ang = True
+                        break
+                if found_ang or c.override_bolt_rows_flange > 0:
                     break
+                flange_bolt_rows += 1
             ang_leg, ang_t = float(sel_ang["leg_mm"]), float(sel_ang["t_mm"])
             flange_angle_spec = f"4×{sel_ang['name']}"
 
@@ -1500,7 +1513,7 @@ def design_seismic_brace_connection(
             _phi_bs_g = _block_shear_phi_rn_kN(_agv_g, _anv_g, _ant_g, _fy_p, _fu_p, phi_r)
             _ok_core = (T_req <= _phi_tn_wm and C_req <= _phi_cn_th and T_req <= _phi_bs_g)
 
-        # حل نیروهای فصل مشترک (شورون متقارن یا UFM گوشه / تک‌تیر)
+        # حل نیروهای فصل مشترک (شورون متقارن / تک‌تیر / فقط ستون ۱۵-۱۱۲ / UFM گوشه)
         if topo_u == "CHEVRON":
             _L_c = 0.0
             _L_b = max(450.0, L_b_in)
@@ -1512,6 +1525,17 @@ def design_seismic_brace_connection(
             _L_c = 0.0
             _L_b = max(450.0, L_b_in)
             _ufm = compute_ufm_forces(P_gov, theta_v, eb_mm, 0.0, 0.5 * _L_b, 0.0, rub_beam_kN, is_concurrent=True, beam_only=True)
+        elif topo_u == "COL_ONLY":
+            _L_b = 0.0
+            _L_c = max(360.0, L_c_in)
+            _ufm = UFMForceResult(
+                method="COL_ONLY_DIRECT", pu_kN=round(P_gov, 2), theta_from_vert_deg=round(theta_v, 2),
+                eb_mm=0.0, ec_mm=round(ec_mm, 1), alpha_bar_mm=0.0, beta_bar_mm=round(0.5 * _L_c, 1),
+                alpha_mm=0.0, beta_mm=round(0.5 * _L_c, 1), r_mm=round(max(100.0, 0.5 * _L_c), 2),
+                Huc_kN=round(P_gov * sin_th, 2), Vuc_kN=round(P_gov * cos_th, 2), Puc_kN=round(P_gov, 2),
+                Hub_kN=0.0, Vub_kN=0.0, Mub_kNm=0.0, Pub_kN=0.0,
+                R_beam_col_kN=0.0, N_beam_col_kN=0.0, M_beam_col_kNm=0.0,
+            )
         else:
             _L_c = max(300.0, L_c_in)
             _L_b = max(320.0, L_b_in)
@@ -1523,27 +1547,36 @@ def design_seismic_brace_connection(
                 vub_reduction_ratio=(c.vub_reduction_ratio if c.allow_vub_reduction else 0.0),
             )
 
-        # وجه تیر
+        # وجه تیر (در حالت COL_ONLY اصغری شکل ۱۵-۱۱۲ وجه تیر وجود ندارد)
         _aw_min_g = _min_fillet_weld_mm(tg_try, tg_try)
-        _Aw_b = 2.0 * max(100.0, _L_b)
-        _Sw_b = (2.0 * (max(100.0, _L_b) ** 2)) / 6.0
-        _fuz_b = (_ufm.Hub_kN * 1000.0) / _Aw_b + (abs(_ufm.Mub_kNm) * 1e6) / max(1.0, _Sw_b)
-        _fuv_b = (_ufm.Vub_kN * 1000.0) / _Aw_b
-        _fru_b_ufm = math.hypot(_fuz_b, _fuv_b)
-        _fru_b_des = _fru_b_ufm * rich_fac
-        if sys_u == "SCBF":
-            if c.enforce_2t_clearance and c.use_2t_weld_exception:
-                _f_comp_b = _fru_b_ufm * (C_req / max(1.0, P_gov))
-                _mp_g_mm = 0.25 * _ry_p * _fy_p * (tg_try ** 2)
-                _f_hinge_b = 0.30 * _f_comp_b + (_mp_g_mm / max(10.0, 0.5 * tg_try)) * 0.25
-                _fru_b_des = max(_fru_b_des, _f_comp_b, _f_hinge_b)
-            else:
-                _fru_b_des = max(_fru_b_des, 0.5 * 0.60 * _ry_p * _fy_p * tg_try)
-        _aw_b_req = _fru_b_des / max(1e-6, phi_r * 0.60 * fue_mpa * 0.707)
-        _aw_b = float(c.override_weld_beam_aw_mm) if c.override_weld_beam_aw_mm > 0 else max(_aw_min_g, math.ceil(_aw_b_req))
-        _cap_w_b = phi_r * 0.60 * fue_mpa * 0.707 * _aw_b
-        _ok_beam_edge = (2.0 * _fru_b_ufm <= _cap_edge + 1e-6)
-        _ok_beam_weld = (_fru_b_des <= _cap_w_b + 1e-6)
+        if topo_u == "COL_ONLY" or _L_b < 10.0:
+            _fru_b_ufm = 0.0
+            _fru_b_des = 0.0
+            _aw_b_req = 0.0
+            _aw_b = 0.0
+            _cap_w_b = 1.0
+            _ok_beam_edge = True
+            _ok_beam_weld = True
+        else:
+            _Aw_b = 2.0 * max(100.0, _L_b)
+            _Sw_b = (2.0 * (max(100.0, _L_b) ** 2)) / 6.0
+            _fuz_b = (_ufm.Hub_kN * 1000.0) / _Aw_b + (abs(_ufm.Mub_kNm) * 1e6) / max(1.0, _Sw_b)
+            _fuv_b = (_ufm.Vub_kN * 1000.0) / _Aw_b
+            _fru_b_ufm = math.hypot(_fuz_b, _fuv_b)
+            _fru_b_des = _fru_b_ufm * rich_fac
+            if sys_u == "SCBF":
+                if c.enforce_2t_clearance and c.use_2t_weld_exception:
+                    _f_comp_b = _fru_b_ufm * (C_req / max(1.0, P_gov))
+                    _mp_g_mm = 0.25 * _ry_p * _fy_p * (tg_try ** 2)
+                    _f_hinge_b = 0.30 * _f_comp_b + (_mp_g_mm / max(10.0, 0.5 * tg_try)) * 0.25
+                    _fru_b_des = max(_fru_b_des, _f_comp_b, _f_hinge_b)
+                else:
+                    _fru_b_des = max(_fru_b_des, 0.5 * 0.60 * _ry_p * _fy_p * tg_try)
+            _aw_b_req = _fru_b_des / max(1e-6, phi_r * 0.60 * fue_mpa * 0.707)
+            _aw_b = float(c.override_weld_beam_aw_mm) if c.override_weld_beam_aw_mm > 0 else max(_aw_min_g, math.ceil(_aw_b_req))
+            _cap_w_b = phi_r * 0.60 * fue_mpa * 0.707 * _aw_b
+            _ok_beam_edge = (2.0 * _fru_b_ufm <= _cap_edge + 1e-6)
+            _ok_beam_weld = (_fru_b_des <= _cap_w_b + 1e-6)
 
         # وجه ستون
         _aw_c = 0.0
@@ -1651,6 +1684,11 @@ def design_seismic_brace_connection(
                 L_b_cur = float(c.override_L_beam_mm) if c.override_L_beam_mm > 0 else max(
                     460.0, math.ceil((b_whitmore_mm * 1.15) / 20.0) * 20.0
                 )
+            elif topo_u == "COL_ONLY":
+                L_b_cur = 0.0
+                L_c_cur = float(c.override_L_col_mm) if c.override_L_col_mm > 0 else max(
+                    460.0, math.ceil((b_whitmore_mm * 1.10) / 20.0) * 20.0
+                )
             else:
                 L_c_cur = float(c.override_L_col_mm) if c.override_L_col_mm > 0 else max(
                     320.0, math.ceil((L_conn_mm * cos_th + _h2t + 100.0) / 20.0) * 20.0
@@ -1691,6 +1729,17 @@ def design_seismic_brace_connection(
                             L_b_next = min(max_L_beam_auto, math.ceil((L_b_cur * min(1.55, need_scale * 1.06)) / 20.0) * 20.0)
                             if L_b_next > L_b_cur + 5.0:
                                 L_b_cur = L_b_next
+                                grew = True
+                elif topo_u == "COL_ONLY":
+                    if c.override_L_col_mm <= 0 and L_c_cur < max_L_col_auto:
+                        need_scale = max(
+                            (2.0 * sol["fru_c_ufm"]) / max(1.0, sol["cap_edge"]) if sol["g_col_m"] == "WELDED" else 1.0,
+                            sol["aw_c_req"] / max(6.0, min(max_practical_aw, tg_try)) if sol["g_col_m"] == "WELDED" else 1.0,
+                        )
+                        if need_scale > 1.01:
+                            L_c_next = min(max_L_col_auto, math.ceil((L_c_cur * min(1.55, need_scale * 1.06)) / 20.0) * 20.0)
+                            if L_c_next > L_c_cur + 5.0:
+                                L_c_cur = L_c_next
                                 grew = True
                 else:
                     need_b = max(
@@ -1818,17 +1867,18 @@ def design_seismic_brace_connection(
         checks.append(CheckItem("شرط لاغری خط خمش آزاد 2t (شکل ۱۰-۳-۴-۲-۳)", "10-3-4-2-6-3-پ", round(lr_2t, 2), round(lr_2t_lim, 2), "-"))
 
     # ثبت چک‌های وجه تیر و ستون
-    checks.append(CheckItem(
-        f"جوش ورق گاست به تیر ({'شورون متقارن' if topo_u == 'CHEVRON' else ('×1.4 ریچارد' if c.apply_richard_1_4 else 'UFM')})",
-        "10-3-4-2-6-3-ت / اصغری ۱۶-۲۶",
-        round(fru_beam_des, 1), round(cap_w_beam, 1), "N/mm",
-        f"2×L={L_beam_mm:.0f}mm, aw={aw_beam_mm:.0f}mm, Hub={ufm_res.Hub_kN:.0f}, Vub={ufm_res.Vub_kN:.0f}, Mub={ufm_res.Mub_kNm:.1f}",
-    ))
-    checks.append(CheckItem(
-        "تسلیم/گسیختگی لبه ورق گاست در وجه تیر", "اصغری ۱۵-۲۲ گام ۹",
-        round(2.0 * fru_beam_ufm, 1), round(cap_edge, 1), "N/mm",
-        f"n=2, t={t_g:.0f}mm ({ps_lbl})",
-    ))
+    if L_beam_mm > 10.0 and topo_u != "COL_ONLY":
+        checks.append(CheckItem(
+            f"جوش ورق گاست به تیر ({'شورون متقارن' if topo_u == 'CHEVRON' else ('×1.4 ریچارد' if c.apply_richard_1_4 else 'UFM')})",
+            "10-3-4-2-6-3-ت / اصغری ۱۶-۲۶",
+            round(fru_beam_des, 1), round(cap_w_beam, 1), "N/mm",
+            f"2×L={L_beam_mm:.0f}mm, aw={aw_beam_mm:.0f}mm, Hub={ufm_res.Hub_kN:.0f}, Vub={ufm_res.Vub_kN:.0f}, Mub={ufm_res.Mub_kNm:.1f}",
+        ))
+        checks.append(CheckItem(
+            "تسلیم/گسیختگی لبه ورق گاست در وجه تیر", "اصغری ۱۵-۲۲ گام ۹",
+            round(2.0 * fru_beam_ufm, 1), round(cap_edge, 1), "N/mm",
+            f"n=2, t={t_g:.0f}mm ({ps_lbl})",
+        ))
 
     if L_col_mm > 10.0 and topo_u not in ("CHEVRON", "BEAM_ONLY"):
         if g_col_m == "WELDED":

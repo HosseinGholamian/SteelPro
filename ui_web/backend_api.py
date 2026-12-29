@@ -2147,6 +2147,7 @@ class SteelConnBridgeAPI:
                 base_plate_summary=self.base_plate_summary,
                 column_splice_summary=self.column_splice_summary,
                 gusset_results=self.gusset_results or None,
+                bracing_summary=self.bracing_summary,
                 beam_bracing_results=self.beam_bracing_results or None,
             )
             self.bom_report = bom
@@ -2236,6 +2237,7 @@ class SteelConnBridgeAPI:
                 composite_floor_report=self.composite_floor_report,
                 base_plate_summary=self.base_plate_summary,
                 column_splice_summary=self.column_splice_summary,
+                bracing_summary=self.bracing_summary,
             )
             return _ok({"path": str(out)})
         except Exception as exc:
@@ -2433,6 +2435,7 @@ class SteelConnBridgeAPI:
                 composite_floor_report=self.composite_floor_report,
                 base_plate_summary=self.base_plate_summary,
                 column_splice_summary=self.column_splice_summary,
+                bracing_summary=self.bracing_summary,
             )
             out_p = Path(out).resolve()
             if not out_p.exists() or out_p.stat().st_size == 0:
@@ -2979,6 +2982,7 @@ class SteelConnBridgeAPI:
                 composite_beam_layouts=(self.composite_floor_report.beam_connector_layouts if (self.composite_floor_report is not None and bool(od.get("use_composite_menu_layouts", True))) else None),
                 base_plate_summary=self.base_plate_summary,
                 column_splice_summary=self.column_splice_summary,
+                bracing_summary=self.bracing_summary,
                 options=opts,
                 preferred_simple_mode=getattr(self, "_active_simple_mode", "AUTO"),
             )
@@ -4113,3 +4117,51 @@ class SteelConnBridgeAPI:
         d = self.bracing_summary.to_dict()
         d["has_summary"] = True
         return _ok(d)
+
+    # ==========================================================================
+    # فاز ۸-۳: خروجی‌های مستقیم دفترچه Word (OMML)، Excel (BOM) و DXF (S-12) مهاربندها
+    # ==========================================================================
+    def export_bracing_word_dialog(self, embed_schematics: bool = True) -> Dict[str, Any]:
+        try:
+            if self.bracing_summary is None or not self.bracing_summary.types:
+                return _err("ابتدا طراحی و تیپ‌بندی لرزه‌ای مهاربندها را اجرا کنید.")
+            from reports.bracing_word import export_bracing_word_docx
+            fpath = self._save_file_dialog(f"{self.config.project_name}_Bracing_CalcBook.docx", ("Word Document (*.docx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".docx"):
+                fpath = str(fpath) + ".docx"
+            out = export_bracing_word_docx(self.bracing_summary, fpath, project_name=self.config.project_name, embed_schematics=bool(embed_schematics))
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_bracing_excel_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.bracing_summary is None or not self.bracing_summary.types:
+                return _err("ابتدا طراحی و تیپ‌بندی لرزه‌ای مهاربندها را اجرا کنید.")
+            from reports.excel_exporter import export_bracing_excel
+            fpath = self._save_file_dialog(f"{self.config.project_name}_Bracing_BOM_Report.xlsx", ("Excel Workbook (*.xlsx)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".xlsx"):
+                fpath = str(fpath) + ".xlsx"
+            out = export_bracing_excel(self.bracing_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def export_bracing_dxf_dialog(self) -> Dict[str, Any]:
+        try:
+            if self.bracing_summary is None or not self.bracing_summary.types:
+                return _err("ابتدا طراحی و تیپ‌بندی لرزه‌ای مهاربندها را اجرا کنید.")
+            from reports.dxf.sheet_bracing import export_bracing_dxf
+            fpath = self._save_file_dialog(f"{self.config.project_name}_Bracing_S12.dxf", ("AutoCAD DXF (*.dxf)",))
+            if not fpath:
+                return _ok({"cancelled": True})
+            if not str(fpath).lower().endswith(".dxf"):
+                fpath = str(fpath) + ".dxf"
+            out_p, n_sh = export_bracing_dxf(self.bracing_summary, fpath, project_name=self.config.project_name)
+            return _ok({"path": str(Path(out_p).resolve()), "sheets": n_sh})
+        except Exception as exc:
+            return _err(exc)

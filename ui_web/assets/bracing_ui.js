@@ -412,10 +412,26 @@ window.BracingUI = (() => {
       <div style="margin-top:6px;border-top:1px solid var(--border);padding-top:5px;">${chkHtml}</div>`;
   }
 
+  async function exportWord() {
+    const d = await _call('export_bracing_word_dialog', [true], 'در حال تولید دفترچه محاسبات Word (OMML + ۱۸۰ DPI) مهاربندها...');
+    if (d && !d.cancelled) _toast('✔ دفترچه Word مهاربندها ذخیره شد: ' + d.path);
+  }
+
+  async function exportExcel() {
+    const d = await _call('export_bracing_excel_dialog', [], 'در حال تولید فایل Excel (۵ شیت + BOM) مهاربندها...');
+    if (d && !d.cancelled) _toast('✔ فایل Excel مهاربندها ذخیره شد: ' + d.path);
+  }
+
+  async function exportDXF() {
+    const d = await _call('export_bracing_dxf_dialog', [], 'در حال تولید نقشه AutoCAD DXF مهاربندها (شیت‌های S-12)...');
+    if (d && !d.cancelled) _toast(`✔ نقشه DXF مهاربندها ذخیره شد (${d.sheets} شیت): ${d.path}`);
+  }
+
   return {
     onConfigChange, runDesignAll, runStiffenersScan,
     selectType, setDetailStyle, toggleOverlay,
     applyTypeOverride, resetTypeOverride,
     previewChevron, previewXSplice, previewAutoEbf, calcEbfQuick,
+    exportWord, exportExcel, exportDXF,
   };
 })();

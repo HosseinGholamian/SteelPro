@@ -1222,6 +1222,9 @@
           </div>
           <div class="toolbar">
             <button class="btn btn-primary" onclick="BracingUI.runDesignAll()">▶ طراحی و تیپ‌بندی لرزه‌ای مهاربندها</button>
+            <button class="btn btn-outline" onclick="BracingUI.exportWord()">📄 Word (OMML)</button>
+            <button class="btn btn-outline" onclick="BracingUI.exportExcel()">📊 Excel (BOM)</button>
+            <button class="btn btn-outline" onclick="BracingUI.exportDXF()">📐 DXF (S-12)</button>
             <button class="btn btn-outline" onclick="BracingUI.runStiffenersScan()">🔍 اسکن سخت‌کننده تیرها</button>
           </div>
         </div>
@@ -1329,9 +1332,9 @@
                   </div>
                 </div>
                 <div class="toolbar" style="gap:10px;margin-bottom:6px;font-size:11.5px;">
-                  <label class="chk" style="color:#22c55e;"><input type="checkbox" checked onchange="BracingUI.toggleOverlay('show2t', this.checked)"/> خط آزاد خمش 2t</label>
-                  <label class="chk" style="color:#38bdf8;"><input type="checkbox" checked onchange="BracingUI.toggleOverlay('showWhitmore', this.checked)"/> مقطع ویتمور 30°</label>
-                  <label class="chk" style="color:#f43f5e;"><input type="checkbox" checked onchange="BracingUI.toggleOverlay('showWP', this.checked)"/> نقطه کار W.P.</label>
+                  <label class="chk" style="color:#22c55e;"><input type="checkbox" onchange="BracingUI.toggleOverlay('show2t', this.checked)"/> خط آزاد خمش 2t</label>
+                  <label class="chk" style="color:#38bdf8;"><input type="checkbox" onchange="BracingUI.toggleOverlay('showWhitmore', this.checked)"/> مقطع ویتمور 30°</label>
+                  <label class="chk" style="color:#f43f5e;"><input type="checkbox" onchange="BracingUI.toggleOverlay('showWP', this.checked)"/> نقطه کار W.P.</label>
                 </div>
                 <div id="brViewerHost" class="svg-box" style="height:365px;min-height:340px;"><span style="color:var(--muted)">پس از اجرای طراحی، نمای ۳بعدی چرخشی اینجا نمایش داده می‌شود</span></div>
 
@@ -1457,7 +1460,7 @@
               </table>
             </div>
             <!-- مخفی جهت سازگاری کامل با app.js قدیمی در صورت فراخوانی -->
-            <div style="display:none;"><tbody id="tblGussetBody"></tbody><span id="gussetViewTitle"></span><div id="gussetSvgBox"></div></div>
+            <div style="display:none;"><table><tbody id="tblGussetBody"></tbody></table><span id="gussetViewTitle"></span><div id="gussetSvgBox"></div></div>
           </div>
         </div>
       </section>

@@ -35,6 +35,9 @@ class TeklaPhase4BFStats:
     web_stiff_beams: int = 0
     web_stiff_plates: int = 0
     welds: int = 0
+    bolts_built: int = 0
+    t_plates_built: int = 0
+    x_splices_built: int = 0
     replaced_old: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
@@ -50,6 +53,9 @@ class TeklaPhase4BFStats:
             "web_stiff_beams": self.web_stiff_beams,
             "web_stiff_plates": self.web_stiff_plates,
             "welds": self.welds,
+            "bolts_built": self.bolts_built,
+            "t_plates_built": self.t_plates_built,
+            "x_splices_built": self.x_splices_built,
             "replaced_old": self.replaced_old,
         }
 
@@ -216,6 +222,48 @@ class _Phase4BFNativeBuilder:
         return False
 
 
+    def add_bolt_array(
+        self,
+        main_obj: Any,
+        sec_obj: Any,
+        p1: Sequence[float],
+        p2: Sequence[float],
+        d_mm: float = 22.0,
+        grade: str = "10.9",
+        n_rows: int = 4,
+        gauge_mm: float = 120.0,
+    ) -> bool:
+        if main_obj is None or sec_obj is None:
+            return False
+        try:
+            ba = self.TSM.BoltArray()
+            ba.PartToBeBolted = sec_obj
+            ba.PartToBoltTo = main_obj
+            ba.FirstPosition = self._pt3(p1)
+            ba.SecondPosition = self._pt3(p2)
+            ba.Bolt = True
+            ba.BoltSize = max(16.0, float(d_mm or 22.0))
+            ba.BoltStandard = "10.9" if "10" in str(grade) else ("A325" if "325" in str(grade).upper() else "8.8")
+            ba.Tolerance = 2.0
+            ba.ThreadInMaterial = self.TSM.BoltGroup.BoltThreadInMaterialEnum.THREAD_IN_MATERIAL_YES
+            dx = float(p2[0]) - float(p1[0])
+            dy = float(p2[1]) - float(p1[1])
+            dz = float(p2[2]) - float(p1[2])
+            dist = max(120.0, (dx * dx + dy * dy + dz * dz) ** 0.5)
+            nr = max(2, int(n_rows or 4))
+            pitch = max(65.0, (dist - 80.0) / max(1, nr - 1))
+            ba.StartPointOffset.Dx = 40.0
+            for _ in range(nr - 1):
+                ba.AddBoltDistX(pitch)
+            ba.AddBoltDistY(max(70.0, float(gauge_mm or 120.0)))
+            if ba.Insert():
+                self.stats.bolts_built += nr * 2
+                return True
+        except Exception:
+            pass
+        return False
+
+
 def apply_all_bracing_flybrace_stiffeners_native(
     rt: TeklaRuntimeHandle,
     gusset_items: List[Dict[str, Any]],
@@ -227,6 +275,7 @@ def apply_all_bracing_flybrace_stiffeners_native(
     progress_cb: Optional[Callable[[int, str], None]] = None,
     pct_start: int = 90,
     pct_end: int = 96,
+    x_splice_items: Optional[List[Dict[str, Any]]] = None,
 ) -> TeklaPhase4BFStats:
     """اعمال بومی ورق‌های گاست مهاربند، مهار جانبی تیرها (Fly-Brace) و سخت‌کننده‌های جان تیر در Tekla."""
     stats = TeklaPhase4BFStats(
@@ -278,16 +327,70 @@ def apply_all_bracing_flybrace_stiffeners_native(
                 stats.gussets_chevron += 1
             else:
                 stats.gussets_corner += 1
+            if g.get("type_id"):
+                _safe_set_uda(g_pl, "SCP_TYPE_ID", str(g["type_id"]))
+            if g.get("seismic_system"):
+                _safe_set_uda(g_pl, "SCP_SEISMIC_SYS", str(g["seismic_system"]))
+            if g.get("conn_method"):
+                _safe_set_uda(g_pl, "SCP_CONN_METHOD", str(g["conn_method"]))
+            if g.get("hinge_2t_mm"):
+                _safe_set_uda(g_pl, "SCP_2T_MM", str(g["hinge_2t_mm"]))
+
+            aw_b = float(g.get("aw_beam_mm", aw) or aw)
+            aw_c = float(g.get("aw_col_mm", aw) or aw)
+            aw_br = float(g.get("aw_brace_mm", aw) or aw)
+            col_m = str(g.get("gusset_to_col_method", "WELDED") or "WELDED").upper()
+            conn_m = str(g.get("conn_method", "WELDED") or "WELDED").upper()
             col_obj = part_by_scp_id.get(str(g.get("col_id") or ""))
             bm_obj = part_by_scp_id.get(str(g.get("beam_id") or ""))
+
             if col_obj is not None:
-                b.add_weld(col_obj, g_pl, aw, shop_weld=True, both_sides=True)
+                if col_m != "WELDED" and g.get("col_face_p1") and g.get("col_face_p2"):
+                    # ساخت ورق سپری T-Plate عمود بر گاست + جوش کارخانه‌ای به گاست + گروه پیچ به ستون
+                    cp1 = g["col_face_p1"]
+                    cp2 = g["col_face_p2"]
+                    uh = g.get("u_horiz") or [1.0, 0.0, 0.0]
+                    nx_p, ny_p = -float(uh[1]), float(uh[0])
+                    hw_tp = 130.0
+                    t_tp = max(12.0, float(g.get("col_t_plate_mm", 20.0) or 20.0))
+                    tp_pts = [
+                        [cp1[0] + nx_p * hw_tp, cp1[1] + ny_p * hw_tp, cp1[2]],
+                        [cp1[0] - nx_p * hw_tp, cp1[1] - ny_p * hw_tp, cp1[2]],
+                        [cp2[0] - nx_p * hw_tp, cp2[1] - ny_p * hw_tp, cp2[2]],
+                        [cp2[0] + nx_p * hw_tp, cp2[1] + ny_p * hw_tp, cp2[2]],
+                    ]
+                    tp_pl = b.add_plate(
+                        name=f"TPL_{g.get('name', 'GUS')}", t_mm=t_tp, pts_world=tp_pts,
+                        material=mat, story=story, sub_role="GUSSET_TPLATE", part_class="6",
+                    )
+                    if tp_pl is not None:
+                        stats.t_plates_built += 1
+                        b.add_weld(g_pl, tp_pl, aw_c, shop_weld=True, both_sides=True)
+                        b.add_bolt_array(
+                            col_obj, tp_pl, cp1, cp2,
+                            d_mm=float(g.get("bolt_d_mm", 22.0) or 22.0),
+                            grade=str(g.get("bolt_grade", "10.9") or "10.9"),
+                            n_rows=int(g.get("col_bolt_rows", 6) or 6),
+                            gauge_mm=140.0,
+                        )
+                else:
+                    b.add_weld(col_obj, g_pl, aw_c, shop_weld=True, both_sides=True)
+
             if bm_obj is not None:
-                b.add_weld(bm_obj, g_pl, aw, shop_weld=True, both_sides=True)
+                b.add_weld(bm_obj, g_pl, aw_b, shop_weld=True, both_sides=True)
             for bid_br in (g.get("brace_ids") or []):
                 br_obj = part_by_scp_id.get(str(bid_br))
                 if br_obj is not None:
-                    b.add_weld(g_pl, br_obj, aw, shop_weld=False, both_sides=True)
+                    if conn_m != "WELDED" and len(pts) >= 4:
+                        b.add_bolt_array(
+                            g_pl, br_obj, pts[1], pts[2],
+                            d_mm=float(g.get("bolt_d_mm", 22.0) or 22.0),
+                            grade=str(g.get("bolt_grade", "10.9") or "10.9"),
+                            n_rows=int(g.get("bolt_rows_brace", 4) or 4),
+                            gauge_mm=120.0,
+                        )
+                    else:
+                        b.add_weld(g_pl, br_obj, aw_br, shop_weld=False, both_sides=True)
         _tick(f"ساخت بومی ورق‌های گاست مهاربند ({stats.gussets_built}/{len(gusset_items)})...")
 
     # --------------------------------------------------------------------------
@@ -466,4 +569,45 @@ def apply_all_bracing_flybrace_stiffeners_native(
         _tick(f"ساخت بومی سخت‌کننده‌های جان تیر ({stats.web_stiff_plates} ورق)...")
 
     stats.web_stiff_beams = len(beams_stiff_seen)
+
+    # --------------------------------------------------------------------------
+    # ۴) وصله پیوستگی وسط مهاربندهای ضربدری X (فاز ۸-۳ — شکل ۱۵-۱۱۱ اصغری)
+    # --------------------------------------------------------------------------
+    for xs in (x_splice_items or []):
+        st_x = str(xs.get("story", ""))
+        ctr = xs.get("center_mm") or [0.0, 0.0, 0.0]
+        ux = xs.get("u_axis") or [0.707, 0.0, 0.707]
+        np_v = xs.get("n_plane") or [0.0, 1.0, 0.0]
+        # بردار عمود بر محور مهاربند درون صفحه قاب: v = n × u
+        vx = np_v[1] * ux[2] - np_v[2] * ux[1]
+        vy = np_v[2] * ux[0] - np_v[0] * ux[2]
+        vz = np_v[0] * ux[1] - np_v[1] * ux[0]
+        hl = max(1e-6, 0.5 * float(xs.get("cover_L_mm", 750.0) or 750.0))
+        hb = max(40.0, 0.5 * float(xs.get("cover_b_mm", 180.0) or 180.0))
+        tc = max(10.0, float(xs.get("cover_t_mm", 15.0) or 15.0))
+        mat_x = _tekla_mat(xs.get("material", "ST37"))
+        aw_x = float(xs.get("aw_mm", 8.0) or 8.0)
+        offsets = [0.0] if xs.get("is_tension_only") else [-90.0, 0.0, 90.0]
+        built_xs = False
+        for o_idx, off_n in enumerate(offsets):
+            c_o = [ctr[0] + np_v[0] * off_n, ctr[1] + np_v[1] * off_n, ctr[2] + np_v[2] * off_n]
+            x_pts = [
+                [c_o[0] - ux[0] * hl - vx * hb, c_o[1] - ux[1] * hl - vy * hb, c_o[2] - ux[2] * hl - vz * hb],
+                [c_o[0] + ux[0] * hl - vx * hb, c_o[1] + ux[1] * hl - vy * hb, c_o[2] + ux[2] * hl - vz * hb],
+                [c_o[0] + ux[0] * hl + vx * hb, c_o[1] + ux[1] * hl + vy * hb, c_o[2] + ux[2] * hl + vz * hb],
+                [c_o[0] - ux[0] * hl + vx * hb, c_o[1] - ux[1] * hl + vy * hb, c_o[2] - ux[2] * hl + vz * hb],
+            ]
+            pl_x = b.add_plate(
+                name=f"{xs.get('name', 'XSPLICE')}_{'MID' if off_n == 0 else ('COV' + str(o_idx))}",
+                t_mm=tc, pts_world=x_pts, material=mat_x, story=st_x, sub_role="X_BRACE_SPLICE", part_class="7",
+            )
+            if pl_x is not None:
+                built_xs = True
+                for bid_x in (xs.get("brace_ids") or []):
+                    bo_x = part_by_scp_id.get(str(bid_x))
+                    if bo_x is not None:
+                        b.add_weld(bo_x, pl_x, aw_x, shop_weld=False, both_sides=True)
+        if built_xs:
+            stats.x_splices_built += 1
+
     return stats

@@ -116,6 +116,7 @@ def export_full_excel_report(
     composite_floor_report: Optional[Any] = None,
     base_plate_summary: Optional[Any] = None,
     column_splice_summary: Optional[Any] = None,
+    bracing_summary: Optional[Any] = None,
     bom_report: Optional[ProjectBOMReport] = None,
 ) -> Path:
     """تولید فایل اکسل جامع پروژه با شیت‌های مجزا برای تیپ‌ها، اعضا، چشمه اتصال، SCWB، سخت‌کننده و BOM."""
@@ -415,6 +416,7 @@ def export_full_excel_report(
         _append_composite_floor_sheets(wb, composite_floor_report)
         _append_base_plate_sheets(wb, base_plate_summary)
         _append_column_splice_sheets(wb, column_splice_summary)
+        _append_bracing_sheets(wb, bracing_summary)
 
         wb.save(out_path)
         log.info(f"✔ فایل اکسل جامع ذخیره شد: {out_path}")
@@ -834,5 +836,158 @@ def export_column_splice_excel(
     ]
     _style_table_sheet(ws0, ["پارامتر", "مقدار"], rows)
     _append_column_splice_sheets(wb, cs_summary)
+    wb.save(out_p)
+    return out_p
+
+def _append_bracing_sheets(wb: Any, bracing_summary: Any) -> None:
+    """افزودن ۵ شیت تخصصی مهاربندهای لرزه‌ای (Types, Members, BOM, Chevron/X/EBF, Audit/Balance) به Workbook."""
+    if bracing_summary is None or not getattr(bracing_summary, "types", None):
+        return
+
+    # ۱) Bracing_Types
+    ws_t = wb.create_sheet("Bracing_Types")
+    t_hdr = [
+        "تیپ", "سیستم", "توپولوژی", "مقطع مهاربند", "تعداد", "روش اجرا",
+        "T (kN)", "C (kN)", "Hub (kN)", "Vub (kN)", "Mub (kN·m)", "Huc (kN)", "Vuc (kN)",
+        "گاست", "Lb (mm)", "Lc (mm)", "خط 2t (mm)", "اتصال مهاربند", "اتصال به ستون",
+        "تقویتی Ae", "پیچ/اتصال", "وزن واحد (kg)", "وزن کل (kg)", "Max D/C", "وضعیت",
+    ]
+    t_rows = []
+    plate_bom: Dict[Tuple[float, str], List[float]] = {}  # (t_mm, steel) -> [qty, total_kg]
+    bolt_bom: Dict[Tuple[str, str], int] = {}             # (bolt_name, grade) -> qty
+
+    for g in bracing_summary.types:
+        r = g.design_result
+        if r is None:
+            continue
+        u = r.ufm or {}
+        br_conn_s = (
+            f"4×L={r.weld_length_mm:.0f}, aw={r.weld_aw_mm:.0f} ({r.electrode_grade})"
+            if r.conn_method == "WELDED"
+            else f"{r.flange_angle_spec} | {r.web_plate_spec or '-'}"
+        )
+        wt_tot = round(float(r.weight_steel_kg or 0.0) * g.member_count, 1)
+        t_rows.append([
+            g.type_id, r.seismic_system, g.topology_kind, g.brace_section, g.member_count, r.conn_method,
+            round(r.t_demand_kN, 1), round(r.c_demand_kN, 1),
+            round(float(u.get("Hub_kN", 0.0) or 0.0), 1), round(float(u.get("Vub_kN", 0.0) or 0.0), 1),
+            round(float(u.get("Mub_kNm", 0.0) or 0.0), 1), round(float(u.get("Huc_kN", 0.0) or 0.0), 1),
+            round(float(u.get("Vuc_kN", 0.0) or 0.0), 1),
+            f"PL{r.gusset_thickness_mm:.0f} ({r.plate_steel})",
+            round(r.L_beam_mm, 0), round(r.L_col_mm, 0), round(r.hinge_clearance_2t_mm, 0),
+            br_conn_s, r.col_conn_spec,
+            r.reinf_plate_spec if r.needs_net_section_reinf else "-",
+            int(r.total_bolts_per_conn or 0), round(r.weight_steel_kg, 1), wt_tot,
+            round(r.max_dcr, 3), "OK" if r.is_ok else "NG",
+        ])
+        pk = (float(r.gusset_thickness_mm or 15.0), str(r.plate_steel or "ST37"))
+        if pk not in plate_bom:
+            plate_bom[pk] = [0.0, 0.0]
+        plate_bom[pk][0] += float(g.member_count)
+        plate_bom[pk][1] += float(r.weight_steel_kg or 0.0) * g.member_count
+        if int(r.total_bolts_per_conn or 0) > 0:
+            bk = (str(r.bolt_name or "M22"), str(r.bolt_grade or "10.9"))
+            bolt_bom[bk] = bolt_bom.get(bk, 0) + int(r.total_bolts_per_conn) * g.member_count
+    _style_table_sheet(ws_t, t_hdr, t_rows, status_col_indices=[25])
+
+    # ۲) Bracing_Members
+    ws_m = wb.create_sheet("Bracing_Members")
+    m_hdr = ["تیپ", "طبقه", "برچسب مهاربند", "انتها", "ستون میزبان", "تیر میزبان", "X (m)", "Y (m)", "Z (m)", "D/C", "وضعیت"]
+    m_rows = []
+    for g in bracing_summary.types:
+        for m in (g.member_records or []):
+            crd = m.get("coord_xyz_m") or [0.0, 0.0, 0.0]
+            m_rows.append([
+                g.type_id, m.get("story", ""), m.get("brace_label", ""), m.get("end_tag", ""),
+                m.get("col_label", "") or "-", m.get("beam_label", "") or "-",
+                crd[0] if len(crd) > 0 else 0, crd[1] if len(crd) > 1 else 0, crd[2] if len(crd) > 2 else 0,
+                m.get("dcr", 0), "OK" if m.get("is_ok", True) else "NG",
+            ])
+    _style_table_sheet(ws_m, m_hdr, m_rows, status_col_indices=[11])
+
+    # ۳) Bracing_BOM
+    ws_b = wb.create_sheet("Bracing_BOM")
+    b_hdr = ["نوع قلم", "مشخصات", "گرید / رده", "تعداد کل", "وزن کل (kg)"]
+    b_rows = []
+    for (t_mm, st_g), (qty, w_kg) in sorted(plate_bom.items()):
+        b_rows.append(["ورق گاست و متعلقات", f"PL {t_mm:.0f} mm", st_g, int(qty), round(w_kg, 1)])
+    for xs in (getattr(bracing_summary, "x_splices", None) or []):
+        b_rows.append(["وصله وسط ضربدری X", f"{xs.mid_plate_spec} + {xs.cover_plate_spec}", bracing_summary.config.plate_steel, 1, round(xs.weight_steel_kg, 1)])
+    for (bn, bg), qty in sorted(bolt_bom.items()):
+        b_rows.append(["پیچ پرمقاومت", bn, bg, int(qty), round(qty * 0.42, 1)])
+    _style_table_sheet(ws_b, b_hdr, b_rows)
+
+    # ۴) Bracing_Chevron_X_EBF
+    ws_s = wb.create_sheet("Bracing_Chevron_X_EBF")
+    s_hdr = ["دسته", "طبقه / نام", "عضو", "مقطع", "پارامتر ۱", "پارامتر ۲", "پارامتر ۳", "وضعیت"]
+    s_rows = []
+    for c in (getattr(bracing_summary, "chevron_beams", None) or []):
+        s_rows.append([
+            "تیر شورون ۷/۸", c.story or "-", c.beam_label or c.beam_name, f"{c.beam_section} / {c.brace_section}",
+            f"P_unb={c.p_unbalanced_vertical_kN:.1f} kN", f"Mu={c.mu_midspan_kNm:.1f} kN·m",
+            f"H1-1 D/C={c.interaction_dcr:.3f}", "OK" if c.is_ok else "NG",
+        ])
+    for x in (getattr(bracing_summary, "x_splices", None) or []):
+        s_rows.append([
+            "وصله وسط ضربدری X", x.story, " × ".join(x.brace_labels or []), x.brace_section,
+            x.mid_plate_spec, x.cover_plate_spec,
+            f"I_sp={x.i_splice_cm4:.0f} / I_br={x.i_brace_cm4:.0f} cm⁴", "OK" if x.is_ok else "NG",
+        ])
+    for e in (getattr(bracing_summary, "ebf_links", None) or []):
+        s_rows.append([
+            "تیر پیوند EBF", e.link_name, e.link_class, e.section_name,
+            f"e={e.link_length_e_m:.2f}m", f"φVn={e.phi_vn_design_kN:.1f} kN",
+            f"Vu_out={e.vu_outside_brace_beam_kN:.1f} kN", "OK" if e.is_ok else "NG",
+        ])
+    _style_table_sheet(ws_s, s_hdr, s_rows, status_col_indices=[8])
+
+    # ۵) Bracing_Audit_Balance
+    ws_a = wb.create_sheet("Bracing_Audit_Balance")
+    a_hdr = ["نوع کنترل", "طبقه", "عضو / محور", "مقطع / تعداد", "پارامتر لرزه‌ای", "توضیح", "وضعیت"]
+    a_rows = []
+    for bl in (getattr(bracing_summary, "axis_balance", None) or []):
+        a_rows.append([
+            "تعادل ۳۰–۷۰٪ محور", bl["story"], bl["axis"], str(bl["brace_count"]),
+            f"{bl['tension_pct_pos_dir']}% / {bl['tension_pct_neg_dir']}%",
+            bl.get("note", ""), "OK" if bl["is_ok"] else "NG",
+        ])
+    for m in (getattr(bracing_summary, "member_audits", None) or [])[:300]:
+        a_rows.append([
+            "ممیزی عضو مهاربند", m.get("story", ""), m.get("brace_label", ""), m.get("section_name", ""),
+            f"Ry={m.get('ry', 1.15)} | KL/r={m.get('kl_over_r', 0)}",
+            ("شارپی 27J | " if m.get("charpy_required") else "") + str(m.get("stitch_note", "-")),
+            "OK" if m.get("is_ok", True) else "NG",
+        ])
+    _style_table_sheet(ws_a, a_hdr, a_rows, status_col_indices=[7])
+
+
+def export_bracing_excel(
+    bracing_summary: Any,
+    filepath: str | Path,
+    project_name: str = "SteelPro",
+) -> Path:
+    """تولید فایل اکسل مستقل و کامل اتصالات مهاربندها و BOM."""
+    from openpyxl import Workbook
+    out_p = Path(filepath)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    wb = Workbook()
+    ws0 = wb.active
+    ws0.title = "Bracing_Summary"
+    cfg = bracing_summary.config
+    rows = [
+        ["پروژه", project_name],
+        ["سیستم باربر لرزه‌ای", f"{cfg.seismic_system} ({cfg.conn_method} / ستون: {cfg.gusset_to_col_method})"],
+        ["فولاد ورق و الکترود", f"{cfg.plate_steel} (ارتقای خودکار ST52: {'فعال' if cfg.auto_upgrade_st52 else 'غیرفعال'}) | {cfg.electrode_grade}"],
+        ["تعداد کل مهاربندهای مدل", bracing_summary.total_braces],
+        ["تعداد تیپ نهایی (BR)", len(bracing_summary.types)],
+        ["کل اتصالات گاست (قبول / رد)", f"{bracing_summary.total_connections} ({bracing_summary.total_ok} / {bracing_summary.total_ng})"],
+        ["تیرهای شورون ۷/۸", bracing_summary.total_chevron_beams],
+        ["تقاطع‌های وصله وسط ضربدری X", bracing_summary.total_x_intersections],
+        ["تیر پیوندهای EBF", bracing_summary.total_ebf_links],
+        ["تعداد کل پیچ‌ها", bracing_summary.total_bolts],
+        ["وزن کل فولاد اتصالات (kg)", round(bracing_summary.total_steel_weight_kg, 1)],
+    ]
+    _style_table_sheet(ws0, ["پارامتر", "مقدار"], rows)
+    _append_bracing_sheets(wb, bracing_summary)
     wb.save(out_p)
     return out_p

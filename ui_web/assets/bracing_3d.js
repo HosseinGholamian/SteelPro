@@ -1,19 +1,19 @@
 /* ui_web/assets/bracing_3d.js
- * فاز ۸-۲: موتور نمایش سه‌بعدی تعاملی (Three.js) و نمای ۲بعدی مهندسی (SVG) برای تمام اتصالات مهاربندها
- * پوشش کامل دیتیل‌های اصغری (شکل‌های ۱۵-۱۰۸ تا ۱۵-۱۱۷ و ۱۶-۵۵ تا ۱۶-۵۸ + مثال ۱۶-۲۶) و مبحث دهم (۱۴۰۱):
- *   • گوشه جوشی (شکل ۱۵-۱۰۸ الف / ۱۵-۱۰۹ الف) + خط آزاد خمش 2t + ویتمور 30° + نقطه کار W.P.
- *   • گوشه پیچی مقطع I/H (شکل ۱۶-۵۵ و مثال ۱۶-۲۶: 4L بال + 2PL جان + پرکننده + 2L/T-Plate به ستون)
- *   • گوشه پیچی 2UNP/2L/BOX (شکل ۱۶-۵۶) و اتصال فلنجی/ورق انتهایی پیچی (شکل ۱۶-۵۷)
- *   • پای ستون و کف‌ستون (شکل ۱۵-۱۰۸ ب و ۱۵-۱۰۹ ب با سخت‌کننده لبه اختیاری)
- *   • اتصال به جان ستون (شکل ۱۵-۱۱۳ الف و ب با سخت‌کننده عرضی داخل ستون) و فقط ستون (شکل ۱۵-۱۱۲)
- *   • گاست شورون ۷ و ۸ وسط تیر (شکل ۱۵-۱۱۵ + سخت‌کننده اتکایی جان تیر)
- *   • وصله وسط مهاربند ضربدری X (شکل ۱۵-۱۱۰ کششی و ۱۵-۱۱۱ کششی-فشاری با ورق‌های پوششی)
- *   • تیر پیوند واگرا EBF (مقطع I و باکس ساخته‌شده با سخت‌کننده‌های انتهایی/میانی و مهار جانبی)
+ * فاز ۸-۲c (اصلاح‌شده و ممیزی‌شده هندسی): موتور نمایش ۳بعدی تعاملی (Three.js) و ۲بعدی (SVG) اتصالات مهاربندها
+ * اصلاحات دقیق هندسی:
+ *   1. رفع پیچش/تقاطع چندضلعی ورق گاست (ترتیب رئوس محدب پادساعتگرد مطابق شکل‌های ۱۵-۱۰۹، ۱۵-۱۲۰ و ۱۶-۵۸)
+ *   2. رفع ورق تقویتی معلق روی مقطع I/H (نصب مماس روی بال‌های بالا/پایین در I/H و مماس با جوش روی وجوه جانبی BOX)
+ *   3. هندسه دقیق اتصال پیچی شکل ۱۶-۵۵ / مثال ۱۶-۲۶ (مقطع مهاربند با درز ۳۵mm پس از لبه گاست، 4L و 2PL پل‌زده روی درز،
+ *      تمامی پیچ‌ها ۱۰۰٪ داخل گاست و بال مهاربند + ورق سپری T-Plate تراز در وجه ستون)
+ *   4. هندسه دقیق اتصال فلنجی شکل ۱۶-۵۷ (ختم دقیق گاست در پشت ورق انتهایی اول بدون عبور از فلنج + لچکی‌های متعامد بدون برخورد با پیچ)
+ *   5. ارتفاع صحیح ستون در اتصال به جان (شکل ۱۵-۱۱۳) تا سخت‌کننده‌های عرضی کاملاً داخل ستون قرار گیرند
+ *   6. جهت صحیح مخروط پخش ۳۰° ویتمور (رو به داخل ورق گاست) + خاموش بودن پیش‌فرض خطوط راهنما برای نمای تمیز 3D
  */
 
 window.Bracing3D = (() => {
   let _mats = null;
-  const _opts = { show2t: true, showWhitmore: true, showWP: true };
+  // پیش‌فرض تمیز (بدون خطوط خط‌چین مزاحم؛ با تیک بالای نمایشگر هر زمان قابل نمایش است)
+  const _opts = { show2t: false, showWhitmore: false, showWP: false };
 
   function setOverlays(o) {
     if (!o) return;
@@ -33,8 +33,8 @@ window.Bracing3D = (() => {
       gussetAmber: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.48, roughness: 0.38 }),
       angleOrange: new THREE.MeshStandardMaterial({ color: 0xea580c, metalness: 0.50, roughness: 0.38 }),
       tPlateSlate: new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.52, roughness: 0.36 }),
-      reinfTeal:   new THREE.MeshStandardMaterial({ color: 0x14b8a6, metalness: 0.50, roughness: 0.36 }),
-      stiffCyan:   new THREE.MeshStandardMaterial({ color: 0x06b6d4, metalness: 0.52, roughness: 0.35 }),
+      reinfSteel:  new THREE.MeshStandardMaterial({ color: 0x0d9488, metalness: 0.55, roughness: 0.35 }),
+      stiffCyan:   new THREE.MeshStandardMaterial({ color: 0x0891b2, metalness: 0.54, roughness: 0.36 }),
       baseSteel:   new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.60, roughness: 0.40 }),
       concrete:    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.08, roughness: 0.88, transparent: true, opacity: 0.55 }),
       boltGold:    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.84, roughness: 0.22 }),
@@ -67,18 +67,47 @@ window.Bracing3D = (() => {
     return mesh;
   }
 
+  function _convexHull2D(pts) {
+    const uniq = [];
+    for (const p of pts) {
+      if (!uniq.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-4)) uniq.push([p[0], p[1]]);
+    }
+    if (uniq.length <= 2) return uniq;
+    uniq.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of uniq) {
+      while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 1e-7) lo.pop();
+      lo.push(p);
+    }
+    for (let i = uniq.length - 1; i >= 0; i--) {
+      const p = uniq[i];
+      while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 1e-7) hi.pop();
+      hi.push(p);
+    }
+    lo.pop(); hi.pop();
+    return lo.concat(hi);
+  }
+
   function _polyPlate(parent, pts2d, tM, mat, zCenter = 0, tagTitle = '', tagDesc = '', tagColor = '#f59e0b') {
     if (!pts2d || pts2d.length < 3) return null;
+    // اطمینان از جهت پادساعتگرد (CCW) برای نرمال‌های صحیح ExtrudeGeometry
+    let area2 = 0;
+    for (let i = 0; i < pts2d.length; i++) {
+      const a = pts2d[i], b = pts2d[(i + 1) % pts2d.length];
+      area2 += a[0] * b[1] - b[0] * a[1];
+    }
+    const ordered = area2 >= 0 ? pts2d : [...pts2d].reverse();
     const sh = new THREE.Shape();
-    sh.moveTo(pts2d[0][0], pts2d[0][1]);
-    for (let i = 1; i < pts2d.length; i++) sh.lineTo(pts2d[i][0], pts2d[i][1]);
+    sh.moveTo(ordered[0][0], ordered[0][1]);
+    for (let i = 1; i < ordered.length; i++) sh.lineTo(ordered[i][0], ordered[i][1]);
     sh.closePath();
     const geo = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.004, tM), bevelEnabled: false });
     geo.translate(0, 0, zCenter - tM * 0.5);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.add(new THREE.LineSegments(
       new THREE.EdgesGeometry(geo, 16),
-      new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.50 })
+      new THREE.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.48 })
     ));
     if (tagTitle) _tag(mesh, tagTitle, tagDesc, tagColor);
     parent.add(mesh);
@@ -91,7 +120,7 @@ window.Bracing3D = (() => {
     const dir = new THREE.Vector3().subVectors(v2, v1);
     const len = dir.length();
     if (len < 0.004) return null;
-    const r = Math.max(0.0045, Math.min(0.013, (awMm || 8) / 1000 * 0.78));
+    const r = Math.max(0.0042, Math.min(0.012, (awMm || 8) / 1000 * 0.72));
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), mat);
     mesh.position.copy(v1).addScaledVector(dir, 0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
@@ -114,15 +143,14 @@ window.Bracing3D = (() => {
   function _bolt(parent, pos, axis, dMm, gripM, M, tagTitle = '', tagDesc = '') {
     const g = new THREE.Group();
     const dM = Math.max(0.014, (dMm || 22) / 1000);
-    const rS = dM * 0.50, rH = dM * 0.86, hH = dM * 0.62, rW = dM * 1.05, hW = 0.003;
-    const grip = Math.max(0.022, gripM || 0.040);
-    const shank = new THREE.Mesh(new THREE.CylinderGeometry(rS, rS, grip + hH * 2.1, 8), M.boltGold);
-    g.add(shank);
+    const rS = dM * 0.48, rH = dM * 0.84, hH = dM * 0.58, rW = dM * 1.02, hW = 0.003;
+    const grip = Math.max(0.020, gripM || 0.036);
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(rS, rS, grip + hH * 1.9, 8), M.boltGold));
     const head = new THREE.Mesh(new THREE.CylinderGeometry(rH, rH, hH, 6), M.boltGold);
     head.position.y = grip / 2 + hW + hH / 2;
     g.add(head);
-    const nut = new THREE.Mesh(new THREE.CylinderGeometry(rH, rH, hH * 1.1, 6), M.boltGold);
-    nut.position.y = -(grip / 2 + hW + hH * 0.55);
+    const nut = new THREE.Mesh(new THREE.CylinderGeometry(rH, rH, hH * 1.08, 6), M.boltGold);
+    nut.position.y = -(grip / 2 + hW + hH * 0.54);
     g.add(nut);
     const w1 = new THREE.Mesh(new THREE.CylinderGeometry(rW, rW, hW, 10), M.washerDark);
     w1.position.y = grip / 2 + hW / 2;
@@ -160,31 +188,29 @@ window.Bracing3D = (() => {
     return g;
   }
 
-  function _buildBraceSegment(parent, len, secName, mat, isBox, isDouble, dBr, bfBr, tfBr, twBr, tgM) {
+  function _buildBraceSegment(parent, xStart, len, mat, isBox, isDouble, dBr, bfBr, tfBr, twBr, tgM) {
     const g = new THREE.Group();
+    const xc = xStart + len / 2;
     if (isBox) {
-      // باکس توخالی (دو دیواره + دو بال) با شکاف میانی برای عبور گاست
       const hw = Math.max(0.02, dBr - 2 * tfBr);
-      _box(g, len, tfBr, bfBr, mat, [len / 2, dBr / 2 - tfBr / 2, 0]);
-      _box(g, len, tfBr, bfBr, mat, [len / 2, -dBr / 2 + tfBr / 2, 0]);
-      _box(g, len, hw, twBr, mat, [len / 2, 0, bfBr / 2 - twBr / 2]);
-      _box(g, len, hw, twBr, mat, [len / 2, 0, -bfBr / 2 + twBr / 2]);
+      _box(g, len, tfBr, bfBr, mat, [xc, dBr / 2 - tfBr / 2, 0]);
+      _box(g, len, tfBr, bfBr, mat, [xc, -dBr / 2 + tfBr / 2, 0]);
+      _box(g, len, hw, twBr, mat, [xc, 0, bfBr / 2 - twBr / 2]);
+      _box(g, len, hw, twBr, mat, [xc, 0, -bfBr / 2 + twBr / 2]);
     } else if (isDouble) {
-      // دو ناودانی یا نبشی پشت‌به‌پشت در دو طرف ورق گاست (شکل ۱۵-۱۰۸ و ۱۶-۵۶)
       const gap = Math.max(0.012, tgM + 0.002);
       const legZ = Math.max(0.045, bfBr * 0.42);
       for (const sgn of [-1, 1]) {
         const zWeb = sgn * (gap / 2 + twBr / 2);
-        _box(g, len, dBr, twBr, mat, [len / 2, 0, zWeb]);
-        _box(g, len, tfBr, legZ, mat, [len / 2, dBr / 2 - tfBr / 2, sgn * (gap / 2 + legZ / 2)]);
-        _box(g, len, tfBr, legZ, mat, [len / 2, -dBr / 2 + tfBr / 2, sgn * (gap / 2 + legZ / 2)]);
+        _box(g, len, dBr, twBr, mat, [xc, 0, zWeb]);
+        _box(g, len, tfBr, legZ, mat, [xc, dBr / 2 - tfBr / 2, sgn * (gap / 2 + legZ / 2)]);
+        _box(g, len, tfBr, legZ, mat, [xc, -dBr / 2 + tfBr / 2, sgn * (gap / 2 + legZ / 2)]);
       }
     } else {
-      // مقطع I / H (شکل ۱۶-۵۵ و مثال ۱۶-۲۶)
       const hw = Math.max(0.02, dBr - 2 * tfBr);
-      _box(g, len, tfBr, bfBr, mat, [len / 2, dBr / 2 - tfBr / 2, 0]);
-      _box(g, len, tfBr, bfBr, mat, [len / 2, -dBr / 2 + tfBr / 2, 0]);
-      _box(g, len, hw, twBr, mat, [len / 2, 0, 0]);
+      _box(g, len, tfBr, bfBr, mat, [xc, dBr / 2 - tfBr / 2, 0]);
+      _box(g, len, tfBr, bfBr, mat, [xc, -dBr / 2 + tfBr / 2, 0]);
+      _box(g, len, hw, twBr, mat, [xc, 0, 0]);
     }
     parent.add(g);
     return g;
@@ -210,9 +236,9 @@ window.Bracing3D = (() => {
     if (nums && nums.length) {
       let n0 = parseFloat(nums[0]);
       if (isDouble && nums.length > 1 && n0 === 2) n0 = parseFloat(nums[1]);
-      if (n0 >= 10 && n0 <= 85) dMm = n0 * 10;       // Box20X1 -> 200mm
-      else if (n0 >= 80 && n0 <= 900) dMm = n0;      // IPB300 / 2UNP180 -> 300 / 180mm
-      bfMm = isBox ? dMm : (nm.includes('IPB') || nm.includes('HEB') ? dMm : Math.max(90, dMm * 0.55));
+      if (n0 >= 10 && n0 <= 85) dMm = n0 * 10;
+      else if (n0 >= 80 && n0 <= 900) dMm = n0;
+      bfMm = isBox ? dMm : (nm.includes('IPB') || nm.includes('HEB') ? dMm : Math.max(100, dMm * 0.60));
       if (nums.length >= 2) {
         const last = parseFloat(nums[nums.length - 1]);
         if (last >= 0.6 && last <= 4.0) { tfMm = last * 10; twMm = last * 10; }
@@ -221,15 +247,15 @@ window.Bracing3D = (() => {
     }
     return {
       isBox, isDouble,
-      d: Math.max(0.10, Math.min(0.45, dMm / 1000)),
-      bf: Math.max(0.08, Math.min(0.40, bfMm / 1000)),
-      tf: Math.max(0.008, Math.min(0.032, tfMm / 1000)),
-      tw: Math.max(0.006, Math.min(0.025, twMm / 1000)),
+      d: Math.max(0.12, Math.min(0.45, dMm / 1000)),
+      bf: Math.max(0.10, Math.min(0.40, bfMm / 1000)),
+      tf: Math.max(0.008, Math.min(0.030, tfMm / 1000)),
+      tw: Math.max(0.006, Math.min(0.024, twMm / 1000)),
     };
   }
 
   // ==========================================================================
-  // ۱. سازنده ۳بعدی ورق گاست (گوشه، شورون، پای ستون، جان ستون، فقط ستون، فلنجی ۱۶-۵۷)
+  // ۱. سازنده ۳بعدی ورق گاست (گوشه جوشی/پیچی، شورون، پای ستون، جان ستون، فقط ستون، فلنجی ۱۶-۵۷)
   // ==========================================================================
   function _buildGusset3D(data) {
     const M = _M();
@@ -247,66 +273,63 @@ window.Bracing3D = (() => {
     const isChevron = (topo === 'CHEVRON' || style === 'CHEVRON');
 
     const tg = Math.max(0.010, (g.gusset_thickness_mm || 20) / 1000);
-    const Lb = Math.max(0.32, (g.L_beam_mm || 620) / 1000);
-    const Lc = isChevron ? 0 : Math.max(0.30, (g.L_col_mm || 480) / 1000);
-    const Lconn = Math.max(0.20, (g.weld_length_mm || 380) / 1000);
+    const Lb = Math.max(0.34, (g.L_beam_mm || 620) / 1000);
+    const Lc = isChevron ? 0 : Math.max(0.32, (g.L_col_mm || 480) / 1000);
+    const Lconn = Math.max(0.22, Math.min(0.85, (g.weld_length_mm || 380) / 1000));
     const cl2t = Math.max(0.020, (g.hinge_clearance_2t_mm || (2 * tg * 1000)) / 1000);
-    const thDeg = Math.max(18, Math.min(72, Number(g.theta_from_vert_deg || 45)));
+    const thDeg = Math.max(22, Math.min(68, Number(g.theta_from_vert_deg || 45)));
     const thRad = thDeg * Math.PI / 180;
     const bg = _guessBraceGeom(g);
 
-    const dc = Math.max(0.28, ((ufm.ec_mm || 180) * 2) / 1000);
-    const db = Math.max(0.28, ((ufm.eb_mm || 200) * 2) / 1000);
-    const bfc = Math.max(0.26, dc * 0.85), tfc = 0.022, twc = 0.014;
+    const dc = Math.max(0.30, Math.min(0.75, ((ufm.ec_mm || 180) * 2) / 1000));
+    const db = Math.max(0.28, Math.min(0.70, ((ufm.eb_mm || 200) * 2) / 1000));
+    const bfc = Math.max(0.28, dc * 0.85), tfc = 0.022, twc = 0.014;
     const bfb = Math.max(0.18, db * 0.55), tfb = 0.018, twb = 0.012;
     const awB = g.aw_beam_mm || 10, awC = g.aw_col_mm || 10, awBr = g.weld_aw_mm || 8;
     const dBolt = g.bolt_d_mm || 22;
 
-    // ── حالت ویژه الف: گاست شورون ۷/۸ (دو مهاربند متقارن روی تیر — شکل ۱۵-۱۱۵) ──
+    // ── حالت الف: گاست شورون ۷/۸ (شکل ۱۵-۱۱۵) ──
     if (isChevron) {
       const beamL = Math.max(Lb + 1.4, 2.6);
       _buildISection(root, beamL, db, bfb, tfb, twb, M.beamSteel, 'x', [0, db / 2, 0],
-        `تیر شورون`, `d=${Math.round(db * 1000)}mm | Hub=${ufm.Hub_kN || 0}kN, Vub=${ufm.Vub_kN || 0}kN`, '#38bdf8');
-      // سخت‌کننده اتکایی تمام‌عمق داخل جان تیر (بالای گاست)
+        'تیر شورون', `d=${Math.round(db * 1000)}mm | Hub=${ufm.Hub_kN || 0}kN, Vub=${ufm.Vub_kN || 0}kN`, '#38bdf8');
       for (const sx of [-Lb * 0.35, 0, Lb * 0.35]) {
         for (const sz of [-1, 1]) {
-          _box(root, 0.014, db - 2 * tfb, (bfb - twb) * 0.46, M.stiffCyan,
-            [sx, db / 2, sz * (twb / 2 + (bfb - twb) * 0.23)]);
+          _box(root, 0.014, db - 2 * tfb, (bfb - twb) * 0.45, M.stiffCyan,
+            [sx, db / 2, sz * (twb / 2 + (bfb - twb) * 0.225)]);
         }
       }
-      const hG = Math.max(0.38, Lconn * Math.cos(thRad) + cl2t + 0.14);
+      const hG = Math.max(0.42, Lconn * Math.cos(thRad) + cl2t + 0.16);
       const topHalf = Lb * 0.5;
-      const botHalf = Math.max(0.18, topHalf - hG * 0.42);
+      const botHalf = Math.max(0.22, topHalf - hG * 0.35);
       _polyPlate(root, [[-topHalf, 0], [topHalf, 0], [botHalf, -hG], [-botHalf, -hG]], tg, M.gussetAmber, 0,
         `ورق گاست شورون PL${g.gusset_thickness_mm}mm (${g.plate_steel || 'ST37'})`,
         `L_beam=${Math.round(Lb * 1000)}mm | t=${g.gusset_thickness_mm}mm | جوش aw=${awB}mm`, '#f59e0b');
-      // جوش گاست به بال تحتانی تیر
       for (const sz of [-1, 1]) {
         _weldBead(root, [-topHalf, -0.003, sz * (tg / 2 + 0.004)], [topHalf, -0.003, sz * (tg / 2 + 0.004)], awB, M.weldRed,
-          `جوش گاست به تیر`, `2×L=${Math.round(Lb * 1000)}mm, aw=${awB}mm (${g.electrode_grade || 'E70'})`);
+          'جوش گاست به تیر', `2×L=${Math.round(Lb * 1000)}mm, aw=${awB}mm`);
       }
-      // دو مهاربند متقارن (چپ: کششی، راست: فشاری پس از کمانش)
       for (const sgn of [-1, 1]) {
         const grpB = new THREE.Group();
         const dirX = sgn * Math.sin(thRad), dirY = -Math.cos(thRad);
         const startD = Math.max(0.14, hG * 0.25) + cl2t;
         const brLen = Lconn + 0.72;
         const matBr = sgn < 0 ? M.braceSteel : M.braceComp;
-        _buildBraceSegment(grpB, brLen, g.brace_section, matBr, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
+        _buildBraceSegment(grpB, 0, brLen, matBr, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
         _tag(grpB, `مهاربند ${sgn < 0 ? 'کششی (T)' : 'فشاری (0.3C)'} — ${g.brace_section}`,
           `${sgn < 0 ? 'T=' + g.t_demand_kN : 'C=' + g.c_demand_kN} kN | θ=${thDeg}°`, sgn < 0 ? '#38bdf8' : '#818cf8');
         if (!isBolted) {
-          for (const sy of [-bg.d * 0.46, bg.d * 0.46]) {
+          for (const sy of [-bg.d * 0.45, bg.d * 0.45]) {
             for (const sz of [-1, 1]) {
               _weldBead(grpB, [0.01, sy, sz * (tg / 2 + 0.004)], [Lconn, sy, sz * (tg / 2 + 0.004)], awBr, M.weldRed);
             }
           }
         } else {
-          const nR = Math.max(3, g.flange_bolt_rows || 4);
-          const pitch = Lconn / Math.max(1, nR - 1);
+          const nR = Math.max(3, Math.min(6, g.flange_bolt_rows || 4));
+          const pitch = (Lconn - 0.08) / Math.max(1, nR - 1);
           for (let r = 0; r < nR; r++) {
-            for (const sy of [-bg.d * 0.34, bg.d * 0.34]) {
-              _bolt(grpB, [0.04 + r * pitch, sy, 0], 'z', dBolt, tg + bg.tw * 2 + 0.016, M);
+            for (const sy of [-bg.d * 0.28, bg.d * 0.28]) {
+              _bolt(grpB, [0.04 + r * pitch, sy, 0], 'z', dBolt, tg + bg.tw * 2 + 0.014, M);
             }
           }
         }
@@ -323,35 +346,48 @@ window.Bracing3D = (() => {
         _dashedLine(root, [-botHalf * 1.05, -hG * 0.35, tg / 2 + 0.008], [botHalf * 1.05, -hG * 0.35, tg / 2 + 0.008], M.bendLine);
       }
       labels.push(
-        { pos: [0, db + 0.08, 0], text: `گاست شورون (${g.seismic_system || 'SCBF'}) | PL${g.gusset_thickness_mm}mm × L=${Math.round(Lb * 1000)}mm`, color: '#f59e0b' },
-        { pos: [-topHalf * 0.7, -hG - 0.14, 0], text: `T = ${g.t_demand_kN} kN`, color: '#38bdf8' },
-        { pos: [topHalf * 0.7, -hG - 0.14, 0], text: `C = ${g.c_demand_kN} kN (خط 2t=${Math.round(cl2t * 1000)}mm)`, color: '#22c55e' }
+        { pos: [0, db + 0.14, 0], text: `گاست شورون | PL${g.gusset_thickness_mm}mm × L=${Math.round(Lb * 1000)}mm`, color: '#f59e0b' },
+        { pos: [-topHalf * 0.72, -hG - 0.20, 0], text: `T = ${g.t_demand_kN} kN`, color: '#38bdf8' },
+        { pos: [topHalf * 0.72, -hG - 0.20, 0], text: `C = ${g.c_demand_kN} kN`, color: '#818cf8' }
       );
       return _finalize(root, labels, 1.42);
     }
 
-    // ── حالت ب: گوشه تیر-ستون، پای ستون (۱۵-۱۰۹ب)، جان ستون (۱۵-۱۱۳) و فقط ستون (۱۵-۱۱۲) ──
-    const colH = Math.max(Lc + db + 1.0, 2.2);
-    const beamL = Math.max(Lb + 0.95, 1.65);
+    // ── حالت ب: گوشه، پای ستون (۱۵-۱۰۹ب)، جان ستون (۱۵-۱۱۳) و فقط ستون (۱۵-۱۱۲) ──
+    const dirYSign = (isBase109b || isColOnly112) ? 1 : -1;
     const xColFace = dc / 2;
     const yBeamBot = isBase109b ? 0.0 : -db / 2;
 
-    // ستون (در حالت ۱۵-۱۱۳ عمود بر بال، جان ستون رو به گاست است)
+    // ارتفاع دقیق ستون به گونه ای که همیشه حداقل 550mm بالاتر و پایین تر از گاست و سخت کننده ها امتداد یابد!
+    let yColTop, yColBot;
+    if (isBase109b) {
+      yColBot = 0.0;
+      yColTop = Math.max(Lc + 0.95, 1.9);
+    } else if (isColOnly112) {
+      yColTop = Lc * 0.5 + 0.75;
+      yColBot = -(Lc * 0.5 + 0.75);
+    } else {
+      yColTop = db / 2 + 0.65;
+      yColBot = -(db / 2 + Lc + 0.55);
+    }
+    const colH = yColTop - yColBot;
+    const yColMid = 0.5 * (yColTop + yColBot);
+    const beamL = Math.max(Lb + 0.95, 1.65);
+
     if (isColWeb113) {
       const gCol = new THREE.Group();
-      _box(gCol, dc, colH, tfc, M.colSteel, [0, 0, bfc / 2 - tfc / 2]);
-      _box(gCol, dc, colH, tfc, M.colSteel, [0, 0, -bfc / 2 + tfc / 2]);
-      _box(gCol, twc, colH, bfc - 2 * tfc, M.colSteel, [0, 0, 0]);
-      // سخت‌کننده‌های عرضی داخل جان و بال ستون (شکل ۱۵-۱۱۳)
+      _box(gCol, dc, colH, tfc, M.colSteel, [0, yColMid, bfc / 2 - tfc / 2]);
+      _box(gCol, dc, colH, tfc, M.colSteel, [0, yColMid, -bfc / 2 + tfc / 2]);
+      _box(gCol, twc, colH, bfc - 2 * tfc, M.colSteel, [0, yColMid, 0]);
+      // ۳ سخت کننده عرضی کاملاً داخل ارتفاع ستون (بالای تیر، پایین تیر، تراز پایین گاست — شکل ۱۵-۱۱۳)
       for (const ySt of [db / 2, -db / 2, -db / 2 - Lc]) {
-        _box(gCol, dc - 0.01, 0.016, bfc - 2 * tfc, M.stiffCyan, [0, ySt, 0]);
+        _box(gCol, dc - 0.012, 0.016, bfc - 2 * tfc, M.stiffCyan, [0, ySt, 0]);
       }
-      _tag(gCol, 'ستون (اتصال به جان — شکل ۱۵-۱۱۳)', 'دارای سخت‌کننده‌های عرضی متصل به جان و بال ستون', '#94a3b8');
+      _tag(gCol, 'ستون (اتصال به جان — شکل ۱۵-۱۱۳)', 'دارای ۳ سخت‌کننده عرضی متصل به جان و بال ستون', '#94a3b8');
       root.add(gCol);
     } else {
-      _buildISection(root, colH, dc, bfc, tfc, twc, M.colSteel, 'y', [0, isBase109b ? colH * 0.5 : -Lc * 0.22, 0],
+      _buildISection(root, colH, dc, bfc, tfc, twc, M.colSteel, 'y', [0, yColMid, 0],
         'ستون قاب مهاربندی', `d=${Math.round(dc * 1000)}mm | Huc=${ufm.Huc_kN || 0}, Vuc=${ufm.Vuc_kN || 0} kN`, '#94a3b8');
-      // ورق‌های پیوستگی چشمه اتصال ستون (شکل ۱۶-۵۶ و ۱۶-۵۷)
       if (!isBase109b && !isColOnly112) {
         for (const yCp of [db / 2 - tfb / 2, -db / 2 + tfb / 2]) {
           for (const sz of [-1, 1]) {
@@ -361,248 +397,346 @@ window.Bracing3D = (() => {
       }
     }
 
-    // تیر یا ورق کف‌ستون
+    // تیر یا ورق کف ستون
     if (isBase109b) {
-      // ورق کف‌ستون + فونداسیون بتنی (شکل ۱۵-۱۰۸ ب و ۱۵-۱۰۹ ب)
       const bpW = dc + Lb * 1.25;
-      _box(root, bpW, 0.038, bfc + 0.24, M.baseSteel, [Lb * 0.45, -0.019, 0]);
-      _box(root, bpW + 0.35, 0.26, bfc + 0.55, M.concrete, [Lb * 0.45, -0.168, 0], 0.15);
-      for (const sx of [-dc * 0.45, dc * 0.45, xColFace + Lb * 0.85]) {
-        for (const sz of [-(bfc * 0.45 + 0.06), bfc * 0.45 + 0.06]) {
-          _bolt(root, [sx, 0.02, sz], 'y', 24, 0.06, M, 'میل‌مهار کف‌ستون');
+      _box(root, bpW, 0.036, bfc + 0.24, M.baseSteel, [Lb * 0.45, -0.018, 0]);
+      _box(root, bpW + 0.35, 0.24, bfc + 0.50, M.concrete, [Lb * 0.45, -0.156, 0], 0.15);
+      for (const sx of [-dc * 0.42, dc * 0.42, xColFace + Lb * 0.82]) {
+        for (const sz of [-(bfc * 0.44 + 0.05), bfc * 0.44 + 0.05]) {
+          _bolt(root, [sx, 0.02, sz], 'y', 24, 0.055, M, 'میل‌مهار کف‌ستون');
         }
       }
     } else if (!isColOnly112) {
       _buildISection(root, beamL, db, bfb, tfb, twb, M.beamSteel, 'x', [xColFace + 0.015 + beamL / 2, 0, 0],
         'تیر قاب مهاربندی', `d=${Math.round(db * 1000)}mm | Hub=${ufm.Hub_kN || 0}, Vub=${ufm.Vub_kN || 0} kN`, '#38bdf8');
-      // اتصال مفصلی تیر به ستون (نبشی دوبل 2L — شکل ۱۶-۵۵ و مثال ۱۶-۲۶)
       const hClip = Math.max(0.18, db * 0.72);
       for (const sz of [-1, 1]) {
         _box(root, 0.12, hClip, 0.014, M.angleOrange, [xColFace + 0.06, 0, sz * (twb / 2 + 0.008)]);
-        _box(root, 0.014, hClip, 0.095, M.angleOrange, [xColFace + 0.008, 0, sz * (twb / 2 + 0.052)]);
+        _box(root, 0.014, hClip, 0.092, M.angleOrange, [xColFace + 0.008, 0, sz * (twb / 2 + 0.050)]);
       }
       for (let r = 0; r < 5; r++) {
         const yB = (r - 2) * (hClip / 5.2);
         for (const sz of [-1, 1]) {
-          _bolt(root, [xColFace, yB, sz * (twb / 2 + 0.062)], 'x', dBolt, tfc + 0.018, M, 'پیچ اتصال تیر به ستون', `R'u=${ufm.R_beam_col_kN || 0} kN, N'u=${ufm.N_beam_col_kN || 0} kN`);
+          _bolt(root, [xColFace - (tfc - 0.014) * 0.5, yB, sz * (twb / 2 + 0.060)], 'x', dBolt, tfc + 0.016, M,
+            'پیچ اتصال تیر به ستون', `R'u=${ufm.R_beam_col_kN || 0} kN, N'u=${ufm.N_beam_col_kN || 0} kN`);
         }
       }
     }
 
-    // محور و جهت مهاربند (به سمت پایین-راست در گوشه بالا، یا بالا-راست در پای ستون / فقط ستون)
-    const dirYSign = (isBase109b || isColOnly112) ? 1 : -1;
-    const ux = Math.sin(thRad), uy = dirYSign * Math.cos(thRad);
-    const wp = [0, isBase109b ? 0 : 0];
-    const xG0 = isColWeb113 ? twc / 2 : xColFace;
+    // بررسی نوع اتصال وجه ستون برای تعیین محل دقیق شروع لبه چپ گاست (xG0)
+    const gColMethod = String(g.gusset_to_col_method || 'WELDED').toUpperCase();
+    const isColTPlate = (!isBase109b && !isColOnly112 && !isColWeb113 && gColMethod === 'BOLTED_T_PLATE');
+    const tColPl = Math.max(0.014, Math.min(0.035, (g.col_t_plate_mm || 20) / 1000));
+    const xColSurface = isColWeb113 ? (twc / 2) : xColFace;
+    const xG0 = isColTPlate ? (xColSurface + tColPl) : xColSurface;
     const yG0 = isBase109b ? 0.0 : (isColOnly112 ? 0.0 : yBeamBot);
 
-    // ساخت چندضلعی دقیق ورق گاست (پخ‌خورده مطابق شکل ۱۵-۱۰۹، ۱۶-۵۸ و مثال ۱۶-۲۶)
-    let gusPts;
+    // بردار واحد محور مهاربند و بردار عمود بر آن
+    const ux = Math.sin(thRad), uy = dirYSign * Math.cos(thRad);
+    // برای dirYSign < 0: nx = +cos(th) > 0, ny = +sin(th) > 0 (سمت بال تیر!)
+    // برای dirYSign > 0: nx = -cos(th) < 0, ny = +sin(th) > 0 (سمت ستون!)
+    const nx = -uy, ny = ux;
+    const wp = [0, 0];
+
+    // تعیین پارامترهای هندسی مهاربند و گاست به تفکیک نوع اتصال (جوشی / پیچی I-H / پیچی Box / فلنجی 16-57)
+    const isBoltedIH = isBolted && !isEndPlate57 && !bg.isBox && !bg.isDouble;
+    const angLeg = 0.11, angT = 0.012;
+    const L_gus_embed = isEndPlate57 ? 0.0 : Lconn;
+    const halfWGus = isEndPlate57
+      ? (bg.d * 0.5 + 0.05)
+      : (isBoltedIH ? (bg.d * 0.5 + angLeg + 0.025) : (bg.d * 0.5 + 0.055));
+
+    // محاسبه دقیق خط آزاد خمش 2t + پوشش محدب کامل (Convex Hull) برای تضمین ۱۰۰٪ قرارگیری تمام پیچ‌ها داخل گاست بدون نفوذ به ستون/تیر
+    let gusPts, tBend, tStartBr, tTip;
+    const tClrCol = (xG0 + 0.018 + Math.abs(nx) * halfWGus - wp[0]) / Math.max(0.12, ux);
     if (isColOnly112) {
-      // شکل ۱۵-۱۱۲: جوش متقارن a+a روی ستون
       const aH = Math.max(0.24, Lc * 0.5);
-      const tipX = xG0 + (Lconn + 0.16) * ux;
-      const tipY = yG0 + (Lconn + 0.16) * uy;
-      const nx = -uy, ny = ux, hw = bg.d * 0.62 + 0.05;
-      gusPts = [
-        [xG0, yG0 + aH],
-        [tipX + nx * hw, tipY + ny * hw],
-        [tipX - nx * hw, tipY - ny * hw],
-        [xG0, yG0 - aH],
+      tBend = (xG0 - wp[0]) * ux + 0.08;
+      tStartBr = Math.max(tBend + cl2t, tClrCol);
+      tTip = isEndPlate57 ? tStartBr : (tStartBr + L_gus_embed + 0.05);
+      const rawPts = [
+        [xG0, yG0 + aH], [xG0, yG0 - aH],
+        [wp[0] + ux * tStartBr + nx * halfWGus, wp[1] + uy * tStartBr + ny * halfWGus],
+        [wp[0] + ux * tStartBr - nx * halfWGus, wp[1] + uy * tStartBr - ny * halfWGus],
       ];
+      if (!isEndPlate57) {
+        rawPts.push(
+          [wp[0] + ux * tTip + nx * halfWGus, wp[1] + uy * tTip + ny * halfWGus],
+          [wp[0] + ux * tTip - nx * halfWGus, wp[1] + uy * tTip - ny * halfWGus]
+        );
+      }
+      gusPts = _convexHull2D(rawPts);
     } else {
-      const yEndCol = yG0 + dirYSign * Lc;
       const xEndBm = xG0 + Lb;
-      // فاصله آزاد خط 2t از نزدیک‌ترین گوشه جوش (xEndBm, yG0) و (xG0, yEndCol)
+      const yEndCol = yG0 + dirYSign * Lc;
       const tP1 = (xEndBm - wp[0]) * ux + (yG0 - wp[1]) * uy;
       const tP2 = (xG0 - wp[0]) * ux + (yEndCol - wp[1]) * uy;
-      const tBend = Math.max(tP1, tP2);
-      const tStartBr = tBend + cl2t;
-      const tTip = tStartBr + Lconn + 0.06;
-      const nx = -uy, ny = ux;
-      const halfW = Math.max(bg.d * 0.62 + 0.05, (isBolted ? 0.24 : 0.16));
-      const p4 = [wp[0] + ux * tTip + nx * halfW, wp[1] + uy * tTip + ny * halfW];
-      const p5 = [wp[0] + ux * tTip - nx * halfW, wp[1] + uy * tTip - ny * halfW];
-      // مرتب‌سازی پادساعتگرد برای ExtrudeGeometry
-      gusPts = dirYSign < 0
-        ? [[xG0, yG0], [xEndBm, yG0], p5, p4, [xG0, yEndCol]]
-        : [[xG0, yG0], [xEndBm, yG0], p4, p5, [xG0, yEndCol]];
-      // ذخیره پارامترهای هندسی برای خط 2t و ویتمور
-      root.userData._tBend = tBend;
-      root.userData._tStartBr = tStartBr;
-      root.userData._tTip = tTip;
+      tBend = Math.max(tP1, tP2);
+      const tClrBm = (dirYSign < 0)
+        ? ((wp[1] - (yG0 - 0.018) + Math.abs(ny) * halfWGus) / Math.max(0.12, Math.abs(uy)))
+        : (((yG0 + 0.018) - wp[1] + Math.abs(ny) * halfWGus) / Math.max(0.12, Math.abs(uy)));
+      tStartBr = Math.max(tBend + cl2t, tClrCol, tClrBm);
+      tTip = isEndPlate57 ? tStartBr : (tStartBr + L_gus_embed + 0.05);
+      const rawPts = [
+        [xG0, yG0], [xEndBm, yG0], [xG0, yEndCol],
+        [wp[0] + ux * tStartBr + nx * halfWGus, wp[1] + uy * tStartBr + ny * halfWGus],
+        [wp[0] + ux * tStartBr - nx * halfWGus, wp[1] + uy * tStartBr - ny * halfWGus],
+      ];
+      if (!isEndPlate57) {
+        rawPts.push(
+          [wp[0] + ux * tTip + nx * halfWGus, wp[1] + uy * tTip + ny * halfWGus],
+          [wp[0] + ux * tTip - nx * halfWGus, wp[1] + uy * tTip - ny * halfWGus]
+        );
+      }
+      gusPts = _convexHull2D(rawPts);
     }
 
     _polyPlate(root, gusPts, tg, M.gussetAmber, 0,
       `ورق گاست PL${g.gusset_thickness_mm}mm (${g.plate_steel || 'ST37'})`,
-      `L_beam=${Math.round(Lb * 1000)}mm × L_col=${Math.round(Lc * 1000)}mm | Whitmore=${Math.round(g.whitmore_width_mm || 0)}mm`, '#f59e0b');
+      `L_beam=${Math.round(Lb * 1000)}mm × L_col=${Math.round(Lc * 1000)}mm | Whitmore=${Math.round(g.whitmore_width_mm || 0)}mm | 2t=${Math.round(cl2t * 1000)}mm`, '#f59e0b');
 
-    // سخت‌کننده اختیاری لبه گاست در پای ستون تا نزدیکی خط 2t (شکل ۱۵-۱۰۹ ب)
-    if (isBase109b && _opts.show2t) {
-      _box(root, Lb * 0.45, 0.012, 0.09, M.stiffCyan, [xG0 + Lb * 0.72, 0.09, 0]);
+    if (isBase109b) {
+      // سخت‌کننده اختیاری لبه گاست پای ستون تا نزدیکی خط 2t (شکل ۱۵-۱۰۹ ب)
+      _box(root, Lb * 0.42, 0.012, 0.09, M.stiffCyan, [xG0 + Lb * 0.72, 0.08, 0]);
     }
 
-    // جوش یا پیچ وجه تیر و وجه ستون
+    // جوش وجه تیر (در صورت وجود تیر)
     if (!isColOnly112) {
       for (const sz of [-1, 1]) {
         _weldBead(root, [xG0 + 0.015, yG0 + dirYSign * 0.004, sz * (tg / 2 + 0.004)],
           [xG0 + Lb, yG0 + dirYSign * 0.004, sz * (tg / 2 + 0.004)], awB, M.weldRed,
-          `جوش گاست به تیر (×1.4 ریچارد)`, `2×L=${Math.round(Lb * 1000)}mm, aw=${awB}mm (${g.electrode_grade || 'E70'})`);
+          'جوش گاست به تیر', `2×L=${Math.round(Lb * 1000)}mm, aw=${awB}mm (${g.electrode_grade || 'E70'})`);
       }
     }
 
-    const gColMethod = String(g.gusset_to_col_method || 'WELDED').toUpperCase();
-    if (gColMethod === 'WELDED' || isBase109b || isColOnly112) {
+    // اتصال وجه ستون (جوشی / ورق سپری T-Plate / نبشی دوبل 2L)
+    if (gColMethod === 'WELDED' || isBase109b || isColOnly112 || isColWeb113) {
       const y1c = isColOnly112 ? (yG0 - Lc * 0.5) : (yG0 + dirYSign * 0.015);
       const y2c = isColOnly112 ? (yG0 + Lc * 0.5) : (yG0 + dirYSign * Lc);
       for (const sz of [-1, 1]) {
         _weldBead(root, [xG0 + 0.004, y1c, sz * (tg / 2 + 0.004)], [xG0 + 0.004, y2c, sz * (tg / 2 + 0.004)], awC, M.weldRed,
-          `جوش گاست به ستون (UFM)`, `2×L=${Math.round(Lc * 1000)}mm, aw=${awC}mm`);
+          'جوش گاست به ستون (UFM)', `2×L=${Math.round(Lc * 1000)}mm, aw=${awC}mm`);
       }
     } else {
-      // اتصال پیچی گاست به ستون: ورق سپری T-Plate (شکل ص۱۸۹ و مثال ۱۶-۲۶) یا نبشی دوبل 2L (شکل ۱۶-۵۵)
-      const tColPl = Math.max(0.012, (g.col_t_plate_mm || 20) / 1000);
-      const yMidC = yG0 + dirYSign * (Lc * 0.5 + 0.01);
-      const nRowC = Math.max(3, Math.min(12, g.col_bolt_rows || 8));
-      if (gColMethod === 'BOLTED_T_PLATE') {
-        _box(root, tColPl, Lc, 0.26, M.tPlateSlate, [xG0 + tColPl / 2, yMidC, 0]);
+      const yMidC = yG0 + dirYSign * (Lc * 0.5);
+      const nRowC = Math.max(3, Math.min(10, g.col_bolt_rows || 7));
+      const wTp = Math.min(0.24, Math.max(0.18, bfc - 0.025));
+      if (isColTPlate) {
+        const tp = _box(root, tColPl, Lc, wTp, M.tPlateSlate, [xColSurface + tColPl / 2, yMidC, 0]);
+        _tag(tp, `ورق سپری ستون T-PL${Math.round(tColPl * 1000)}`, `L=${Math.round(Lc * 1000)}mm × B=${Math.round(wTp * 1000)}mm | ${g.col_conn_spec || ''}`, '#d97706');
         for (const sz of [-1, 1]) {
-          _weldBead(root, [xG0 + tColPl + 0.003, yG0 + dirYSign * 0.02, sz * (tg / 2 + 0.004)],
-            [xG0 + tColPl + 0.003, yG0 + dirYSign * Lc, sz * (tg / 2 + 0.004)], awC || 10, M.weldRed, 'جوش گاست به ورق سپری');
+          _weldBead(root, [xG0 + 0.004, yG0 + dirYSign * 0.015, sz * (tg / 2 + 0.004)],
+            [xG0 + 0.004, yG0 + dirYSign * (Lc - 0.015), sz * (tg / 2 + 0.004)], awC || 10, M.weldRed, 'جوش گاست به ورق سپری');
         }
       } else {
+        const legC = Math.min(0.10, (wTp - tg) * 0.48);
         for (const sz of [-1, 1]) {
-          _box(root, 0.11, Lc, tColPl, M.angleOrange, [xG0 + 0.055, yMidC, sz * (tg / 2 + tColPl / 2)]);
-          _box(root, tColPl, Lc, 0.11, M.angleOrange, [xG0 + tColPl / 2, yMidC, sz * (tg / 2 + 0.055)]);
+          _box(root, legC, Lc, tColPl, M.angleOrange, [xColSurface + legC / 2, yMidC, sz * (tg / 2 + tColPl / 2)]);
+          _box(root, tColPl, Lc, legC, M.angleOrange, [xColSurface + tColPl / 2, yMidC, sz * (tg / 2 + legC / 2)]);
         }
       }
-      const pC = (Lc - 0.08) / Math.max(1, nRowC - 1);
+      const pC = (Lc - 0.09) / Math.max(1, nRowC - 1);
+      const zBoltC = Math.min(wTp * 0.34, tg / 2 + 0.062);
+      const xBoltC = xColSurface + (tColPl - tfc) * 0.5;
       for (let r = 0; r < nRowC; r++) {
-        const yB = yG0 + dirYSign * (0.04 + r * pC);
+        const yB = yG0 + dirYSign * (0.045 + r * pC);
         for (const sz of [-1, 1]) {
-          _bolt(root, [xG0, yB, sz * 0.075], 'x', dBolt, tfc + tColPl + 0.012, M,
+          _bolt(root, [xBoltC, yB, sz * zBoltC], 'x', dBolt, tfc + tColPl + 0.006, M,
             `پیچ گاست به ستون (${g.col_conn_spec || ''})`, `Huc=${ufm.Huc_kN || 0}kN, Vuc=${ufm.Vuc_kN || 0}kN`);
         }
       }
     }
 
-    // ── عضو مهاربند + جزئیات اتصال به ورق گاست ──
-    const tStartBr = isColOnly112 ? (dc * 0.45 + 0.12) : (root.userData._tStartBr || 0.42);
-    const tBend = isColOnly112 ? (tStartBr - cl2t) : (root.userData._tBend || (tStartBr - cl2t));
+    // ── عضو مهاربند و جزئیات اتصال آن به ورق گاست (در دستگاه محلی grpBrace: x=0 در tStartBr) ──
     const grpBrace = new THREE.Group();
-    const brLen = Lconn + 0.78;
-    _buildBraceSegment(grpBrace, brLen, g.brace_section, M.braceSteel, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
-    _tag(grpBrace, `عضو مهاربند ${g.brace_section} (${g.seismic_system || 'SCBF'})`,
-      `T=${g.t_demand_kN} kN | C=${g.c_demand_kN} kN | Ry=${g.ry_brace || 1.15} | U=${g.shear_lag_U || 1}`, '#38bdf8');
+    const brExtra = 0.72;
 
     if (isEndPlate57) {
-      // دیتیل شکل ۱۶-۵۷: ورق انتهایی عمود بر محور مهاربند + لچکی‌ها + پیچ‌های کششی-فشاری
-      const epH = bg.d + 0.14, epW = bg.bf + 0.10, tEp = Math.max(0.018, tg);
-      _box(grpBrace, tEp, epH, epW, M.tPlateSlate, [-tEp / 2, 0, 0]);
-      _box(grpBrace, tEp, epH, epW, M.tPlateSlate, [tEp / 2, 0, 0]);
-      // لچکی‌های تثبیت روی ورق گاست
-      for (const sy of [-bg.d * 0.55, bg.d * 0.55]) {
-        _box(grpBrace, 0.16, 0.012, epW * 0.75, M.stiffCyan, [-tEp - 0.08, sy, 0]);
+      // دیتیل دقیق شکل ۱۶-۵۷: گاست در x=0 ختم می‌شود -> ورق انتهایی ۱ در [0, tEp] -> ورق انتهایی ۲ در [tEp, 2tEp] -> مهاربند از 2tEp
+      const tEp = Math.max(0.018, Math.min(0.030, tg));
+      const epH = bg.d + 0.16;
+      const epW = bg.bf + 0.14;
+      const ep1 = _box(grpBrace, tEp, epH, epW, M.tPlateSlate, [tEp * 0.5, 0, 0]);
+      const ep2 = _box(grpBrace, tEp, epH, epW, M.tPlateSlate, [tEp * 1.5, 0, 0]);
+      _tag(ep1, 'ورق انتهایی سمت گاست (شکل ۱۶-۵۷)', `PL${Math.round(tEp * 1000)}×${Math.round(epH * 1000)}×${Math.round(epW * 1000)}mm`, '#d97706');
+      _tag(ep2, 'ورق انتهایی سمت مهاربند (شکل ۱۶-۵۷)', `اتصال فلنجی پیچی — ${g.brace_section}`, '#d97706');
+      // دو لچکی متعامد روی ورق گاست در محور میانی (y=0، بدون هیچ برخوردی با پیچ‌های بیرونی!)
+      const ribL = 0.15, ribZ = Math.max(0.045, epW * 0.44 - tg * 0.5);
+      for (const sz of [-1, 1]) {
+        const rib = _box(grpBrace, ribL, 0.012, ribZ, M.stiffCyan, [-ribL * 0.5, 0, sz * (tg * 0.5 + ribZ * 0.5)]);
+        _tag(rib, 'لچکی تقویتی ورق انتهایی (شکل ۱۶-۵۷)', 'جوش به ورق گاست و پشت ورق انتهایی', '#0891b2');
       }
-      for (const sy of [-epH * 0.36, 0, epH * 0.36]) {
-        for (const sz of [-epW * 0.34, epW * 0.34]) {
-          _bolt(grpBrace, [0, sy, sz], 'x', dBolt, 2 * tEp + 0.01, M, 'پیچ اتصال فلنجی (شکل ۱۶-۵۷)');
+      // جوش اتصال گاست به ورق انتهایی ۱
+      for (const sz of [-1, 1]) {
+        _weldBead(grpBrace, [-0.004, -bg.d * 0.48, sz * (tg / 2 + 0.004)], [-0.004, bg.d * 0.48, sz * (tg / 2 + 0.004)], awBr, M.weldRed);
+      }
+      // عضو مهاربند از پشت ورق انتهایی ۲ شروع می‌شود
+      _buildBraceSegment(grpBrace, tEp * 2.0, Lconn + brExtra, M.braceSteel, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
+      // ۶ پیچ کششی-فشاری کاملاً در خارج از مقطع مهاربند و خارج از لچکی میانی
+      const yBoltE = bg.d * 0.5 + 0.045;
+      const zBoltE = epW * 0.34;
+      for (const sy of [-yBoltE, yBoltE]) {
+        for (const sz of [-zBoltE, 0, zBoltE]) {
+          _bolt(grpBrace, [tEp, sy, sz], 'x', dBolt, 2 * tEp + 0.006, M, 'پیچ اتصال فلنجی (شکل ۱۶-۵۷)', `${g.bolt_name || 'M22'}-${g.bolt_grade || '10.9'}`);
         }
       }
     } else if (!isBolted) {
-      // ۴ خط جوش طولی مهاربند به گاست (شکل ۱۵-۱۰۸ و ۱۵-۱۰۹)
+      // اتصال جوشی استاندارد (شکل ۱۵-۱۰۸ / ۱۵-۱۰۹): مهاربند از x=0 (دقیقاً پس از فاصله 2t) روی گاست می‌نشیند
+      _buildBraceSegment(grpBrace, 0, Lconn + brExtra, M.braceSteel, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
       for (const sy of [-bg.d * 0.45, bg.d * 0.45]) {
         for (const sz of [-1, 1]) {
-          _weldBead(grpBrace, [0.01, sy, sz * (tg / 2 + 0.004)], [Lconn, sy, sz * (tg / 2 + 0.004)], awBr, M.weldRed,
-            `جوش مهاربند به گاست`, `4×L=${Math.round(Lconn * 1000)}mm, aw=${awBr}mm`);
+          _weldBead(grpBrace, [0.008, sy, sz * (tg / 2 + 0.004)], [Lconn, sy, sz * (tg / 2 + 0.004)], awBr, M.weldRed,
+            'جوش طولی مهاربند به گاست', `4×L=${Math.round(Lconn * 1000)}mm, aw=${awBr}mm`);
         }
       }
-      // ورق تقویتی انتهای مهاربند در SCBF (بند ۱۰-۳-۴-۲-۵-۲-پ — شرط Ae >= Ag)
+      // ورق تقویتی مقطع خالص SCBF (بند ۱۰-۳-۴-۲-۵-۲-پ) — کاملاً مماس روی مقطع، هرگز در هوا!
       if (g.needs_net_section_reinf) {
-        for (const sz of [-1, 1]) {
-          _box(grpBrace, Lconn + 0.10, bg.d * 0.68, 0.010, M.reinfTeal,
-            [Lconn * 0.5 + 0.02, 0, sz * (bg.bf * 0.5 + 0.006)]);
-        }
-      }
-    } else {
-      // اتصال پیچی: شکل ۱۶-۵۵ / مثال ۱۶-۲۶ (4L بال + 2PL جان) یا شکل ۱۶-۵۶ (2UNP/2L مستقیم)
-      const nR = Math.max(3, Math.min(10, g.flange_bolt_rows || 5));
-      const pitch = Lconn / Math.max(1, nR - 1);
-      if (!bg.isBox && !bg.isDouble) {
-        // 4L نبشی دوبل بال (شکل ۱۶-۵۵ و مثال ۱۶-۲۶)
-        const angL = Lconn + 0.28, leg = 0.11, tA = 0.012;
-        for (const sy of [-1, 1]) {
+        const tRf = 0.010;
+        const lRf = Lconn + 0.08;
+        if (bg.isBox) {
+          // روی دو وجه کناری سالم باکس (مماس به دیواره z = ±bf/2) + جوش گوشه بالا/پایین
+          const hRf = bg.d * 0.66;
           for (const sz of [-1, 1]) {
-            _box(grpBrace, angL, tA, leg, M.angleOrange, [Lconn * 0.45, sy * (bg.d / 2 + tA / 2), sz * (tg / 2 + leg / 2)]);
-            _box(grpBrace, angL, leg, tA, M.angleOrange, [Lconn * 0.45, sy * (bg.d / 2 + leg / 2), sz * (tg / 2 + tA / 2)]);
+            const plRf = _box(grpBrace, lRf, hRf, tRf, M.reinfSteel, [lRf * 0.5, 0, sz * (bg.bf * 0.5 + tRf * 0.5)]);
+            _tag(plRf, 'ورق تقویتی مقطع خالص SCBF (شرط Ae ≥ Ag)', `${g.reinf_plate_spec || '2×PL'} — جبران کاهش سطح شکاف انتهای باکس (بند ۱۰-۳-۴-۲-۵-۲-پ)`, '#0d9488');
+            for (const sy of [-hRf * 0.5, hRf * 0.5]) {
+              _weldBead(grpBrace, [0.006, sy, sz * (bg.bf * 0.5 + tRf * 0.5)], [lRf - 0.006, sy, sz * (bg.bf * 0.5 + tRf * 0.5)], 6, M.weldRed);
+            }
           }
-          for (let r = 0; r < nR; r++) {
-            const xb = 0.04 + r * pitch;
-            _bolt(grpBrace, [xb, sy * (bg.d / 2 + 0.065), 0], 'z', dBolt, tg + 2 * tA + 0.008, M, `پیچ نبشی بال به گاست (${g.bolt_name || 'M22'})`);
-            for (const sz of [-1, 1]) {
-              _bolt(grpBrace, [xb, sy * (bg.d / 2), sz * (tg / 2 + 0.062)], 'y', dBolt, bg.tf + tA + 0.008, M, `پیچ نبشی به بال مهاربند`);
+        } else if (!bg.isDouble) {
+          // روی سطح بیرونی بال بالا و پایین مقطع I/H (مماس به y = ±d/2، هرگز معلق نیست!)
+          const bRf = bg.bf * 0.78;
+          for (const sy of [-1, 1]) {
+            const plRf = _box(grpBrace, lRf, tRf, bRf, M.reinfSteel, [lRf * 0.5, sy * (bg.d * 0.5 + tRf * 0.5), 0]);
+            _tag(plRf, 'ورق تقویتی بال مهاربند SCBF (شرط Ae ≥ Ag)', `${g.reinf_plate_spec || '2×PL'} — جوش‌شده مماس روی بال‌های مقطع I/H`, '#0d9488');
+            for (const sz of [-bRf * 0.5, bRf * 0.5]) {
+              _weldBead(grpBrace, [0.006, sy * (bg.d * 0.5 + tRf * 0.5), sz], [lRf - 0.006, sy * (bg.d * 0.5 + tRf * 0.5), sz], 6, M.weldRed);
             }
           }
         }
-        // 2PL ورق دوبل جان (مثال ۱۶-۲۶)
-        const hWpl = Math.max(0.14, bg.d * 0.62), lWpl = Math.min(Lconn, 0.32);
+      }
+    } else if (isBoltedIH) {
+      // دیتیل دقیق شکل ۱۶-۵۵ و نقشه مثال ۱۶-۲۶ اصغری:
+      // گاست از x=0 تا x=Lconn+0.05 | درز مونتاژ 35mm | مهاربند I/H از x=Lconn+0.085 به بیرون!
+      const xGusEnd = Lconn + 0.05;
+      const xBrStart = xGusEnd + 0.035;
+      const nR = Math.max(3, Math.min(7, g.flange_bolt_rows || 5));
+      const pitch = (Lconn - 0.06) / Math.max(1, nR - 1);
+      const xFirstG = 0.045;
+      const xFirstB = xBrStart + 0.045;
+      const angStart = 0.010;
+      const angEnd = xFirstB + (nR - 1) * pitch + 0.045;
+      const angL = angEnd - angStart;
+      const angMid = 0.5 * (angStart + angEnd);
+
+      // عضو مهاربند از xBrStart به بیرون (بدون تداخل با گاست!)
+      _buildBraceSegment(grpBrace, xBrStart, (angEnd - xBrStart) + brExtra, M.braceSteel, false, false, bg.d, bg.bf, bg.tf, bg.tw, tg);
+
+      // 4L نبشی دوبل بال (پل‌زده روی درز بین گاست و بال‌های مهاربند)
+      for (const sy of [-1, 1]) {
         for (const sz of [-1, 1]) {
-          _box(grpBrace, lWpl, hWpl, 0.010, M.reinfTeal, [lWpl * 0.45, 0, sz * (tg / 2 + 0.006)]);
+          // ساق قائم نبشی مماس روی دو طرف ورق گاست (z = ±(tg/2 + angT/2))
+          const aV = _box(grpBrace, angL, angLeg, angT, M.angleOrange,
+            [angMid, sy * (bg.d * 0.5 + angLeg * 0.5), sz * (tg * 0.5 + angT * 0.5)]);
+          // ساق افقی نبشی مماس روی بال مهاربند (y = ±(d/2 + angT/2))
+          const aH = _box(grpBrace, angL, angT, angLeg, M.angleOrange,
+            [angMid, sy * (bg.d * 0.5 + angT * 0.5), sz * (tg * 0.5 + angLeg * 0.5)]);
+          _tag(aV, `نبشی دوبل بال (${g.flange_angle_spec || '4L'})`, 'شکل ۱۶-۵۵ / مثال ۱۶-۲۶ اصغری', '#ea580c');
+          _tag(aH, `نبشی دوبل بال (${g.flange_angle_spec || '4L'})`, 'اتصال بال مهاربند به ورق گاست', '#ea580c');
         }
-        for (let r = 0; r < 2; r++) {
-          for (const sy of [-hWpl * 0.25, hWpl * 0.25]) {
-            _bolt(grpBrace, [0.05 + r * 0.08, sy, 0], 'z', dBolt, tg + 0.024, M, `پیچ ورق دوبل جان (${g.web_plate_spec || '2PL'})`);
-          }
-        }
-      } else {
-        // اتصال پیچی مستقیم دوبرشه (شکل ۱۶-۵۶)
+        // پیچ‌های سمت گاست (محور Z — ۱۰۰٪ داخل گاست و ساق قائم 4L!)
         for (let r = 0; r < nR; r++) {
-          for (const sy of [-bg.d * 0.30, bg.d * 0.30]) {
-            _bolt(grpBrace, [0.04 + r * pitch, sy, 0], 'z', dBolt, tg + bg.tw * 2 + 0.014, M, `پیچ مهاربند به گاست (${g.bolt_name || 'M22'})`);
+          const xbG = xFirstG + r * pitch;
+          _bolt(grpBrace, [xbG, sy * (bg.d * 0.5 + angLeg * 0.56), 0], 'z', dBolt, tg + 2 * angT + 0.006, M,
+            `پیچ نبشی به گاست (${g.bolt_name || 'M22'})`, 'دوبرشه روی ورق گاست');
+        }
+        // پیچ‌های سمت بال مهاربند (محور Y — ۱۰۰٪ داخل بال مهاربند و ساق افقی 4L!)
+        for (let r = 0; r < nR; r++) {
+          const xbB = xFirstB + r * pitch;
+          for (const sz of [-1, 1]) {
+            _bolt(grpBrace, [xbB, sy * (bg.d * 0.5 + (angT - bg.tf) * 0.5), sz * (tg * 0.5 + angLeg * 0.58)], 'y', dBolt, bg.tf + angT + 0.006, M,
+              `پیچ نبشی به بال مهاربند (${g.bolt_name || 'M22'})`, 'مثال ۱۶-۲۶ گام ۲');
           }
+        }
+      }
+
+      // 2PL ورق دوبل جان (پل‌زده دقیقاً روی درز بین گاست و جان مهاربند!)
+      const hWpl = Math.max(0.12, bg.d - 2 * bg.tf - 0.03);
+      const lWplHalf = Math.min(0.16, Lconn * 0.45);
+      const wplStart = xGusEnd - lWplHalf;
+      const wplEnd = xBrStart + lWplHalf;
+      const wplLen = wplEnd - wplStart;
+      const wplMid = 0.5 * (wplStart + wplEnd);
+      for (const sz of [-1, 1]) {
+        const wpPl = _box(grpBrace, wplLen, hWpl, 0.010, M.reinfSteel, [wplMid, 0, sz * (tg * 0.5 + 0.005)]);
+        _tag(wpPl, `ورق دوبل جان (${g.web_plate_spec || '2PL'})`, 'انتقال نیروی جان مهاربند (مثال ۱۶-۲۶ گام ۳)', '#0d9488');
+      }
+      // ۲×۲ پیچ روی گاست + ۲×۲ پیچ روی جان مهاربند
+      const xWCols = [xGusEnd - lWplHalf * 0.72, xGusEnd - lWplHalf * 0.28, xBrStart + lWplHalf * 0.28, xBrStart + lWplHalf * 0.72];
+      for (const xw of xWCols) {
+        for (const sy of [-hWpl * 0.26, hWpl * 0.26]) {
+          _bolt(grpBrace, [xw, sy, 0], 'z', dBolt, tg + 0.024, M, `پیچ ورق دوبل جان (${g.web_plate_spec || '2PL'})`);
+        }
+      }
+    } else {
+      // اتصال پیچی مستقیم دوبرشه (2UNP / 2L / BOX — شکل ۱۶-۵۶): همه پیچ‌ها ۱۰۰٪ داخل گاست
+      _buildBraceSegment(grpBrace, 0, Lconn + brExtra, M.braceSteel, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
+      const nR = Math.max(3, Math.min(8, g.flange_bolt_rows || 5));
+      const pitch = (Lconn - 0.08) / Math.max(1, nR - 1);
+      for (let r = 0; r < nR; r++) {
+        for (const sy of [-bg.d * 0.28, bg.d * 0.28]) {
+          _bolt(grpBrace, [0.045 + r * pitch, sy, 0], 'z', dBolt, tg + bg.tw * 2 + 0.014, M,
+            `پیچ مهاربند به گاست (${g.bolt_name || 'M22'})`, 'شکل ۱۶-۵۶ اصغری (دوبرشه)');
         }
       }
     }
 
+    _tag(grpBrace, `عضو مهاربند ${g.brace_section} (${g.seismic_system || 'SCBF'})`,
+      `T=${g.t_demand_kN} kN | C=${g.c_demand_kN} kN | Ry=${g.ry_brace || 1.15}`, '#38bdf8');
     grpBrace.position.set(wp[0] + ux * tStartBr, wp[1] + uy * tStartBr, 0);
     grpBrace.rotation.z = Math.atan2(uy, ux);
     root.add(grpBrace);
 
-    // ── لایه‌های مهندسی: خط آزاد خمش 2t + عرض مؤثر ویتمور 30° + نقطه کار W.P. ──
-    const nx = -uy, ny = ux;
-    const zOv = tg / 2 + 0.010;
+    // ── لایه‌های مهندسی اختیاری (خاموش در حالت پیش‌فرض؛ دقیق و صحیح هنگام روشن شدن) ──
+    const zOv = tg / 2 + 0.012;
     if (_opts.show2t && !isColOnly112) {
-      const pB1 = [wp[0] + ux * tBend - nx * 0.36, wp[1] + uy * tBend - ny * 0.36, zOv];
-      const pB2 = [wp[0] + ux * tBend + nx * 0.36, wp[1] + uy * tBend + ny * 0.36, zOv];
+      const pB1 = [wp[0] + ux * tBend - nx * (halfWGus * 1.15), wp[1] + uy * tBend - ny * (halfWGus * 1.15), zOv];
+      const pB2 = [wp[0] + ux * tBend + nx * (halfWGus * 1.15), wp[1] + uy * tBend + ny * (halfWGus * 1.15), zOv];
       _dashedLine(root, pB1, pB2, M.bendLine);
     }
-    if (_opts.showWhitmore) {
-      const wmHalf = Math.min(0.65, ((g.whitmore_width_mm || 500) / 1000) * 0.5);
-      const tWmEnd = tStartBr + Lconn;
-      const pW0L = [wp[0] + ux * tStartBr + nx * (bg.d * 0.5), wp[1] + uy * tStartBr + ny * (bg.d * 0.5), zOv];
-      const pW0R = [wp[0] + ux * tStartBr - nx * (bg.d * 0.5), wp[1] + uy * tStartBr - ny * (bg.d * 0.5), zOv];
-      const pW1L = [wp[0] + ux * tWmEnd + nx * wmHalf, wp[1] + uy * tWmEnd + ny * wmHalf, zOv];
-      const pW1R = [wp[0] + ux * tWmEnd - nx * wmHalf, wp[1] + uy * tWmEnd - ny * wmHalf, zOv];
-      _dashedLine(root, pW0L, pW1L, M.whitLine);
-      _dashedLine(root, pW0R, pW1R, M.whitLine);
-      _dashedLine(root, pW1L, pW1R, M.whitLine);
+    if (_opts.showWhitmore && !isEndPlate57) {
+      // جهت صحیح ویتمور (شکل ۱۵-۱۱۶ و ۱۵-۱۱۷ اصغری): از انتهای بیرونی جوش/پیچ با زاویه ۳۰° به سمت داخل گاست (tStartBr)!
+      const tOuter = tStartBr + Lconn;
+      const tInner = tStartBr;
+      const bConnHalf = bg.d * 0.5;
+      const wmHalf = Math.min(halfWGus * 1.25, bConnHalf + Lconn * Math.tan(Math.PI / 6));
+      const pOutL = [wp[0] + ux * tOuter + nx * bConnHalf, wp[1] + uy * tOuter + ny * bConnHalf, zOv];
+      const pOutR = [wp[0] + ux * tOuter - nx * bConnHalf, wp[1] + uy * tOuter - ny * bConnHalf, zOv];
+      const pInL  = [wp[0] + ux * tInner + nx * wmHalf,    wp[1] + uy * tInner + ny * wmHalf,    zOv];
+      const pInR  = [wp[0] + ux * tInner - nx * wmHalf,    wp[1] + uy * tInner - ny * wmHalf,    zOv];
+      _dashedLine(root, pOutL, pInL, M.whitLine);
+      _dashedLine(root, pOutR, pInR, M.whitLine);
+      _dashedLine(root, pInL, pInR, M.whitLine);
     }
     if (_opts.showWP) {
-      _dashedLine(root, [wp[0], wp[1], zOv], [wp[0] + ux * (tStartBr + Lconn + 0.55), wp[1] + uy * (tStartBr + Lconn + 0.55), zOv], M.wpLine);
-      const wpSphere = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 12), M.wpDot);
+      _dashedLine(root, [wp[0], wp[1], zOv], [wp[0] + ux * (tStartBr + Lconn + 0.45), wp[1] + uy * (tStartBr + Lconn + 0.45), zOv], M.wpLine);
+      const wpSphere = new THREE.Mesh(new THREE.SphereGeometry(0.020, 12, 12), M.wpDot);
       wpSphere.position.set(wp[0], wp[1], zOv);
-      _tag(wpSphere, 'نقطه کار (W.P. — نقطه O شکل ۱۵-۱۰۸)', `تلاقی محورهای ستون، تیر و مهاربند | α=${ufm.alpha_mm || 0}, β=${ufm.beta_mm || 0}mm`, '#f43f5e');
+      _tag(wpSphere, 'نقطه کار (W.P.)', `تلاقی محورهای ستون، تیر و مهاربند | α=${ufm.alpha_mm || 0}, β=${ufm.beta_mm || 0}mm`, '#f43f5e');
       root.add(wpSphere);
     }
 
+    // برچسب‌های تمیز و غیرمتداخل (قابل خاموش/روشن شدن با دکمه «ابعاد» در HUD)
+    const tLabelBr = tTip + brExtra * 0.55;
     labels.push(
-      { pos: [xG0 + Lb * 0.55, yG0 + dirYSign * (Lc * 0.35), zOv + 0.05], text: `PL${g.gusset_thickness_mm}mm (${g.plate_steel || 'ST37'}) | aw_b=${awB}`, color: '#f59e0b' },
-      { pos: [wp[0] + ux * (tStartBr + Lconn + 0.35), wp[1] + uy * (tStartBr + Lconn + 0.35), 0.12], text: `${g.brace_section} (T=${g.t_demand_kN}kN)`, color: '#38bdf8' }
+      { pos: [xG0 + Lb * 0.45, yG0 + dirYSign * (Lc * 0.32), zOv + 0.04], text: `گاست PL${g.gusset_thickness_mm}mm (${g.plate_steel || 'ST37'})`, color: '#f59e0b' },
+      { pos: [wp[0] + ux * tLabelBr, wp[1] + uy * tLabelBr, 0.14], text: `${g.brace_section} (T=${g.t_demand_kN}kN)`, color: '#38bdf8' }
     );
     if (_opts.show2t && !isColOnly112) {
-      labels.push({ pos: [wp[0] + ux * tBend - nx * 0.25, wp[1] + uy * tBend - ny * 0.25, zOv + 0.04], text: `خط مفصل 2t=${Math.round(cl2t * 1000)}mm`, color: '#22c55e' });
+      labels.push({ pos: [wp[0] + ux * tBend - nx * (halfWGus * 0.9), wp[1] + uy * tBend - ny * (halfWGus * 0.9), zOv + 0.04], text: `خط مفصل 2t=${Math.round(cl2t * 1000)}mm`, color: '#22c55e' });
     }
-    return _finalize(root, labels, 1.45);
+    return _finalize(root, labels, 1.46);
   }
 
   // ==========================================================================
@@ -620,40 +754,36 @@ window.Bracing3D = (() => {
     const lCov = Math.max(0.55, Math.min(1.6, (xs.cover_plate_L_mm || 850) / 1000));
     const Larm = Math.max(1.1, lCov * 0.85);
 
-    // مهاربند پیوسته (زاویه +45°)
     const gCont = new THREE.Group();
-    _buildBraceSegment(gCont, Larm * 2, xs.brace_section, M.braceSteel, bg.isBox, true, bg.d, bg.bf, bg.tf, bg.tw, tMid);
+    _buildBraceSegment(gCont, 0, Larm * 2, M.braceSteel, bg.isBox, true, bg.d, bg.bf, bg.tf, bg.tw, tMid);
     gCont.position.set(-Larm * 0.707, -Larm * 0.707, 0);
     gCont.rotation.z = Math.PI / 4;
     _tag(gCont, `مهاربند پیوسته (${xs.brace_section})`, `T=${xs.t_demand_kN}kN`, '#38bdf8');
     root.add(gCont);
 
-    // مهاربند قطع‌شده در دو طرف تقاطع (زاویه -45°)
     const gapHalf = bg.d * 0.72;
     for (const sgn of [-1, 1]) {
       const gCut = new THREE.Group();
-      _buildBraceSegment(gCut, Larm - gapHalf, xs.brace_section, M.braceComp, bg.isBox, true, bg.d, bg.bf, bg.tf, bg.tw, tMid);
+      _buildBraceSegment(gCut, 0, Larm - gapHalf, M.braceComp, bg.isBox, true, bg.d, bg.bf, bg.tf, bg.tw, tMid);
       const ang = sgn > 0 ? -Math.PI / 4 : (3 * Math.PI / 4);
       gCut.position.set(Math.cos(ang) * gapHalf, Math.sin(ang) * gapHalf, 0);
       gCut.rotation.z = ang;
       root.add(gCut);
     }
 
-    // ورق وصله میانی (عبور از بین مقاطع)
     const gMid = new THREE.Group();
     _box(gMid, lCov * 0.92, bMid, tMid, M.gussetAmber, [0, 0, 0]);
     gMid.rotation.z = -Math.PI / 4;
     _tag(gMid, `ورق وصله میانی (${xs.mid_plate_spec || ''})`, 'شکل ۱۵-۱۱۰ / ۱۵-۱۱۱ اصغری', '#f59e0b');
     root.add(gMid);
 
-    // دو ورق وصله پوششی برای تأمین ممان اینرسی (شکل ۱۵-۱۱۱ اصغری)
     if (!xs.is_tension_only && xs.cover_plate_t_mm > 0) {
       const gCov = new THREE.Group();
       for (const sz of [-1, 1]) {
-        _box(gCov, lCov, bCov, tCov, M.reinfTeal, [0, 0, sz * (bg.bf * 0.5 + tCov * 0.5 + 0.004)]);
+        _box(gCov, lCov, bCov, tCov, M.reinfSteel, [0, 0, sz * (bg.bf * 0.5 + tCov * 0.5 + 0.004)]);
       }
       gCov.rotation.z = -Math.PI / 4;
-      _tag(gCov, `ورق‌های پوششی (${xs.cover_plate_spec})`, `I_splice=${xs.i_splice_cm4} ≥ I_brace=${xs.i_brace_cm4} cm⁴`, '#14b8a6');
+      _tag(gCov, `ورق‌های پوششی (${xs.cover_plate_spec})`, `I_splice=${xs.i_splice_cm4} ≥ I_brace=${xs.i_brace_cm4} cm⁴`, '#0d9488');
       root.add(gCov);
     }
 
@@ -682,7 +812,6 @@ window.Bracing3D = (() => {
     const totL = eLen + 1.1;
     const hw = Math.max(0.04, db - 2 * tf);
 
-    // تیر پیوند + بخش خارج از پیوند
     if (isBox) {
       _box(root, totL, tf, bf, M.beamSteel, [0, db / 2 - tf / 2, 0]);
       _box(root, totL, tf, bf, M.beamSteel, [0, -db / 2 + tf / 2, 0]);
@@ -693,7 +822,6 @@ window.Bracing3D = (() => {
         `تیر پیوند EBF (${d.section_name || ''})`, `e=${eLen}m | ${d.link_class} | φVn=${d.phi_vn_design_kN} kN`, '#38bdf8');
     }
 
-    // سخت‌کننده‌های انتهایی (دو سر تیر پیوند — تمام‌عمق)
     const bEnd = Math.max(0.05, (d.end_stiffener_width_mm || 95) / 1000);
     const tEnd = Math.max(0.010, (d.end_stiffener_thickness_mm || 12) / 1000);
     for (const sx of [-eLen / 2, eLen / 2]) {
@@ -701,11 +829,9 @@ window.Bracing3D = (() => {
         const zP = isBox ? (sz * (bf / 2 + bEnd / 2)) : (sz * (tw / 2 + bEnd / 2));
         _box(root, tEnd, hw, bEnd, M.angleOrange, [sx, 0, zP]);
       }
-      // مهار جانبی دو سر پیوند (بند ۱۰-۳-۴-۳-۴-۲)
-      _box(root, 0.06, 0.06, 0.34, M.reinfTeal, [sx, db / 2 + 0.03, -bf / 2 - 0.17]);
+      _box(root, 0.06, 0.06, 0.34, M.reinfSteel, [sx, db / 2 + 0.03, -bf / 2 - 0.17]);
     }
 
-    // سخت‌کننده‌های میانی
     if (d.inter_stiffener_needed && d.inter_stiffener_spacing_mm > 40) {
       const sp = d.inter_stiffener_spacing_mm / 1000;
       const bInt = Math.max(0.05, (d.inter_stiffener_width_mm || 90) / 1000);
@@ -722,7 +848,6 @@ window.Bracing3D = (() => {
       }
     }
 
-    // دو مهاربند واگرا متصل به زیر دو سر تیر پیوند
     for (const sgn of [-1, 1]) {
       const gB = new THREE.Group();
       _box(gB, 0.85, 0.18, 0.16, M.braceSteel, [0.425, 0, 0]);
@@ -739,7 +864,7 @@ window.Bracing3D = (() => {
   }
 
   // ==========================================================================
-  // ۴. رسم ۲بعدی مهندسی SVG (برای سوییچ 2D/3D و فالبک آفلاین)
+  // ۴. رسم ۲بعدی مهندسی SVG
   // ==========================================================================
   function draw2DSVG(data) {
     const g = data.design_result || data;
@@ -762,14 +887,14 @@ window.Bracing3D = (() => {
     return `<svg viewBox="0 0 660 340" style="width:100%;height:100%;background:#0b1120;border-radius:8px;">
       <rect x="55" y="25" width="90" height="290" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
       <rect x="148" y="45" width="440" height="72" fill="#0369a1" fill-opacity="0.35" stroke="#38bdf8" stroke-width="2"/>
-      <polygon points="148,117 390,117 390,152 295,265 148,265" fill="#f59e0b" fill-opacity="0.42" stroke="#fbbf24" stroke-width="2"/>
+      <polygon points="148,117 390,117 440,210 345,285 148,265" fill="#f59e0b" fill-opacity="0.42" stroke="#fbbf24" stroke-width="2"/>
       <line x1="148" y1="117" x2="390" y2="117" stroke="#ef4444" stroke-width="4"/>
       <line x1="148" y1="117" x2="148" y2="265" stroke="${g.gusset_to_col_method === 'WELDED' ? '#ef4444' : '#facc15'}" stroke-width="4"/>
-      <line x1="275" y1="192" x2="455" y2="312" stroke="#38bdf8" stroke-width="32" stroke-opacity="0.55"/>
-      <line x1="100" y1="81" x2="465" y2="318" stroke="#f43f5e" stroke-width="1.3" stroke-dasharray="6,4"/>
+      <line x1="295" y1="192" x2="485" y2="312" stroke="#38bdf8" stroke-width="32" stroke-opacity="0.55"/>
+      <line x1="100" y1="81" x2="485" y2="318" stroke="#f43f5e" stroke-width="1.3" stroke-dasharray="6,4"/>
       <circle cx="100" cy="81" r="5" fill="#f43f5e"/>
-      <line x1="195" y1="245" x2="345" y2="130" stroke="#22c55e" stroke-width="2" stroke-dasharray="6,4"/>
-      ${isBolted ? [0, 1, 2, 3].map((k) => `<circle cx="${295 + k * 24}" cy="${190 + k * 16}" r="4.5" fill="#facc15" stroke="#0f172a"/>`).join('') : ''}
+      <line x1="215" y1="255" x2="365" y2="140" stroke="#22c55e" stroke-width="2" stroke-dasharray="6,4"/>
+      ${isBolted ? [0, 1, 2, 3].map((k) => `<circle cx="${305 + k * 24}" cy="${198 + k * 15}" r="4.5" fill="#facc15" stroke="#0f172a"/>`).join('') : ''}
       <text x="330" y="24" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle">${g.brace_section} (${g.seismic_system || 'SCBF'} / ${g.conn_method || 'WELDED'}) — PL${g.gusset_thickness_mm}mm (${g.plate_steel || 'ST37'})</text>
       <text x="100" y="72" fill="#f43f5e" font-size="10" text-anchor="middle">W.P.</text>
       <text x="330" y="332" fill="#94a3b8" font-size="11" text-anchor="middle">L_b=${g.L_beam_mm} | L_c=${g.L_col_mm} | aw_b=${g.aw_beam_mm} | aw_c=${g.aw_col_mm} | 2t=${g.hinge_clearance_2t_mm}mm | Max D/C=${g.max_dcr || 0}</text>
@@ -789,7 +914,7 @@ window.Bracing3D = (() => {
     const svg = `<svg viewBox="0 0 600 300" style="width:100%;height:100%;background:#0b1120;border-radius:8px;">
       <line x1="120" y1="260" x2="480" y2="40" stroke="#38bdf8" stroke-width="26" stroke-opacity="0.55"/>
       <line x1="120" y1="40" x2="480" y2="260" stroke="#818cf8" stroke-width="26" stroke-opacity="0.55"/>
-      <rect x="245" y="105" width="110" height="90" fill="#14b8a6" fill-opacity="0.65" stroke="#2dd4bf" stroke-width="2"/>
+      <rect x="245" y="105" width="110" height="90" fill="#0d9488" fill-opacity="0.65" stroke="#2dd4bf" stroke-width="2"/>
       <text x="300" y="26" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle">وصله وسط ضربدری X — ${xs.brace_section} (${xs.cover_plate_spec || xs.mid_plate_spec})</text>
       <text x="300" y="288" fill="#94a3b8" font-size="11" text-anchor="middle">I_splice=${xs.i_splice_cm4} ≥ I_brace=${xs.i_brace_cm4} cm⁴ | aw=${xs.weld_aw_mm}mm</text>
     </svg>`;

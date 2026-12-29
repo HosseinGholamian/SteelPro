@@ -948,12 +948,14 @@ def execute_send_frame(
         cc_stats_dict = cc_st.to_dict()
 
     bf_stats_dict: Dict[str, Any] = {}
-    if gus_items or fb_items or ws_items:
-        _prog(91, f"ساخت بومی گاست مهاربند ({len(gus_items)})، Fly-Brace ({len(fb_items)}) و سخت‌کننده جان ({len(ws_items)})...")
+    xs_items = payload.get("brace_x_splices") or []
+    if gus_items or fb_items or ws_items or xs_items:
+        _prog(91, f"ساخت بومی گاست مهاربند ({len(gus_items)})، وصله X ({len(xs_items)})، Fly-Brace ({len(fb_items)}) و سخت‌کننده جان ({len(ws_items)})...")
         bf_st = apply_all_bracing_flybrace_stiffeners_native(
             rt, gus_items, fb_items, ws_items, part_by_scp_id=part_obj_by_id,
             replace_existing=False, story_filter=str(payload.get("story_filter", "ALL")),
             progress_cb=_prog, pct_start=91, pct_end=96,
+            x_splice_items=xs_items,
         )
         bf_stats_dict = bf_st.to_dict()
 

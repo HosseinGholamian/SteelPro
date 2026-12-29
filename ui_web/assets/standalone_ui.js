@@ -204,6 +204,14 @@ window.StandaloneUI = (() => {
     }
   }
 
+  function onBrSysChange() {
+    const sys = $('stBrSys') ? $('stBrSys').value : 'SCBF';
+    const capEl = $('stCapDesign');
+    if (capEl) capEl.checked = (sys === 'SCBF' || sys === 'EBF');
+    onCapDesignChange();
+    _scheduleLiveCalc(30);
+  }
+
   function onRigidTypeChange() {
     const ct = $('stRigType') ? $('stRigType').value : 'WFP';
     ['WFP', 'BFP', 'RBS', 'TREE_SPLICE'].forEach((k) => {
@@ -402,7 +410,7 @@ window.StandaloneUI = (() => {
     } else if (m === 'GUSSET_PLATE') {
       html = `
         <div class="toolbar" style="flex-wrap:wrap;gap:7px;">
-          ${_sel('stBrSys', 'سیستم لرزه‌ای', [['SCBF', 'SCBF (ویژه)'], ['OCBF', 'OCBF (معمولی)'], ['EBF', 'EBF (واگرا)'], ['NON_SEISMIC', 'غیرلرزه‌ای']], 'SCBF', 112)}
+          ${_sel('stBrSys', 'سیستم لرزه‌ای', [['SCBF', 'SCBF (ویژه)'], ['OCBF', 'OCBF (معمولی)'], ['EBF', 'EBF (واگرا)'], ['NON_SEISMIC', 'غیرلرزه‌ای']], 'SCBF', 112, 'StandaloneUI.onBrSysChange()')}
           ${_sel('stBrConnM', 'اجرا', [['WELDED', 'جوشی'], ['BOLTED', 'پیچی']], 'WELDED', 74)}
           ${_sel('stBrTopo', 'توپولوژی', [['CORNER', 'گوشه تیر-ستون'], ['CHEVRON', 'شورون ۷/۸'], ['COL_ONLY', 'فقط ستون (۱۵-۱۱۲)']], 'CORNER', 120)}
           ${_sel('stBrStyle', 'دیتیل', [['AUTO', 'استاندارد'], ['END_PLATE_16_57', 'فلنجی (۱۶-۵۷)'], ['BASE_PLATE_15_109B', 'پای ستون (۱۵-۱۰۹ب)'], ['COL_WEB_15_113', 'جان ستون (۱۵-۱۱۳)']], 'AUTO', 124)}
@@ -715,6 +723,6 @@ window.StandaloneUI = (() => {
 
   return {
     onPageOpen, selectModule, setMode, applyCatalogPick,
-    onRigidTypeChange, onCompSubChange, runCalc, exportWord,
+    onBrSysChange, onRigidTypeChange, onCompSubChange, runCalc, exportWord,
   };
 })();

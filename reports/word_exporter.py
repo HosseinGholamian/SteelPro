@@ -1307,6 +1307,7 @@ def export_calculation_book_docx(
     composite_floor_report: Any = None,
     base_plate_summary: Any = None,
     column_splice_summary: Any = None,
+    bracing_summary: Any = None,
     max_detailed_scwb: int = 6,
     max_detailed_pz: int = 6,
 ) -> Path:
@@ -1497,6 +1498,14 @@ def export_calculation_book_docx(
             from reports.column_splice_word import add_column_splice_chapter
             add_column_splice_chapter(
                 b, column_splice_summary, chapter_num=13,
+                embed_schematics=embed_schematics, start_on_new_page=True,
+            )
+
+        # فصل ۱۴: تحلیل و طراحی لرزه‌ای مهاربندها (SCBF / OCBF / EBF — فصل ۱۰-۳-۴ و اصغری)
+        if bracing_summary is not None:
+            from reports.bracing_word import add_bracing_chapter
+            add_bracing_chapter(
+                b, bracing_summary, chapter_num=14,
                 embed_schematics=embed_schematics, start_on_new_page=True,
             )
 

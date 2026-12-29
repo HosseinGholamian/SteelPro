@@ -213,6 +213,7 @@ window.App = (() => {
     if ($('stPlanStory')) $('stPlanStory').innerHTML = summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('compStory')) $('compStory').innerHTML = '<option value="ALL">همه طبقات</option>' + summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     if ($('bpStory')) $('bpStory').innerHTML = '<option value="ALL">همه طبقات پایه</option>' + summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
+    if ($('brStoryFilter')) $('brStoryFilter').innerHTML = '<option value="ALL">همه طبقات</option>' + summary.stories.map((s) => `<option value="${s}">${s}</option>`).join('');
     _populateIfcStories(summary.stories);
     _updateTashdidBadge(summary);
     state.planData = null;
