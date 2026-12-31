@@ -4426,46 +4426,110 @@ class SteelConnBridgeAPI:
                     return str(fallback)
                 return str(v).strip()
 
+            _VALID_BOLTS = {"M16", "M20", "M22", "M24", "M27", "M30", "M36"}
+
+            def _clean_bolt(val: Any, fallback: str = "M20") -> str:
+                raw = str(val or "").split("(")[0].strip().upper()
+                if raw in _VALID_BOLTS:
+                    return raw
+                import re as _re_b
+                m_b = _re_b.search(r"M(16|20|22|24|27|30|36)", raw)
+                if m_b:
+                    return f"M{m_b.group(1)}"
+                return fallback if fallback in _VALID_BOLTS else "M20"
+
+            sp["bolt_grade"] = str(fl.get("bolt_grade") or getattr(self.config.design, "bolt_grade", "10.9") or "10.9").upper()
+            sp["electrode"] = str(getattr(self.config.design, "electrode", "E70") or "E70").upper()
+            is_st52 = (
+                "52" in str(fl.get("plate_steel", ""))
+                or "52" in str(wb.get("plate_steel", ""))
+                or any("ST52" in str(w) for w in (r0.warnings or []))
+                or float(getattr(self.config.design, "plate_fy_mpa", 240.0) or 240.0) >= 340.0
+            )
+            sp["plate_steel"] = "ST52" if is_st52 else "ST37"
+
             if ct == "RBS":
                 sp["a_mm"] = _num("a_mm", gm.get("a_mm", sp["a_mm"]))
                 sp["b_mm"] = _num("b_mm", gm.get("b_mm", sp["b_mm"]))
                 sp["c_mm"] = _num("c_mm", gm.get("c_mm", sp["c_mm"]))
-                sp["web_t_mm"] = _num("web_t_mm", wb.get("plate_thickness_mm", sp["web_t_mm"]))
-                sp["web_bolt_type"] = _str("web_bolt", wb.get("bolt_type", sp["web_bolt_type"]))
-                sp["web_bolt_rows"] = max(2, int(round(_num("web_n", wb.get("bolt_count", sp["web_bolt_rows"])))))
+                sp["web_mode"] = str(wb.get("web_mode", sp["web_mode"]))
+                sp["web_h_mm"] = float(wb.get("plate_height_mm", sp["web_h_mm"]) or sp["web_h_mm"])
+                sp["web_b_mm"] = float(wb.get("plate_width_mm", sp["web_b_mm"]) or sp["web_b_mm"])
+                sp["web_t_mm"] = max(6.0, _num("web_t_mm", wb.get("plate_thickness_mm", sp["web_t_mm"]) or sp["web_t_mm"]))
+                sp["web_bolt_type"] = _clean_bolt(_str("web_bolt", wb.get("bolt_type", sp["web_bolt_type"])), sp["web_bolt_type"])
+                w_cols = max(1, int(wb.get("bolt_cols", sp.get("web_bolt_cols", 1)) or 1))
+                sp["web_bolt_cols"] = w_cols
+                n_web_tot = max(2, int(round(_num("web_n", wb.get("bolt_count", sp["web_bolt_rows"] * w_cols) or (sp["web_bolt_rows"] * w_cols)))))
+                sp["web_bolt_rows"] = max(2, int(round(n_web_tot / float(w_cols))))
+                sp["web_s_mm"] = float(wb.get("bolt_spacing_mm", sp["web_s_mm"]) or sp["web_s_mm"])
+                sp["web_le_mm"] = float(wb.get("bolt_edge_mm", sp["web_le_mm"]) or sp["web_le_mm"])
+                sp["web_aw_mm"] = float(wb.get("weld_aw_mm", sp["web_aw_mm"]) or sp["web_aw_mm"])
             elif ct == "BFP":
-                sp["t_plate_mm"] = _num("tp_mm", fl.get("plate_thickness_mm", sp["t_plate_mm"]))
-                sp["L_plate_mm"] = _num("lp_mm", fl.get("plate_length_mm", sp["L_plate_mm"]))
-                sp["bolt_type"] = _str("fl_bolt", fl.get("bolt_type", sp["bolt_type"]))
-                n_tot = max(4, int(round(_num("fl_n", fl.get("total_bolt_count", sp["bolt_rows"] * 2)))))
+                sp["t_plate_mm"] = max(6.0, _num("tp_mm", fl.get("plate_thickness_mm", sp["t_plate_mm"]) or sp["t_plate_mm"]))
+                sp["b_top_beam_mm"] = float(fl.get("top_plate_width_beam_mm", sp["b_top_beam_mm"]) or sp["b_top_beam_mm"])
+                sp["b_top_col_mm"] = float(fl.get("top_plate_width_col_mm", sp["b_top_col_mm"]) or sp["b_top_col_mm"])
+                sp["b_bot_mm"] = float(fl.get("bottom_plate_width_mm", sp["b_bot_mm"]) or sp["b_bot_mm"])
+                sp["L_plate_mm"] = max(120.0, _num("lp_mm", fl.get("plate_length_mm", sp["L_plate_mm"]) or sp["L_plate_mm"]))
+                sp["bolt_type"] = _clean_bolt(_str("fl_bolt", fl.get("bolt_type", sp["bolt_type"])), sp["bolt_type"])
+                n_tot = max(4, int(round(_num("fl_n", fl.get("total_bolt_count", sp["bolt_rows"] * 2) or (sp["bolt_rows"] * 2)))))
                 sp["bolt_rows"] = max(2, int(round(n_tot / 2.0)))
-                sp["web_t_mm"] = _num("web_t_mm", wb.get("plate_thickness_mm", sp["web_t_mm"]))
+                sp["s_rows_mm"] = float(fl.get("spacing_rows_mm", sp["s_rows_mm"]) or sp["s_rows_mm"])
+                sp["gage_cols_mm"] = float(fl.get("gage_cols_mm", sp["gage_cols_mm"]) or sp["gage_cols_mm"])
+                sp["le_long_mm"] = float(fl.get("edge_long_mm", sp["le_long_mm"]) or sp["le_long_mm"])
+                sp["web_h_mm"] = float(wb.get("plate_height_mm", sp["web_h_mm"]) or sp["web_h_mm"])
+                sp["web_b_mm"] = float(wb.get("plate_width_mm", sp["web_b_mm"]) or sp["web_b_mm"])
+                sp["web_t_mm"] = max(6.0, _num("web_t_mm", wb.get("plate_thickness_mm", sp["web_t_mm"]) or sp["web_t_mm"]))
+                sp["web_bolt_type"] = _clean_bolt(wb.get("bolt_type", sp["web_bolt_type"]), sp["web_bolt_type"])
+                sp["web_bolt_rows"] = max(2, int(wb.get("bolt_rows", sp["web_bolt_rows"]) or sp["web_bolt_rows"]))
+                sp["web_bolt_cols"] = max(1, int(wb.get("bolt_cols", sp["web_bolt_cols"]) or sp["web_bolt_cols"]))
+                sp["web_s_mm"] = float(wb.get("bolt_spacing_mm", sp["web_s_mm"]) or sp["web_s_mm"])
+                sp["web_le_mm"] = float(wb.get("bolt_edge_mm", sp["web_le_mm"]) or sp["web_le_mm"])
+                sp["web_aw_mm"] = float(wb.get("weld_aw_mm", sp["web_aw_mm"]) or sp["web_aw_mm"])
             elif ct == "TREE_SPLICE":
-                sp["stub_length_mm"] = _num("stub_cm", fl.get("stub_length_cm", sp["stub_length_mm"] / 10.0)) * 10.0
-                sp["tp_top_mm"] = _num("tp_top_mm", fl.get("tp_top_mm", sp["tp_top_mm"]))
-                sp["tp_bottom_mm"] = _num("tp_bot_mm", fl.get("tp_bottom_mm", sp["tp_bottom_mm"]))
-                sp["bolt_type"] = _str("fl_bolt", fl.get("bolt_type", sp["bolt_type"]))
-                n_side = max(4, int(round(_num("fl_n", fl.get("n_bolts_per_side", sp["rows_per_side"] * 2)))))
+                sp["stub_length_mm"] = _num("stub_cm", fl.get("stub_length_cm", sp["stub_length_mm"] / 10.0) or (sp["stub_length_mm"] / 10.0)) * 10.0
+                sp["tp_top_mm"] = max(6.0, _num("tp_top_mm", fl.get("tp_top_mm", sp["tp_top_mm"]) or sp["tp_top_mm"]))
+                sp["width_top_mm"] = float(fl.get("width_top_mm", sp["width_top_mm"]) or sp["width_top_mm"])
+                sp["tp_bottom_mm"] = max(6.0, _num("tp_bot_mm", fl.get("tp_bottom_mm", sp["tp_bottom_mm"]) or sp["tp_bottom_mm"]))
+                sp["width_bottom_each_mm"] = float(fl.get("width_bottom_each_mm", sp["width_bottom_each_mm"]) or sp["width_bottom_each_mm"])
+                sp["bolt_type"] = _clean_bolt(_str("fl_bolt", fl.get("bolt_type", sp["bolt_type"])), sp["bolt_type"])
+                n_side = max(4, int(round(_num("fl_n", fl.get("n_bolts_per_side", sp["rows_per_side"] * 2) or (sp["rows_per_side"] * 2)))))
                 sp["rows_per_side"] = max(2, int(round(n_side / 2.0)))
-                sp["web_splice_t_mm"] = _num("web_t_mm", wb.get("splice_plate_thickness_mm", sp["web_splice_t_mm"]))
+                sp["s_bolt_mm"] = float(fl.get("spacing_s_mm", sp["s_bolt_mm"]) or sp["s_bolt_mm"])
+                sp["le_bolt_mm"] = float(fl.get("edge_le_mm", sp["le_bolt_mm"]) or sp["le_bolt_mm"])
+                sp["web_splice_t_mm"] = max(6.0, _num("web_t_mm", wb.get("splice_plate_thickness_mm", sp["web_splice_t_mm"]) or sp["web_splice_t_mm"]))
+                sp["web_splice_h_mm"] = float(wb.get("splice_plate_height_mm", sp["web_splice_h_mm"]) or sp["web_splice_h_mm"])
+                sp["web_bolt_type"] = _clean_bolt(wb.get("bolt_type", sp["web_bolt_type"]), sp["web_bolt_type"])
+                sp["web_bolt_rows"] = max(2, int(wb.get("bolt_rows", sp["web_bolt_rows"]) or sp["web_bolt_rows"]))
+                sp["web_bolt_cols"] = max(1, int(wb.get("bolt_cols", sp["web_bolt_cols"]) or sp["web_bolt_cols"]))
             else:  # WFP
                 pt = fl.get("plate_top") or {}
                 pb = fl.get("plate_bottom") or {}
-                sp["t_top_mm"] = _num("ta_mm", pt.get("t_mm", sp["t_top_mm"]))
-                sp["t_bot_mm"] = _num("tb_mm", pb.get("t_mm", sp["t_bot_mm"]))
-                l_f = _num("l_final_mm", pt.get("L_final_mm", sp["L_top_mm"]))
+                sp["t_top_mm"] = max(6.0, _num("ta_mm", pt.get("t_mm", sp["t_top_mm"]) or sp["t_top_mm"]))
+                sp["b1_mm"] = float(pt.get("b1_mm", sp["b1_mm"]) or sp["b1_mm"])
+                sp["b2_mm"] = float(pt.get("b2_mm", sp["b2_mm"]) or sp["b2_mm"])
+                sp["lp_mm"] = float(pt.get("lp_mm", sp["lp_mm"]) or sp["lp_mm"])
+                sp["t_bot_mm"] = max(6.0, _num("tb_mm", pb.get("t_mm", sp["t_bot_mm"]) or sp["t_bot_mm"]))
+                sp["b3_mm"] = float(pb.get("b3_mm", sp["b3_mm"]) or sp["b3_mm"])
+                sp["x_gap_bot_mm"] = float(pb.get("x_gap_mm", sp.get("x_gap_bot_mm", 20.0)) or 20.0)
+                l_f = max(120.0, _num("l_final_mm", pt.get("L_final_mm", sp["L_top_mm"]) or sp["L_top_mm"]))
                 sp["L_top_mm"] = l_f
-                sp["L_bot_mm"] = l_f
-                sp["lw_top_mm"] = max(80.0, l_f - float(sp.get("lp_mm", 60.0)))
-                sp["lw_bot_mm"] = max(80.0, l_f - 20.0)
-                sp["aw_top_mm"] = _num("aw_top_mm", pt.get("weld_aw_mm", sp["aw_top_mm"]))
-                sp["aw_bot_mm"] = _num("aw_bot_mm", pb.get("weld_aw_mm", sp["aw_bot_mm"]))
+                sp["L_bot_mm"] = float(pb.get("L_final_mm", l_f) or l_f) if "l_final_mm" not in ov else l_f
+                sp["lw_top_mm"] = max(80.0, sp["L_top_mm"] - float(sp["lp_mm"]))
+                sp["lw_bot_mm"] = max(80.0, sp["L_bot_mm"] - float(sp["x_gap_bot_mm"]))
+                sp["aw_top_mm"] = max(4.0, _num("aw_top_mm", pt.get("weld_aw_mm", sp["aw_top_mm"]) or sp["aw_top_mm"]))
+                sp["aw_bot_mm"] = max(4.0, _num("aw_bot_mm", pb.get("weld_aw_mm", sp["aw_bot_mm"]) or sp["aw_bot_mm"]))
+                sp["web_L_mm"] = float(wb.get("length_mm", sp["web_L_mm"]) or sp["web_L_mm"])
+                sp["web_awa_mm"] = float(wb.get("awa_mm", sp["web_awa_mm"]) or sp["web_awa_mm"])
+                sp["web_awb_mm"] = float(wb.get("awb_mm", sp["web_awb_mm"]) or sp["web_awb_mm"])
                 ang_s = _str("web_ang", wb.get("selected_profile", ""))
                 import re as _re_ang
                 m_a = _re_ang.search(r"L(\d+)[xX×*](\d+)", ang_s)
                 if m_a:
                     sp["web_leg_mm"] = float(m_a.group(1))
                     sp["web_t_mm"] = float(m_a.group(2))
+                else:
+                    sp["web_leg_mm"] = float(wb.get("leg_mm", sp["web_leg_mm"]) or sp["web_leg_mm"])
+                    sp["web_t_mm"] = float(wb.get("t_mm", sp["web_t_mm"]) or sp["web_t_mm"])
 
             sp_norm = normalize_rigid_spec(sp, sub_type=ct, d_mm=s.d * 1000.0, bf_mm=s.bf * 1000.0, tf_mm=s.tf * 1000.0, tw_mm=s.tw * 1000.0)
             res = _check_single_rigid_beam(bm, self.config.design, sp_norm, tid)

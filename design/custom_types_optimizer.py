@@ -490,10 +490,15 @@ def _propose_minimal_candidates(
     text = (" ".join([gov_check_name] + failing_checks)).lower()
     cands: List[Tuple[str, Dict[str, Any]]] = []
 
+    _seen_tags: set = set()
+
     def _add(tag: str, patch: Dict[str, Any]) -> None:
+        if tag in _seen_tags:
+            return
         nxt = copy.deepcopy(sp)
         nxt.update(patch)
         if nxt != sp:
+            _seen_tags.add(tag)
             cands.append((tag, nxt))
 
     # ── ۱. BASE_PLATE ──
@@ -535,9 +540,9 @@ def _propose_minimal_candidates(
             if nd is not None:
                 _add(f"anchor Ø{nd:g}", {"anchor_diam_mm": nd})
             ag = str(sp.get("anchor_grade", "CK45")).upper()
-            if ag in ("ST37", "A36", "S240", "F1554-36", "4.6", "5.6"):
+            if ag in ("S240", "F1554-36", "4.6", "5.6"):
                 _add("anchor_grade=CK45", {"anchor_grade": "CK45"})
-            elif ag in ("CK45", "S340", "S400", "S500", "F1554-55", "A325", "8.8", "10.9"):
+            if ag != "F1554-105":
                 _add("anchor_grade=F1554-105", {"anchor_grade": "F1554-105"})
             # اگر تعداد میل‌مهار کم است، یک پله تعداد پیرامونی اضافه کن (مثلاً 8 → 12 → 16)
             anc_cur = sp.get("anchors") or []
@@ -816,32 +821,33 @@ def _propose_minimal_candidates(
         conn_m = str(sp.get("conn_method", "WELDED")).upper()
         col_m = str(sp.get("gusset_to_col_method", "WELDED")).upper()
         tg0 = _f(sp, "t_gusset_mm", 20.0)
-        # الف) وجه تیر
-        if any(k in text for k in ("به تیر", "وجه تیر", "beam")):
+        gov_l = str(gov_check_name or "").lower()
+
+        def _add_beam():
             naw_b = _next_val(_f(sp, "aw_beam_mm", 10.0), STD_WELD_AW, min(20.0, max(14.0, tg0 * 0.95)))
             if naw_b: _add(f"aw_beam={naw_b:g}", {"aw_beam_mm": naw_b})
-            _add("L_beam+120", {"L_beam_mm": min(2200.0, _f(sp, "L_beam_mm", 620.0) + 120.0)})
-            _add("L_beam+250", {"L_beam_mm": min(2200.0, _f(sp, "L_beam_mm", 620.0) + 250.0)})
-        # ب) وجه ستون
-        if any(k in text for k in ("به ستون", "وجه ستون", "ستون", "اهرم", "سپری", "col")):
+            _add("L_beam+150", {"L_beam_mm": min(2400.0, _f(sp, "L_beam_mm", 620.0) + 150.0)})
+            _add("L_beam+300", {"L_beam_mm": min(2400.0, _f(sp, "L_beam_mm", 620.0) + 300.0)})
+
+        def _add_col():
             if col_m == "WELDED":
                 naw_c = _next_val(_f(sp, "aw_col_mm", 8.0), STD_WELD_AW, min(20.0, max(14.0, tg0 * 0.95)))
                 if naw_c: _add(f"aw_col={naw_c:g}", {"aw_col_mm": naw_c})
-                _add("L_col+120", {"L_col_mm": min(1800.0, _f(sp, "L_col_mm", 500.0) + 120.0)})
-                _add("L_col+250", {"L_col_mm": min(1800.0, _f(sp, "L_col_mm", 500.0) + 250.0)})
+                _add("L_col+150", {"L_col_mm": min(2000.0, _f(sp, "L_col_mm", 500.0) + 150.0)})
+                _add("L_col+300", {"L_col_mm": min(2000.0, _f(sp, "L_col_mm", 500.0) + 300.0)})
             else:
                 cr = _i(sp, "col_bolt_rows", 6)
                 if cr < 14:
                     _add(f"col_rows={cr+1}", {"col_bolt_rows": cr + 1, "L_col_mm": max(_f(sp, "L_col_mm", 500.0), (cr + 1) * 75.0 + 90.0)})
                 nb = _next_bolt(str(sp.get("bolt_name", "M22")), "M30")
                 if nb: _add(f"bolt={nb}", {"bolt_name": nb})
-        # پ) اتصال مهاربند به ورق گاست
-        if any(k in text for k in ("مهاربند", "جوش طولی", "پیچ", "بال", "جان", "brace")):
+
+        def _add_brace():
             if conn_m == "WELDED":
                 naw_br = _next_val(_f(sp, "aw_brace_mm", 8.0), STD_WELD_AW, 20.0)
                 if naw_br: _add(f"aw_brace={naw_br:g}", {"aw_brace_mm": naw_br})
-                _add("L_weld_brace+120", {"L_weld_brace_mm": min(1800.0, _f(sp, "L_weld_brace_mm", 380.0) + 120.0)})
-                _add("L_weld_brace+250", {"L_weld_brace_mm": min(1800.0, _f(sp, "L_weld_brace_mm", 380.0) + 250.0)})
+                _add("L_weld_brace+150", {"L_weld_brace_mm": min(2000.0, _f(sp, "L_weld_brace_mm", 380.0) + 150.0)})
+                _add("L_weld_brace+300", {"L_weld_brace_mm": min(2000.0, _f(sp, "L_weld_brace_mm", 380.0) + 300.0)})
             else:
                 fr = _i(sp, "bolt_rows_flange", 5)
                 if fr < 12: _add(f"rows_flange={fr+1}", {"bolt_rows_flange": fr + 1})
@@ -849,8 +855,30 @@ def _propose_minimal_candidates(
                 if wr < 6: _add(f"rows_web={wr+1}", {"bolt_rows_web": wr + 1})
                 nb = _next_bolt(str(sp.get("bolt_name", "M22")), "M30")
                 if nb: _add(f"bolt={nb}", {"bolt_name": nb})
-        # ت) ورق گاست (ویتمور / تورنتون / کمانش / قالبی / تسلیم)
-        ntg = _next_val(tg0, STD_PLATE_THK, 55.0)
+
+        if any(k in gov_l for k in ("مهاربند", "جوش طولی", "brace")):
+            _add_brace()
+        if any(k in gov_l for k in ("به تیر", "وجه تیر", "beam")):
+            _add_beam()
+        if any(k in gov_l for k in ("به ستون", "وجه ستون", "ستون", "اهرم", "سپری", "col")):
+            _add_col()
+        if any(k in text for k in ("به تیر", "وجه تیر", "beam")):
+            _add_beam()
+        if any(k in text for k in ("به ستون", "وجه ستون", "ستون", "اهرم", "سپری", "col")):
+            _add_col()
+        if any(k in text for k in ("مهاربند", "جوش طولی", "پیچ", "بال", "جان", "brace")):
+            _add_brace()
+        # در مدل UFM بزرگ‌کردن هم‌زمان وجوه تیر و ستون، تعادل لنگر/برش ورق را حفظ کرده و بدون ضخیم‌کردن افراطی t_g جواب می‌دهد
+        if any(k in text for k in ("به تیر", "به ستون", "ستون", "وجه", "ufm", "ریچارد")):
+            _add("L_beam+L_col+150", {
+                "L_beam_mm": min(2400.0, _f(sp, "L_beam_mm", 620.0) + 150.0),
+                "L_col_mm": min(2000.0, _f(sp, "L_col_mm", 500.0) + 150.0),
+            })
+            _add("L_beam+L_col+300", {
+                "L_beam_mm": min(2400.0, _f(sp, "L_beam_mm", 620.0) + 300.0),
+                "L_col_mm": min(2000.0, _f(sp, "L_col_mm", 500.0) + 300.0),
+            })
+        ntg = _next_val(tg0, STD_PLATE_THK, 60.0)
         if ntg: _add(f"t_g={ntg:g}", {"t_gusset_mm": ntg})
         if str(sp.get("plate_steel", "ST37")).upper() != "ST52":
             _add("ST52", {"plate_steel": "ST52"})
@@ -859,6 +887,23 @@ def _propose_minimal_candidates(
         return cands
 
     return cands
+
+
+def _calc_sum_excess_dcr(ev: Dict[str, Any]) -> float:
+    """مجموع اضافه‌تنش کنترل‌های مردود (Σ max(0, D/C - 1)) برای شکستن بن‌بست تساوی چند کنترل هم‌زمان."""
+    tot = 0.0
+    cks = list(ev.get("governing_checks") or [])
+    gr = ev.get("governing_result")
+    if isinstance(gr, dict) and gr.get("checks"):
+        cks = list(gr.get("checks") or [])
+    for ck in cks:
+        if isinstance(ck, dict):
+            d = float(ck.get("dcr", 0.0) or 0.0)
+            if d > 1.0:
+                tot += (d - 1.0)
+            elif not ck.get("is_ok", True):
+                tot += 0.5
+    return round(tot, 4)
 
 
 def _extract_failing_checks(ev: Dict[str, Any]) -> Tuple[str, List[str]]:
@@ -1130,7 +1175,7 @@ def autofix_custom_type_ng(
     design_params: DesignParameters,
     ct: CustomTypeSpec,
     conn_results: Optional[Dict[str, Any]] = None,
-    max_iters: int = 36,
+    max_iters: int = 42,
     shared_cache: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
@@ -1196,6 +1241,7 @@ def autofix_custom_type_ng(
     cur_dcr = round(float(cur_aud.get("max_dcr", dcr0) or dcr0), 3)
     cur_ng = int(cur_aud.get("ng_count", ng0) or 0)
     cur_ok = bool(cur_aud.get("real_is_ok", cur_aud.get("is_ok", False)))
+    cur_sum_ex = _calc_sum_excess_dcr(cur_ev)
     steps_taken = 0
 
     for _it in range(max(1, int(max_iters))):
@@ -1210,7 +1256,7 @@ def autofix_custom_type_ng(
         best_score = None
         best_ev = None
 
-        for _tag, cand_sp in cands[:10]:
+        for _tag, cand_sp in cands[:18]:
             try:
                 ev_c = fast_eval(cand_sp)
             except Exception:
@@ -1219,8 +1265,14 @@ def autofix_custom_type_ng(
             dcr_c = round(float(aud_c.get("max_dcr", 999.0) or 999.0), 3)
             ng_c = int(aud_c.get("ng_count", 999) or 0)
             ok_c = bool(aud_c.get("real_is_ok", aud_c.get("is_ok", False)))
+            sum_ex_c = _calc_sum_excess_dcr(ev_c)
 
-            improved = (ok_c and not cur_ok) or (ng_c < cur_ng) or (dcr_c < cur_dcr - 0.005)
+            improved = (
+                (ok_c and not cur_ok)
+                or (ng_c < cur_ng)
+                or (dcr_c < cur_dcr - 0.001)
+                or (dcr_c <= cur_dcr + 0.005 and sum_ex_c < cur_sum_ex - 0.001)
+            )
             if not improved:
                 continue
 
@@ -1231,18 +1283,19 @@ def autofix_custom_type_ng(
             score = (
                 0 if ok_c else 1,
                 ng_c,
-                round(dcr_c, 2),
+                round(dcr_c, 3),
+                round(sum_ex_c, 3),
                 float(w_c.get("unit_weight_kg", 0.0)),
             )
             if best_score is None or score < best_score:
                 best_score = score
-                best_cand = (cand_sp, dcr_c, ng_c, ok_c)
+                best_cand = (cand_sp, dcr_c, ng_c, ok_c, sum_ex_c)
                 best_ev = ev_c
 
         if best_cand is None or best_ev is None:
             break
 
-        cur_sp, cur_dcr, cur_ng, cur_ok = best_cand
+        cur_sp, cur_dcr, cur_ng, cur_ok, cur_sum_ex = best_cand
         cur_ev = best_ev
         steps_taken += 1
 

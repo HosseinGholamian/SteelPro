@@ -1903,6 +1903,6 @@ window.App = (() => {
     runPanelZone, renderPzTable, selectPzRow,
     runStiffenersBracing, selectGusset, calcEbfQuick,
     runBeamBracingScan, calcBeamBracingQuick, renderBeamBracingTable, selectBeamBracingRow,
-    selectAllTeklaChecks, onTeklaSyncModeChange, setTeklaStoriesPreset, applyTeklaStoryRange, onTeklaStoryChipClick, onTeklaStoryChipChange, scanTeklaManualEdits, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, updateSlabsOnlyTekla
+    selectAllTeklaChecks, onTeklaSyncModeChange, setTeklaStoriesPreset, applyTeklaStoryRange, onTeklaStoryChipClick, onTeklaStoryChipChange, scanTeklaManualEdits, runBOM, renderBomPiecesTable, jumpToCutThick, onCutThickChange, loadCutMap, exportExcel, exportWord, exportDXFPackage, exportIFC4, runBimClashCheck, pingTeklaLive, sendToTeklaLive, onSlabTypeChange, onUseCompMenuToggle, updateSlabsOnlyTekla
   };
 })();

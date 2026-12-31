@@ -481,8 +481,10 @@ window.CustomBPEditor = (() => {
       stiffener_thk_mm: ts,
       stiffener_count_total: stfs.length,
       n_anchors_total: ancs.length || 8,
+      anchor_coords_mm: ancs,
       anchor_diam_draw_mm: Number(sp.anchor_diam_mm || 28),
       anchor_grade: sp.anchor_grade || 'CK45',
+      anchor_end_type: sp.anchor_end_type || 'HOOK_90',
       anchor_embed_mm: Number(sp.anchor_embed_mm || 600),
       has_shear_key: Boolean(sp.has_shear_key),
       shear_key_profile: sp.shear_key_profile || 'IPE200',
@@ -691,8 +693,8 @@ window.CustomBPEditor = (() => {
     const r = await _call('ct_apply_bp_to_project', [], 'در حال تزریق تیپ‌های دستی کف‌ستون به پروژه (DXF و Tekla)...');
     if (!r) return;
     _toast(`🚀 ${r.applied_custom_types.length} تیپ دستی کف‌ستون (${r.custom_columns_count} ستون) روی پروژه اعمال شد! اکنون خروجی DXF و ارسال Tekla دقیقاً با مختصات (0,0) شما تولید می‌شوند.`);
-    if (window.BasePlateUI && typeof window.BasePlateUI.loadSummary === 'function') {
-      try { await window.BasePlateUI.loadSummary(); } catch (e) {}
+    if (window.BasePlateUI && typeof window.BasePlateUI.onPageOpen === 'function') {
+      try { await window.BasePlateUI.onPageOpen(); } catch (e) {}
     }
   }
 

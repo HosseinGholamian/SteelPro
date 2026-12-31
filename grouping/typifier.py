@@ -152,7 +152,13 @@ class ConnectionTypifier:
         else:
             ctype = ov or self.params.conn_type_x  # پوشش خودکار تیرهای قاب مایل (مانند B881 و B803)
             duc = self.params.ductility_x
-        return (ctype.upper() if ctype else None), duc.upper()
+        ct_u = ctype.upper() if ctype else None
+        duc_u = duc.upper()
+        # سوییچ خودکار تیرهای با بال تنگ (مانند IPE180 با bf=91mm که دو ستون پیچ BFP در آن جا نمی‌شود) به WFP
+        if ct_u == "BFP" and not ov and bm.section is not None and float(getattr(bm.section, "bf", 0.0) or 0.0) > 0.01:
+            if float(bm.section.bf) < 0.110:
+                ct_u = "WFP"
+        return ct_u, duc_u
 
     def _estimate_baseline_vf(self, bm: BeamData, ctype: str, duc: str) -> float:
         """محاسبه سریع نیروی برش ظرفیتی پایه برای خوشه‌بندی تیرهای هم‌مقطع."""
