@@ -463,6 +463,8 @@ def _describe_spec_diff(before_sp: Dict[str, Any], after_sp: Dict[str, Any]) -> 
                     changes.append(f"ارتفاع لچکی: {h0} → {h1} mm")
                 if a0 != a1:
                     changes.append(f"جوش لچکی: {a0} → {a1} mm")
+                if any((p0.get("x2") != p1.get("x2") or p0.get("y2") != p1.get("y2")) for p0, p1 in zip(v0, v1)):
+                    changes.append(f"هم‌ترازی x2,y2 لچکی‌ها با ابعاد ورق ({len(v1)} عدد)")
             elif k == "anchors" and isinstance(v1, list):
                 changes.append(f"چیدمان میل‌مهارها هم‌تراز ابعاد جدید شد ({len(v1)} عدد)")
             continue
@@ -503,6 +505,46 @@ def _propose_minimal_candidates(
 
     # ── ۱. BASE_PLATE ──
     if cat == "BASE_PLATE":
+        def _align_stiffeners_to_plate(stfs_in: List[Dict[str, Any]], B_tgt: float, D_tgt: float) -> List[Dict[str, Any]]:
+            """هم‌ترازی خودکار انتهای بیرونی (x2, y2) لچکی‌ها با لبه ورق کف‌ستون (B/2, D/2) بدون دست‌کاری سر داخلی روی ستون."""
+            hb = max(50.0, 0.5 * float(B_tgt))
+            hd = max(50.0, 0.5 * float(D_tgt))
+            out_s = copy.deepcopy(stfs_in)
+            for it in out_s:
+                x1 = float(it.get("x1", 0.0) or 0.0)
+                y1 = float(it.get("y1", 0.0) or 0.0)
+                x2 = float(it.get("x2", 0.0) or 0.0)
+                y2 = float(it.get("y2", 0.0) or 0.0)
+                dx, dy = (x2 - x1), (y2 - y1)
+                if abs(dx) >= abs(dy) and abs(dx) > 1.0:
+                    # لچکی افقی (امتداد محور X): چسباندن دقیق x2 به ±B/2 و محدود کردن y1,y2 به ±D/2
+                    x2_new = math.copysign(hb, x2 if abs(x2) > 1e-3 else dx)
+                    y_cl = max(-hd + 10.0, min(hd - 10.0, y1))
+                    it["x1"] = round(max(-hb + 10.0, min(hb - 10.0, x1)), 1)
+                    it["x2"] = round(x2_new, 1)
+                    it["y1"] = round(y_cl, 1)
+                    it["y2"] = round(y_cl, 1)
+                elif abs(dy) > 1.0:
+                    # لچکی عمودی (امتداد محور Y): چسباندن دقیق y2 به ±D/2 و محدود کردن x1,x2 به ±B/2
+                    y2_new = math.copysign(hd, y2 if abs(y2) > 1e-3 else dy)
+                    x_cl = max(-hb + 10.0, min(hb - 10.0, x1))
+                    it["y1"] = round(max(-hd + 10.0, min(hd - 10.0, y1)), 1)
+                    it["y2"] = round(y2_new, 1)
+                    it["x1"] = round(x_cl, 1)
+                    it["x2"] = round(x_cl, 1)
+                else:
+                    it["x2"] = round(max(-hb, min(hb, x2)), 1)
+                    it["y2"] = round(max(-hd, min(hd, y2)), 1)
+            return out_s
+
+        # ۱-الف-۰: اگر لچکی‌ها بیرون از محدوده ورق (B/2, D/2) هستند، بلافاصله هم‌ترازشان کن!
+        stfs_cur = sp.get("stiffeners") or []
+        if stfs_cur and any(k in text for k in ("محدوده", "بیرون", "لاغری", "لچکی", "سخت", "stiff")):
+            B_c = _f(sp, "B_mm", 600.0); D_c = _f(sp, "D_mm", 600.0)
+            stfs_aligned = _align_stiffeners_to_plate(stfs_cur, B_c, D_c)
+            if stfs_aligned != stfs_cur:
+                _add("align stiffeners x2,y2", {"stiffeners": stfs_aligned})
+
         # ۱-الف: فاصله لبه میل‌مهارها (e >= 1.5*db) یا فشار اتکایی بتن
         if any(k in text for k in ("فاصله لبه", "لبه", "edge")):
             B0 = _f(sp, "B_mm", 600.0); D0 = _f(sp, "D_mm", 600.0)
@@ -517,7 +559,11 @@ def _propose_minimal_candidates(
             if clamped:
                 _add("clamp anchor edge", {"anchors": clamped})
             if B0 < 1800.0 or D0 < 1800.0:
-                _add("B/D +100mm (keep anchors)", {"B_mm": min(1800.0, B0 + 100.0), "D_mm": min(1800.0, D0 + 100.0)})
+                B1 = min(1800.0, B0 + 100.0); D1 = min(1800.0, D0 + 100.0)
+                patch_e: Dict[str, Any] = {"B_mm": B1, "D_mm": D1}
+                if stfs_cur:
+                    patch_e["stiffeners"] = _align_stiffeners_to_plate(stfs_cur, B1, D1)
+                _add("B/D +100mm (keep anchors)", patch_e)
         if any(k in text for k in ("اتکا", "بتن", "bearing", "fup", "fp", "میل‌مهار", "anchor")):
             B0 = _f(sp, "B_mm", 600.0); D0 = _f(sp, "D_mm", 600.0)
             db0 = _f(sp, "anchor_diam_mm", 24.0)
@@ -533,6 +579,8 @@ def _propose_minimal_candidates(
                 patch = {"B_mm": B1, "D_mm": D1}
                 if new_anc:
                     patch["anchors"] = new_anc
+                if stfs_cur:
+                    patch["stiffeners"] = _align_stiffeners_to_plate(stfs_cur, B1, D1)
                 _add("B/D +100mm", patch)
         # ۱-ب: میل‌مهار (کشش/برش/اندرکنش/دفن)
         if any(k in text for k in ("میل‌مهار", "میل مهار", "anchor", "انکربولت", "کشش", "برش", "کلید", "دفن", "embed")):

@@ -48,6 +48,29 @@ window.CadWorkbench = (() => {
   let storiesCache = [];
   let activeStory = '';
   let activeSideMode = 'explorer';
+  const LS_PREFIX = 'steelconnpro_v2_';
+
+  function _lsGet(key, fallback = '') {
+    try {
+      const v = window.localStorage && window.localStorage.getItem(LS_PREFIX + key);
+      return (v === null || v === undefined) ? fallback : v;
+    } catch (_e) { return fallback; }
+  }
+
+  function _lsSet(key, val) {
+    try {
+      if (window.localStorage) window.localStorage.setItem(LS_PREFIX + key, String(val));
+    } catch (_e) {}
+  }
+
+  function _lsClearAll() {
+    try {
+      if (!window.localStorage) return;
+      Object.keys(window.localStorage).forEach((k) => {
+        if (k.startsWith(LS_PREFIX)) window.localStorage.removeItem(k);
+      });
+    } catch (_e) {}
+  }
 
   function switchRibbonTab(rtabId) {
     document.querySelectorAll('.cad-rtab').forEach((b) => {
@@ -59,6 +82,7 @@ window.CadWorkbench = (() => {
     const rib = $('cadRibbon');
     if (rib && rib.classList.contains('ribbon-folded')) {
       rib.classList.remove('ribbon-folded');
+      _lsSet('ribbon_folded', '0');
       setTimeout(() => { if (window.Building3D) Building3D.resize(); }, 40);
     }
   }
@@ -66,7 +90,8 @@ window.CadWorkbench = (() => {
   function toggleRibbonFold() {
     const rib = $('cadRibbon');
     if (!rib) return;
-    rib.classList.toggle('ribbon-folded');
+    const folded = rib.classList.toggle('ribbon-folded');
+    _lsSet('ribbon_folded', folded ? '1' : '0');
     setTimeout(() => {
       if (window.Building3D) Building3D.resize();
       window.dispatchEvent(new Event('resize'));
@@ -93,6 +118,7 @@ window.CadWorkbench = (() => {
   }
 
   function syncNavUI(pageKey) {
+    if (pageKey) _lsSet('last_page', pageKey);
     document.querySelectorAll('.nav-btn, .cad-tree-btn').forEach((b) => {
       if (b.dataset.page) b.classList.toggle('active', b.dataset.page === pageKey);
     });
@@ -116,6 +142,8 @@ window.CadWorkbench = (() => {
     }
     activeSideMode = mode;
     exp.classList.remove('collapsed');
+    _lsSet('side_mode', mode);
+    _lsSet('explorer_collapsed', '0');
     if ($('railBtnExplorer')) $('railBtnExplorer').classList.toggle('active', mode === 'explorer');
     if ($('railBtnStories')) $('railBtnStories').classList.toggle('active', mode === 'stories');
     if ($('cadPaneExplorer')) $('cadPaneExplorer').style.display = (mode === 'stories') ? 'none' : 'block';
@@ -131,6 +159,7 @@ window.CadWorkbench = (() => {
     const exp = $('cadExplorer');
     if (!exp) return;
     const nowCollapsed = exp.classList.toggle('collapsed');
+    _lsSet('explorer_collapsed', nowCollapsed ? '1' : '0');
     if (nowCollapsed) {
       if ($('railBtnExplorer')) $('railBtnExplorer').classList.remove('active');
       if ($('railBtnStories')) $('railBtnStories').classList.remove('active');
@@ -146,6 +175,7 @@ window.CadWorkbench = (() => {
 
   function setTheme(mode) {
     const isLight = (mode === 'light');
+    _lsSet('theme', isLight ? 'light' : 'dark');
     document.body.classList.toggle('light', isLight);
     if ($('btnThemeLight')) $('btnThemeLight').classList.toggle('active', isLight);
     if ($('btnThemeDark')) $('btnThemeDark').classList.toggle('active', !isLight);
@@ -198,6 +228,7 @@ window.CadWorkbench = (() => {
   }
 
   function setEtabsSplitMode(mode) {
+    if (mode) _lsSet('etabs_split_mode', mode);
     const host = $('etabsSplitHost');
     if (!host) return;
     host.classList.remove('mode-2d', 'mode-3d');
@@ -321,6 +352,44 @@ window.CadWorkbench = (() => {
         if (ql) { ql.focus(); filterQuickLaunch(ql.value); }
       }
     });
+
+    // بازیابی خودکار چیدمان و تنظیمات محیط کار کاربر از localStorage (فاز ۹-۵)
+    const savedTheme = _lsGet('theme', '');
+    if (savedTheme === 'light' || savedTheme === 'dark') {
+      setTheme(savedTheme);
+    }
+    if (_lsGet('ribbon_folded', '0') === '1' && $('cadRibbon')) {
+      $('cadRibbon').classList.add('ribbon-folded');
+    }
+    const savedSide = _lsGet('side_mode', '');
+    if (savedSide === 'stories' || savedSide === 'explorer') {
+      activeSideMode = savedSide;
+    }
+    if (_lsGet('explorer_collapsed', '0') === '1' && $('cadExplorer')) {
+      $('cadExplorer').classList.add('collapsed');
+      if ($('railBtnExplorer')) $('railBtnExplorer').classList.remove('active');
+      if ($('railBtnStories')) $('railBtnStories').classList.remove('active');
+    }
+    const savedSplit = _lsGet('etabs_split_mode', '');
+    if (savedSplit === '2d' || savedSplit === '3d' || savedSplit === 'both') {
+      setEtabsSplitMode(savedSplit);
+    }
+    const savedPage = _lsGet('last_page', '');
+    if (savedPage && savedPage !== 'connect' && PAGE_TO_RTAB[savedPage]) {
+      setTimeout(() => { openPage(savedPage); }, 60);
+    }
+  }
+
+  function resetLayout() {
+    _lsClearAll();
+    setTheme('dark');
+    if ($('cadRibbon')) $('cadRibbon').classList.remove('ribbon-folded');
+    if ($('cadExplorer')) $('cadExplorer').classList.remove('collapsed');
+    if ($('railBtnExplorer')) $('railBtnExplorer').classList.add('active');
+    if ($('railBtnStories')) $('railBtnStories').classList.remove('active');
+    setEtabsSplitMode('both');
+    openPage('connect');
+    if (window.App && App.toast) App.toast('↺ چیدمان محیط کار و تم به حالت پیش‌فرض بازنشانی شد.', 'info');
   }
 
   document.addEventListener('DOMContentLoaded', init);
@@ -334,6 +403,6 @@ window.CadWorkbench = (() => {
     switchRibbonTab, toggleRibbonFold, openPage, openViewportMode, openDesignTab,
     syncNavUI, openSidePane, toggleExplorer, setTheme, toggleThemeMode,
     toggleFileMenu, closeFileMenu, filterQuickLaunch,
-    setEtabsSplitMode, stepStory, populateStories, markActiveStory, selectStory, onModelLoaded,
+    setEtabsSplitMode, stepStory, populateStories, markActiveStory, selectStory, onModelLoaded, resetLayout,
   };
 })();

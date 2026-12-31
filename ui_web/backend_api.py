@@ -4547,3 +4547,358 @@ class SteelConnBridgeAPI:
             })
         except Exception as exc:
             return _err(exc)
+
+    def save_rigid_connection_manual(
+        self,
+        type_id: str,
+        overrides: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """ذخیره ابعاد ویرایش‌شده دستی از کشوی ۳بعدی روی تیپ اتصال صلب و انتشار روی کل اعضای تیپ (برای جدول، Word، Excel، DXF و Tekla)."""
+        try:
+            if self.snapshot is None or self.typ_summary is None:
+                return _err("ابتدا طراحی و تیپ‌بندی اتصالات گیردار را اجرا کنید.")
+            tid = str(type_id or "").strip()
+            grp = next((g for g in (self.typ_summary.types or []) if g.type_id == tid), None)
+            if grp is None or grp.design_result is None:
+                return _err(f"تیپ اتصال صلب «{tid}» یافت نشد.")
+            bm = self.snapshot.beams.get(grp.governing_beam_name)
+            if bm is None:
+                m_names = getattr(grp, "member_names", None) or []
+                bm = next((self.snapshot.beams[bn] for bn in m_names if bn in self.snapshot.beams), None)
+            if bm is None or bm.section is None:
+                return _err(f"تیر شاخص تیپ «{tid}» در مدل یافت نشد.")
+
+            before_dcr = round(float(grp.design_result.max_dcr), 3)
+            rec = self.recheck_rigid_connection_manual(tid, overrides)
+            if not rec.get("ok"):
+                return rec
+
+            d_rec = rec["data"]
+            des_dict = d_rec.get("design") or {}
+            r_old = grp.design_result
+            r_old.flange_connection = dict(des_dict.get("flange_connection") or r_old.flange_connection)
+            r_old.web_connection = dict(des_dict.get("web_connection") or r_old.web_connection)
+            r_old.geometry = dict(des_dict.get("geometry") or r_old.geometry)
+            from design.base import CheckItem
+            new_checks = []
+            for ck in (d_rec.get("checks") or []):
+                new_checks.append(CheckItem(
+                    name=str(ck.get("name", "")),
+                    clause=str(ck.get("clause", "")),
+                    demand=float(ck.get("demand", 0.0) or 0.0),
+                    capacity=float(ck.get("capacity", 0.0) or 0.0),
+                    unit=str(ck.get("unit", "")),
+                    formula=str(ck.get("formula", "") or ""),
+                    passed=(ck.get("passed") if "passed" in ck else bool(ck.get("is_ok", True))),
+                ))
+            if new_checks:
+                r_old.checks = new_checks
+            r_old.warnings = list(d_rec.get("warnings") or r_old.warnings)
+            if "ویرایش دستی از نمای ۳بعدی (ذخیره‌شده)" not in r_old.warnings:
+                r_old.warnings.append("ویرایش دستی از نمای ۳بعدی (ذخیره‌شده)")
+
+            for bn in (getattr(grp, "member_names", None) or []):
+                if bn in self.typ_summary.beam_results:
+                    self.typ_summary.beam_results[bn] = r_old
+
+            after_dcr = round(float(r_old.max_dcr), 3)
+            self.log.info(f"💾 ابعاد دستی تیپ {tid} از کشوی ۳بعدی ذخیره شد (D/C: {before_dcr:.3f} → {after_dcr:.3f})")
+            return _ok({
+                "type_id": tid,
+                "before_dcr": before_dcr,
+                "after_dcr": after_dcr,
+                "is_ok": bool(r_old.all_checks_ok),
+                "governing_check": d_rec.get("governing_check", "-"),
+                "checks": d_rec.get("checks", []),
+                "typification": self._serialize_typification_summary(),
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # فاز ۹-۴: داشبورد و نوار سلامت کل پروژه (Project Health & Readiness Summary)
+    # ==========================================================================
+    def get_project_health_summary(self) -> Dict[str, Any]:
+        """تجمیع لحظه‌ای وضعیت تمام ۱۲ ماژول مهندسی (تعداد OK/NG، Max D/C، تناژ فولاد و نقاط بحرانی NG)."""
+        try:
+            snap = self.snapshot
+            has_model = snap is not None
+            model_name = str(getattr(snap, "model_filename", "") or getattr(self.config, "project_name", "") or "بدون مدل")
+            if "\\" in model_name:
+                model_name = model_name.split("\\")[-1]
+            elif "/" in model_name:
+                model_name = model_name.split("/")[-1]
+
+            modules: List[Dict[str, Any]] = []
+            ng_hotspots: List[Dict[str, Any]] = []
+
+            def _add_mod(
+                mid: str, title_fa: str, page: str, sub_tab: str,
+                total: int, ok_c: int, ng_c: int, max_dcr: float,
+                weight_kg: float = 0.0, subtitle: str = "", ran: bool = False,
+            ) -> None:
+                status = "IDLE" if not ran else ("OK" if ng_c == 0 else "NG")
+                modules.append({
+                    "id": mid,
+                    "title_fa": title_fa,
+                    "page": page,
+                    "sub_tab": sub_tab,
+                    "ran": ran,
+                    "status": status,
+                    "total": int(total),
+                    "ok_count": int(ok_c),
+                    "ng_count": int(ng_c),
+                    "max_dcr": round(float(max_dcr or 0.0), 3),
+                    "weight_kg": round(float(weight_kg or 0.0), 1),
+                    "subtitle": subtitle,
+                })
+
+            # ۱. اتصالات صلب (Rigid Moment)
+            if self.typ_summary is not None and getattr(self.typ_summary, "types", None) is not None:
+                ts = list(self.typ_summary.types or [])
+                ok_c = sum(1 for g in ts if g.design_result and g.design_result.all_checks_ok)
+                ng_c = len(ts) - ok_c
+                md = max((float(g.design_result.max_dcr) for g in ts if g.design_result), default=0.0)
+                _add_mod("rigid", "اتصالات صلب (WFP/BFP/RBS)", "design", "des-rigid", len(ts), ok_c, ng_c, md, 0.0,
+                         f"{getattr(self.typ_summary, 'total_beams_designed', 0)} تیر گیردار", ran=True)
+                for g in ts:
+                    if g.design_result and not g.design_result.all_checks_ok:
+                        ng_hotspots.append({
+                            "module_id": "rigid", "module_fa": "اتصال صلب",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({g.beam_section})",
+                            "dcr": round(float(g.design_result.max_dcr), 3),
+                            "page": "design", "sub_tab": "des-rigid", "category": "",
+                        })
+            else:
+                _add_mod("rigid", "اتصالات صلب (WFP/BFP/RBS)", "design", "des-rigid", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۲. اتصالات مفصلی جوشی
+            if self.simple_summary is not None and getattr(self.simple_summary, "types", None) is not None:
+                ts = list(self.simple_summary.types or [])
+                ok_c = int(getattr(self.simple_summary, "passed_types", 0) or 0)
+                ng_c = int(getattr(self.simple_summary, "failed_types", max(0, len(ts) - ok_c)) or 0)
+                md = max((float(getattr(getattr(g, "design_result", None), "max_dcr", 0.0) or 0.0) for g in ts), default=0.0)
+                _add_mod("simple_welded", "اتصالات مفصلی جوشی", "design", "des-simple", len(ts), ok_c, ng_c, md, 0.0,
+                         f"{getattr(self.simple_summary, 'total_pinned_ends', 0)} انتهای مفصلی", ran=True)
+                for g in ts:
+                    dr = getattr(g, "design_result", None)
+                    if dr is not None and not getattr(dr, "all_checks_ok", True):
+                        ng_hotspots.append({
+                            "module_id": "simple_welded", "module_fa": "مفصلی جوشی",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({getattr(g, 'beam_section', '')})",
+                            "dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                            "page": "design", "sub_tab": "des-simple", "category": "",
+                        })
+            else:
+                _add_mod("simple_welded", "اتصالات مفصلی جوشی", "design", "des-simple", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۳. اتصالات مفصلی پیچی
+            if self.simple_bolted_summary is not None and getattr(self.simple_bolted_summary, "types", None) is not None:
+                ts = list(self.simple_bolted_summary.types or [])
+                ok_c = int(getattr(self.simple_bolted_summary, "passed_types", 0) or 0)
+                ng_c = int(getattr(self.simple_bolted_summary, "failed_types", max(0, len(ts) - ok_c)) or 0)
+                md = max((float(getattr(getattr(g, "design_result", None), "max_dcr", 0.0) or 0.0) for g in ts), default=0.0)
+                _add_mod("simple_bolted", "اتصالات مفصلی پیچی", "design", "des-simple", len(ts), ok_c, ng_c, md, 0.0,
+                         f"{getattr(self.simple_bolted_summary, 'total_pinned_ends', 0)} انتهای پیچی", ran=True)
+            else:
+                _add_mod("simple_bolted", "اتصالات مفصلی پیچی", "design", "des-simple", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۴. تیر پیوسته روی تیر
+            if self.continuous_summary is not None and getattr(self.continuous_summary, "types", None) is not None:
+                ts = list(self.continuous_summary.types or [])
+                ok_c = int(getattr(self.continuous_summary, "ok_types", 0) or 0)
+                ng_c = int(getattr(self.continuous_summary, "ng_types", max(0, len(ts) - ok_c)) or 0)
+                md = max((float(getattr(getattr(g, "design_result", None), "max_dcr", 0.0) or 0.0) for g in ts), default=0.0)
+                _add_mod("continuous", "تیر پیوسته (ALT1/ALT2)", "design", "des-simple", len(ts), ok_c, ng_c, md, 0.0,
+                         f"{getattr(self.continuous_summary, 'total_crossings', 0)} تقاطع", ran=True)
+            else:
+                _add_mod("continuous", "تیر پیوسته (ALT1/ALT2)", "design", "des-simple", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۵. کف‌ستون (Base Plate)
+            if self.base_plate_summary is not None and getattr(self.base_plate_summary, "types", None) is not None:
+                ts = list(self.base_plate_summary.types or [])
+                ok_c = sum(1 for g in ts if g.design_result and getattr(g.design_result, "all_checks_ok", getattr(g.design_result, "is_ok", True)))
+                ng_c = len(ts) - ok_c
+                md = max((float(getattr(g.design_result, "max_dcr", 0.0) or 0.0) for g in ts if g.design_result), default=0.0)
+                wt = float(getattr(self.base_plate_summary, "total_steel_weight_kg", 0.0) or 0.0)
+                _add_mod("base_plate", "کف‌ستون (Base Plate)", "baseplate", "", len(ts), ok_c, ng_c, md, wt,
+                         f"{getattr(self.base_plate_summary, 'total_base_columns', 0)} ستون پایه", ran=True)
+                for g in ts:
+                    dr = g.design_result
+                    if dr is not None and not getattr(dr, "all_checks_ok", getattr(dr, "is_ok", True)):
+                        ng_hotspots.append({
+                            "module_id": "base_plate", "module_fa": "کف‌ستون",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({g.section_name})",
+                            "dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                            "page": "baseplate", "sub_tab": "", "category": "",
+                        })
+            else:
+                _add_mod("base_plate", "کف‌ستون (Base Plate)", "baseplate", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۶. وصله ستون‌ها (Column Splice)
+            if self.column_splice_summary is not None and getattr(self.column_splice_summary, "types", None) is not None:
+                ts = list(self.column_splice_summary.types or [])
+                ok_c = sum(1 for g in ts if g.design_result and getattr(g.design_result, "all_checks_ok", getattr(g.design_result, "is_ok", True)))
+                ng_c = len(ts) - ok_c
+                md = max((float(getattr(g.design_result, "max_dcr", 0.0) or 0.0) for g in ts if g.design_result), default=0.0)
+                wt = float(getattr(self.column_splice_summary, "total_steel_weight_kg", 0.0) or 0.0)
+                _add_mod("col_splice", "وصله ستون (Column Splice)", "colsplice", "", len(ts), ok_c, ng_c, md, wt,
+                         f"{getattr(self.column_splice_summary, 'total_splices', 0)} محل وصله", ran=True)
+                for g in ts:
+                    dr = g.design_result
+                    if dr is not None and not getattr(dr, "all_checks_ok", getattr(dr, "is_ok", True)):
+                        ng_hotspots.append({
+                            "module_id": "col_splice", "module_fa": "وصله ستون",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({g.bot_section}→{g.top_section})",
+                            "dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                            "page": "colsplice", "sub_tab": "", "category": "",
+                        })
+            else:
+                _add_mod("col_splice", "وصله ستون (Column Splice)", "colsplice", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۷. مهاربندها و ورق گاست (Bracing)
+            if self.bracing_summary is not None and getattr(self.bracing_summary, "types", None) is not None:
+                ts = list(self.bracing_summary.types or [])
+                ok_c = sum(1 for g in ts if g.design_result and getattr(g.design_result, "is_ok", True))
+                ng_c = len(ts) - ok_c
+                md = max((float(getattr(g.design_result, "max_dcr", 0.0) or 0.0) for g in ts if g.design_result), default=0.0)
+                wt = float(getattr(self.bracing_summary, "total_steel_weight_kg", 0.0) or 0.0)
+                _add_mod("bracing", "مهاربند و گاست (SCBF/OCBF)", "bracing", "", len(ts), ok_c, ng_c, md, wt,
+                         f"{getattr(self.bracing_summary, 'total_connections', 0)} اتصال مهاربند", ran=True)
+                for g in ts:
+                    dr = g.design_result
+                    if dr is not None and not getattr(dr, "is_ok", True):
+                        ng_hotspots.append({
+                            "module_id": "bracing", "module_fa": "مهاربند",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({g.brace_section})",
+                            "dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                            "page": "bracing", "sub_tab": "", "category": "",
+                        })
+            else:
+                _add_mod("bracing", "مهاربند و گاست (SCBF/OCBF)", "bracing", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۸. ستون قوی - تیر ضعیف (SCWB)
+            if self.scwb_results:
+                tot = len(self.scwb_results)
+                ok_c = sum(1 for r in self.scwb_results if getattr(r, "overall_ok", True))
+                ng_c = tot - ok_c
+                # در SCWB نسبت زیر 1.0 بحرانی است؛ معادل D/C = 1 / ratio_min
+                worst_dcr = 0.0
+                for r in self.scwb_results:
+                    for dr in (getattr(r, "dir_x", None), getattr(r, "dir_y", None)):
+                        if dr is not None and getattr(dr, "ratio", None) is not None and float(dr.ratio) > 1e-4:
+                            worst_dcr = max(worst_dcr, 1.0 / float(dr.ratio))
+                _add_mod("scwb", "ستون قوی - تیر ضعیف (SCWB)", "scwb", "", tot, ok_c, ng_c, worst_dcr, 0.0,
+                         f"{tot} گره قاب خمشی", ran=True)
+            else:
+                _add_mod("scwb", "ستون قوی - تیر ضعیف (SCWB)", "scwb", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۹. چشمه اتصال (Panel Zone)
+            if self.pz_results:
+                tot = len(self.pz_results)
+                need_dp = sum(1 for r in self.pz_results if (getattr(r, "max_t_doubler_x_mm", 0.0) > 0 or getattr(r, "max_t_doubler_y_mm", 0.0) > 0))
+                md = 0.0
+                for r in self.pz_results:
+                    for dr in (getattr(r, "dir_x", None), getattr(r, "dir_y", None)):
+                        if dr is not None:
+                            md = max(md, float(getattr(dr, "dcr_after", getattr(dr, "dcr", 0.0)) or 0.0))
+                _add_mod("panel_zone", "چشمه اتصال (Panel Zone)", "panelzone", "", tot, tot, 0, md, 0.0,
+                         f"{need_dp} گره با ورق مضاعف", ran=True)
+            else:
+                _add_mod("panel_zone", "چشمه اتصال (Panel Zone)", "panelzone", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۱۰. مهار جانبی تیرها (Fly-Brace)
+            if self.beam_bracing_results:
+                tot = len(self.beam_bracing_results)
+                ok_c = sum(1 for r in self.beam_bracing_results if getattr(r, "all_checks_ok", getattr(r, "is_ok", True)))
+                ng_c = tot - ok_c
+                md = max((float(getattr(r, "max_dcr", 0.0) or 0.0) for r in self.beam_bracing_results), default=0.0)
+                _add_mod("beam_bracing", "مهار جانبی (Fly-Brace)", "beambracing", "", tot, ok_c, ng_c, md, 0.0,
+                         f"{tot} تیر بررسی‌شده", ran=True)
+            else:
+                _add_mod("beam_bracing", "مهار جانبی (Fly-Brace)", "beambracing", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۱۱. سقف مختلط و ستون CFT
+            if self.composite_floor_report is not None:
+                sd = self.composite_floor_report.summary_dict()
+                tot = int(sd.get("beams_total", 0) or 0) + int(sd.get("cft_total", 0) or 0)
+                ok_c = int(sd.get("beams_ok", 0) or 0) + int(sd.get("cft_ok", 0) or 0)
+                ng_c = max(0, tot - ok_c)
+                md = max(
+                    max((float(getattr(b, "max_dcr", getattr(b, "dcr_const", 0.0)) or 0.0) for b in (self.composite_floor_report.beams or [])), default=0.0),
+                    max((float(getattr(c, "max_dcr", 0.0) or 0.0) for c in (self.composite_floor_report.cft_columns or [])), default=0.0),
+                )
+                _add_mod("composite", "سقف مختلط و ستون CFT", "composite", "", tot, ok_c, ng_c, md, 0.0,
+                         f"{sd.get('beams_total', 0)} تیر + {sd.get('cft_total', 0)} ستون CFT", ran=True)
+            else:
+                _add_mod("composite", "سقف مختلط و ستون CFT", "composite", "", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+
+            # ۱۲. تیپ‌بندی دستی روی پلان (کل ۸ خانواده + برآورد وزن اقتصادی)
+            reg = self._get_custom_types_registry()
+            ct_list = list(reg.types.values()) if reg else []
+            ct_weight_kg = 0.0
+            if ct_list:
+                from design.custom_types_optimizer import estimate_custom_type_weight
+                ok_c = 0
+                ng_c = 0
+                md = 0.0
+                for ct in ct_list:
+                    w_i = estimate_custom_type_weight(ct, snap)
+                    ct_weight_kg += float(w_i.get("total_weight_kg", 0.0) or 0.0)
+                    aud = dict(ct.audit_summary or {})
+                    if aud.get("checked_count"):
+                        d_i = float(aud.get("max_dcr", 0.0) or 0.0)
+                        md = max(md, d_i)
+                        if aud.get("is_ok"):
+                            ok_c += 1
+                        else:
+                            ng_c += 1
+                            ng_hotspots.append({
+                                "module_id": "custom_types", "module_fa": f"دستی ({ct.category})",
+                                "item_id": ct.type_id, "label": f"{ct.type_id} [{ct.sub_type}]",
+                                "dcr": round(d_i, 3),
+                                "page": "custom-types", "sub_tab": "", "category": ct.category,
+                            })
+                    else:
+                        ok_c += 1  # تعریف‌شده ولی هنوز کنترل نشده
+                _add_mod("custom_types", "تیپ‌بندی دستی پلان (۸ خانواده)", "custom-types", "", len(ct_list), ok_c, ng_c, md, ct_weight_kg,
+                         f"{len(ct_list)} تیپ دستی تعریف‌شده", ran=True)
+            else:
+                _add_mod("custom_types", "تیپ‌بندی دستی پلان (۸ خانواده)", "custom-types", "", 0, 0, 0, 0.0, 0.0, "تیپی تعریف نشده", ran=False)
+
+            # مرتب‌سازی نقاط بحرانی NG بر اساس بیشترین D/C
+            ng_hotspots.sort(key=lambda x: -float(x.get("dcr", 0.0) or 0.0))
+
+            ran_mods = [m for m in modules if m["ran"]]
+            ok_mods = [m for m in ran_mods if m["status"] == "OK"]
+            ng_mods = [m for m in ran_mods if m["status"] == "NG"]
+            tot_ng_items = sum(int(m["ng_count"]) for m in ran_mods)
+            overall_max_dcr = round(max((float(m["max_dcr"]) for m in ran_mods), default=0.0), 3)
+
+            bom_net_kg = float(getattr(self.bom_report, "total_net_plate_kg", 0.0) or 0.0) if self.bom_report else 0.0
+            bom_gross_kg = float(getattr(self.bom_report, "total_gross_plate_kg", 0.0) or 0.0) if self.bom_report else 0.0
+            sum_mod_wt = sum(float(m["weight_kg"]) for m in modules)
+            est_weight_kg = round(max(bom_net_kg, sum_mod_wt), 1)
+
+            return _ok({
+                "has_model": has_model,
+                "model_name": model_name,
+                "beams_total": len(snap.beams) if snap else 0,
+                "columns_total": len(snap.columns) if snap else 0,
+                "braces_total": len(snap.braces) if snap else 0,
+                "stories_count": len(getattr(snap, "stories", []) or []) if snap else 0,
+                "modules_total": len(modules),
+                "modules_active": len(ran_mods),
+                "modules_ok": len(ok_mods),
+                "modules_ng": len(ng_mods),
+                "readiness_pct": round((len(ran_mods) / max(1, len(modules))) * 100.0, 0),
+                "total_ng_items": int(tot_ng_items),
+                "overall_max_dcr": overall_max_dcr,
+                "estimated_weight_kg": est_weight_kg,
+                "bom_net_kg": round(bom_net_kg, 1),
+                "bom_gross_kg": round(bom_gross_kg, 1),
+                "modules": modules,
+                "ng_hotspots": ng_hotspots[:12],
+            })
+        except Exception as exc:
+            return _err(exc)

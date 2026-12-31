@@ -1,6 +1,6 @@
 /* ui_web/assets/three_viewers.js
    موتور نمایشگر تعاملی ۳بعدی Three.js + مدیریت یکپارچه ۳بعدی/۲بعدی، زوم/پَن، تمام‌صفحه (Fullscreen)
-   و پنل غیرفعال «ویرایش دستی ابعاد و کنترل مجدد (به‌زودی)» روی ویوی اتصالات
+   و پنل فعال «ویرایش دستی ابعاد و کنترل مجدد لحظه‌ای D/C» روی ویوی اتصالات
 */
 
 const ThreeViewers = (() => {
@@ -1212,7 +1212,7 @@ function _buildFlyBrace3D(item) {
   }
 
   // =========================================================================
-  // ۴. پنل غیرفعال «ویرایش دستی ابعاد و کنترل مجدد (به‌زودی)» روی ویوی اتصال
+  // ۴. پنل فعال «ویرایش دستی ابعاد و کنترل مجدد لحظه‌ای D/C» روی ویوی اتصال
   // =========================================================================
   function _buildEditDrawerHTML(grp) {
     const r = (grp && grp.design) || {};
@@ -1277,10 +1277,11 @@ function _buildFlyBrace3D(item) {
         تغییر هر عدد بلافاصله روی مدل ۳بعدی اعمال می‌شود؛ برای کنترل آیین‌نامه‌ای روی «کنترل مجدد» بزنید.
       </div>
       <div class="edit-drawer-fields">${rowsHtml}</div>
-      <div class="vp-ed-result" style="font-size:10.5px;line-height:1.55;display:none;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:rgba(15,23,42,0.55);"></div>
-      <div class="edit-drawer-actions" style="display:flex;gap:6px;margin-top:4px;">
-        <button class="btn btn-success btn-sm vp-ed-check" style="flex:1;justify-content:center;">▶ کنترل مجدد (Check)</button>
-        <button class="btn btn-sm btn-outline vp-ed-reset">↺ بازگشت</button>
+      <div class="vp-ed-result" style="font-size:10.5px;line-height:1.55;display:none;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--card-2);color:var(--text);"></div>
+      <div class="edit-drawer-actions" style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap;">
+        <button class="btn btn-success btn-sm vp-ed-check" style="flex:1;justify-content:center;">▶ کنترل مجدد</button>
+        <button class="btn btn-primary btn-sm vp-ed-save" style="flex:1;justify-content:center;" title="ذخیره ابعاد دستی روی تیپ اتصال و به‌روزرسانی جدول و گزارش‌ها">💾 ذخیره روی تیپ</button>
+        <button class="btn btn-sm btn-outline vp-ed-reset" title="بازگشت به ابعاد اولیه تیپ">↺</button>
       </div>
     `;
   }
@@ -1920,9 +1921,11 @@ function _buildFlyBrace3D(item) {
         inp.addEventListener('change', applyLive3D);
       });
       const btnChk = this.editDrawer.querySelector('.vp-ed-check');
+      const btnSave = this.editDrawer.querySelector('.vp-ed-save');
       const btnRst = this.editDrawer.querySelector('.vp-ed-reset');
       const resBox = this.editDrawer.querySelector('.vp-ed-result');
       const stPill = this.editDrawer.querySelector('.vp-ed-status');
+      const origDcr = Number(this._origDrawerData && this._origDrawerData.design && this._origDrawerData.design.max_dcr || 0);
 
       if (btnChk) {
         btnChk.onclick = async () => {
@@ -1941,15 +1944,17 @@ function _buildFlyBrace3D(item) {
               if (resBox) { resBox.style.display = 'block'; resBox.innerHTML = `<span style="color:#f87171;">✖ ${(resp && resp.error) || 'خطا در کنترل مجدد'}</span>`; }
             } else {
               const d = resp.data;
+              const deltaTxt = origDcr > 0
+                ? `<span class="ltr" style="color:${d.max_dcr <= origDcr ? '#4ade80' : '#fbbf24'};">(${origDcr.toFixed(3)} → ${Number(d.max_dcr).toFixed(3)})</span>`
+                : '';
               if (stPill) {
                 stPill.className = 'pill ' + (d.is_ok ? 'ok' : 'bad') + ' vp-ed-status';
                 stPill.textContent = `${d.is_ok ? '✔ OK' : '✖ NG'} | D/C=${d.max_dcr}`;
               }
               if (resBox) {
                 resBox.style.display = 'block';
-                resBox.innerHTML = `<strong style="color:${d.is_ok ? '#4ade80' : '#f87171'};">${d.is_ok ? '✔ کنترل آیین‌نامه‌ای قبول شد' : '✖ نیازمند اصلاح'} — Max D/C = ${d.max_dcr}</strong><br/><span style="color:#cbd5e1;">حاکم: ${d.governing_check || '-'}</span>`;
+                resBox.innerHTML = `<strong style="color:${d.is_ok ? '#4ade80' : '#f87171'};">${d.is_ok ? '✔ قبول' : '✖ نیازمند اصلاح'} — D/C = ${d.max_dcr}</strong> ${deltaTxt}<br/><span style="color:var(--muted);">حاکم: ${d.governing_check || '-'}</span>`;
               }
-              // همگام‌سازی جدول کنترل‌های صفحه اصلی منوی اتصالات (اگر باز باشد)
               const tbl = document.getElementById('tblChecksBody');
               if (tbl && Array.isArray(d.checks)) {
                 tbl.innerHTML = d.checks.map((c) => `<tr>
@@ -1964,7 +1969,40 @@ function _buildFlyBrace3D(item) {
             if (resBox) { resBox.style.display = 'block'; resBox.innerHTML = `<span style="color:#f87171;">✖ ${err}</span>`; }
           } finally {
             btnChk.disabled = false;
-            btnChk.textContent = '▶ کنترل مجدد (Check)';
+            btnChk.textContent = '▶ کنترل مجدد';
+          }
+        };
+      }
+      if (btnSave) {
+        btnSave.onclick = async () => {
+          const ov = readOv();
+          const tid = this._origDrawerData && this._origDrawerData.type_id;
+          if (!tid || !window.pywebview || !window.pywebview.api || !window.pywebview.api.save_rigid_connection_manual) {
+            if (window.App && App.toast) App.toast('امکان ذخیره بدون اتصال به هسته پایتون نیست.', 'warn');
+            return;
+          }
+          btnSave.disabled = true;
+          btnSave.textContent = '⏳ ذخیره...';
+          try {
+            const resp = await window.pywebview.api.save_rigid_connection_manual(tid, ov);
+            if (!resp || !resp.ok) {
+              const errMsg = (resp && resp.error) || 'خطا در ذخیره ابعاد دستی';
+              if (resBox) { resBox.style.display = 'block'; resBox.innerHTML = `<span style="color:#f87171;">✖ ${errMsg}</span>`; }
+              if (window.App && App.toast) App.toast(errMsg, 'err');
+            } else {
+              const d = resp.data;
+              if (window.App && App.toast) {
+                App.toast(`💾 ابعاد دستی تیپ ${tid} ذخیره شد (D/C: ${d.before_dcr} → ${d.after_dcr})`, d.is_ok ? 'ok' : 'warn');
+              }
+              if (d.typification && window.App && typeof App.updateDesignResults === 'function') {
+                App.updateDesignResults(d.typification, tid);
+              }
+            }
+          } catch (err) {
+            if (window.App && App.toast) App.toast(String(err), 'err');
+          } finally {
+            btnSave.disabled = false;
+            btnSave.textContent = '💾 ذخیره روی تیپ';
           }
         };
       }

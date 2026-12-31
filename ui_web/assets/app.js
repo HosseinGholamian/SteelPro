@@ -35,7 +35,12 @@ window.App = (() => {
 
   let _toastTimer = null;
   function toast(msg, type = 'ok') {
+    if (window.UXPro && typeof window.UXPro.showToast === 'function') {
+      window.UXPro.showToast(msg, type);
+      return;
+    }
     const box = $('toastBox');
+    if (!box) return;
     box.textContent = msg;
     box.className = 'toast ' + type;
     box.style.display = 'block';
@@ -61,6 +66,9 @@ window.App = (() => {
       return null;
     } finally {
       setBusy(false, 'آماده به کار');
+      if (window.ProjectHealthUI && typeof window.ProjectHealthUI.scheduleRefresh === 'function') {
+        window.ProjectHealthUI.scheduleRefresh(220);
+      }
     }
   }
 
@@ -734,16 +742,19 @@ window.App = (() => {
     toast(`طراحی کامل شد: ${d.total_beams_designed} تیر در ${d.total_types_created} تیپ.`);
   }
 
-  function updateDesignResults(d) {
+  function updateDesignResults(d, preserveTypeId = null) {
     state.typesData = d.types || [];
     state.selectedMergeIds.clear();
-    $('kpiDesBeams').textContent = d.total_beams_designed;
-    $('kpiDesTypes').textContent = d.total_types_created;
-    $('kpiDesRed').textContent = d.reduction_ratio_pct + '%';
-    $('kpiDesPass').textContent = d.types_pass;
-    $('kpiDesCheck').textContent = d.types_check;
+    if ($('kpiDesBeams')) $('kpiDesBeams').textContent = d.total_beams_designed;
+    if ($('kpiDesTypes')) $('kpiDesTypes').textContent = d.total_types_created;
+    if ($('kpiDesRed')) $('kpiDesRed').textContent = d.reduction_ratio_pct + '%';
+    if ($('kpiDesPass')) $('kpiDesPass').textContent = d.types_pass;
+    if ($('kpiDesCheck')) $('kpiDesCheck').textContent = d.types_check;
     renderTypesTable();
-    if (state.typesData.length) selectType(state.typesData[0].type_id);
+    const tgt = preserveTypeId && state.typesData.some((g) => g.type_id === preserveTypeId)
+      ? preserveTypeId
+      : (state.typesData.length ? state.typesData[0].type_id : null);
+    if (tgt) selectType(tgt);
   }
 
   function renderTypesTable() {
@@ -1890,14 +1901,14 @@ window.App = (() => {
   window.addEventListener('pywebviewready', boot);
 
   return {
-    switchSubtab, toggleTheme, toggleLogDock, clearLogs, showDiagnostics, saveConfig, loadConfig,
+    toast, switchSubtab, toggleTheme, toggleLogDock, clearLogs, showDiagnostics, saveConfig, loadConfig,
     connectEtabs, refreshEtabsInstances, onTashdidModeChange, importTashdidOnly, saveLoadMapping, browseTashdid, extractEtabs, loadSnapshot, saveSnapshot,
     openSectionReview, closeSectionReview, renderSdReviewTable, selectSdSection, onSdFieldEdit, confirmCurrentSdSection, saveAllSdSections,
     renderGravityTable, renderComboTable, setCaseRole, setComboRole,
     loadPreprocessorCatalog, renderCatalogGroup, clickCatalogItem, toggleGroupAll,
     previewCustomSection, addCustomSection, clearSelectedSections, injectSections,
     previewCombos, injectCombos, previewCloner, executeCloner,
-    runDesign, renderTypesTable, toggleMerge, selectType, mergeSelectedTypes, optimizeWaste,
+    runDesign, updateDesignResults, renderTypesTable, toggleMerge, selectType, mergeSelectedTypes, optimizeWaste,
     loadFloorPlan, renderFloorPlan, resetPlanZoom, refreshFloorPlanIfLoaded, locateTypeOnPlan, locateRigidTypeById, locateSelectedRigidOnPlan, overrideSelectedRigidType, clearPlanHighlight, focusPlanInstance, jumpHighlightStory,
     runSCWB, renderScwbTable, selectScwbRow,
     runPanelZone, renderPzTable, selectPzRow,

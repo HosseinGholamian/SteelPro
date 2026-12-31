@@ -77,6 +77,11 @@ window.CustomTypesUI = (() => {
   async function onPageOpen(targetCat) {
     if (targetCat && CAT_TABS.some((c) => c.id === targetCat)) {
       _cat = targetCat;
+    } else {
+      try {
+        const savedCat = window.localStorage && window.localStorage.getItem('steelconnpro_v2_ct_cat');
+        if (savedCat && CAT_TABS.some((c) => c.id === savedCat)) _cat = savedCat;
+      } catch (_e) {}
     }
     _renderCatTabs();
     _bindCanvasEvents();
@@ -92,6 +97,7 @@ window.CustomTypesUI = (() => {
   }
 
   async function selectCategory(catId) {
+    try { if (window.localStorage) window.localStorage.setItem('steelconnpro_v2_ct_cat', String(catId)); } catch (_e) {}
     if (_cat !== catId) {
       _cat = catId;
       _activeTypeId = '';
