@@ -30,7 +30,7 @@
 
       <div class="cad-qa-left">
         <div class="cad-qlaunch-wrap">
-          <input type="text" id="cadQuickLaunch" class="cad-qlaunch-input" placeholder="Quick Launch (Ctrl+K) — جستجوی دستور..." autocomplete="off" oninput="CadWorkbench.filterQuickLaunch(this.value)" onfocus="CadWorkbench.filterQuickLaunch(this.value)" />
+          <input type="text" id="cadQuickLaunch" class="cad-qlaunch-input" placeholder="پالت فرمان (Ctrl+K) — جستجوی دستور..." autocomplete="off" readonly onclick="if(window.UXPro) UXPro.openCommandPalette('')" />
           <svg class="cad-svg-sm" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>
           <div id="cadQuickLaunchDrop" class="cad-qlaunch-drop"></div>
         </div>
@@ -223,27 +223,27 @@
             <summary>اتصالات و کنترل‌های قاب</summary>
             <div class="cad-tree-items">
               <button class="cad-tree-btn" data-page="design"><span>اتصالات صلب و مفصلی</span><span class="cad-tree-badge">03</span></button>
-              <button class="cad-tree-btn" data-page="scwb"><span>ستون قوی (SCWB)</span><span class="cad-tree-badge">05</span></button>
-              <button class="cad-tree-btn" data-page="panelzone"><span>چشمه اتصال ستون</span><span class="cad-tree-badge">06</span></button>
-              <button class="cad-tree-btn" data-page="bracing"><span>مهاربندها و سخت‌کننده</span><span class="cad-tree-badge">07</span></button>
-              <button class="cad-tree-btn" data-page="beambracing"><span>مهار جانبی Fly-Brace</span><span class="cad-tree-badge">08</span></button>
+              <button class="cad-tree-btn" data-page="scwb"><span>ستون قوی (SCWB)</span><span class="cad-tree-badge">04</span></button>
+              <button class="cad-tree-btn" data-page="panelzone"><span>چشمه اتصال ستون</span><span class="cad-tree-badge">05</span></button>
+              <button class="cad-tree-btn" data-page="bracing"><span>مهاربندها و سخت‌کننده</span><span class="cad-tree-badge">06</span></button>
+              <button class="cad-tree-btn" data-page="beambracing"><span>مهار جانبی Fly-Brace</span><span class="cad-tree-badge">07</span></button>
             </div>
           </details>
 
           <details class="cad-tree-sec" open>
             <summary>اعضای ویژه و کف‌ستون</summary>
             <div class="cad-tree-items">
-              <button class="cad-tree-btn" data-page="staircase"><span>راه‌پله فولادی</span><span class="cad-tree-badge">09</span></button>
-              <button class="cad-tree-btn" data-page="composite"><span>سقف مختلط و CFT</span><span class="cad-tree-badge">10</span></button>
-              <button class="cad-tree-btn" data-page="baseplate"><span>کف‌ستون (Base Plate)</span><span class="cad-tree-badge">11</span></button>
-              <button class="cad-tree-btn" data-page="colsplice"><span>وصله ستون (Column Splice)</span><span class="cad-tree-badge">12</span></button>
+              <button class="cad-tree-btn" data-page="staircase"><span>راه‌پله فولادی</span><span class="cad-tree-badge">08</span></button>
+              <button class="cad-tree-btn" data-page="composite"><span>سقف مختلط و CFT</span><span class="cad-tree-badge">09</span></button>
+              <button class="cad-tree-btn" data-page="baseplate"><span>کف‌ستون (Base Plate)</span><span class="cad-tree-badge">10</span></button>
+              <button class="cad-tree-btn" data-page="colsplice"><span>وصله ستون (Column Splice)</span><span class="cad-tree-badge">11</span></button>
             </div>
           </details>
 
           <details class="cad-tree-sec" open>
             <summary>خروجی و BIM</summary>
             <div class="cad-tree-items">
-              <button class="cad-tree-btn" data-page="bom"><span>BOM، شیت برش، DXF و Word</span><span class="cad-tree-badge">13</span></button>
+              <button class="cad-tree-btn" data-page="bom"><span>BOM، شیت برش، DXF و Word</span><span class="cad-tree-badge">12</span></button>
               <button class="cad-tree-btn" data-page="tekla"><span>لینک بومی Tekla Structures</span><span class="cad-tree-badge">BIM</span></button>
             </div>
           </details>

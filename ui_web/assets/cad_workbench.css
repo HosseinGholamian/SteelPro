@@ -44,6 +44,13 @@ body.light {
   --canvas-grid: #dde4ed;
   --icon-stroke: #1f2937;
   --icon-acc: #0072c6;
+  --panel: #ffffff;
+  --success: #047857;
+  --success-bg: rgba(5, 150, 105, 0.13);
+  --danger: #b91c1c;
+  --danger-bg: rgba(220, 38, 38, 0.11);
+  --warn: #b45309;
+  --warn-bg: rgba(217, 119, 6, 0.14);
 }
 
 /* === Vector Technical CAD SVG Icons === */

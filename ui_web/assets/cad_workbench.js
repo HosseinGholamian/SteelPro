@@ -347,9 +347,6 @@ window.CadWorkbench = (() => {
       if (e.ctrlKey && (e.key === 'b' || e.key === 'B')) {
         e.preventDefault();
         toggleExplorer();
-      } else if (e.ctrlKey && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        if (ql) { ql.focus(); filterQuickLaunch(ql.value); }
       }
     });
 
@@ -374,9 +371,12 @@ window.CadWorkbench = (() => {
     if (savedSplit === '2d' || savedSplit === '3d' || savedSplit === 'both') {
       setEtabsSplitMode(savedSplit);
     }
+  }
+
+  function restoreSavedPage() {
     const savedPage = _lsGet('last_page', '');
     if (savedPage && savedPage !== 'connect' && PAGE_TO_RTAB[savedPage]) {
-      setTimeout(() => { openPage(savedPage); }, 60);
+      openPage(savedPage);
     }
   }
 
@@ -403,6 +403,6 @@ window.CadWorkbench = (() => {
     switchRibbonTab, toggleRibbonFold, openPage, openViewportMode, openDesignTab,
     syncNavUI, openSidePane, toggleExplorer, setTheme, toggleThemeMode,
     toggleFileMenu, closeFileMenu, filterQuickLaunch,
-    setEtabsSplitMode, stepStory, populateStories, markActiveStory, selectStory, onModelLoaded, resetLayout,
+    setEtabsSplitMode, stepStory, populateStories, markActiveStory, selectStory, onModelLoaded, resetLayout, restoreSavedPage,
   };
 })();

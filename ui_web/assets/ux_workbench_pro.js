@@ -112,6 +112,7 @@ window.UXPro = (() => {
       { group: 'صفحات', label: '۱۳. لیستوفر BOM، شیت برش CNC، DXF و Word', keys: 'bom nesting cnc dxf word excel', tag: 'Report', run: () => _openPageSafe('bom') },
       { group: 'صفحات', label: 'لینک بومی Tekla Structures و IFC4', keys: 'tekla bim ifc clash', tag: 'BIM', run: () => _openPageSafe('tekla') },
 
+      { group: 'عملیات سریع', label: '🚀 اجرای یک‌کلیکه کل طراحی‌های پروژه (Run All Pipeline)', keys: 'run all pipeline enterprise batch design everything', tag: 'Run All', run: () => { if (window.ProjectHealthUI) ProjectHealthUI.openAndRunAll(); } },
       { group: 'عملیات سریع', label: '🩺 باز کردن داشبورد سلامت و آمادگی کل پروژه (Ctrl+H)', keys: 'health dashboard summary ng tonnage readiness', tag: 'Ctrl+H', run: () => { if (window.ProjectHealthUI) ProjectHealthUI.open(); } },
       { group: 'عملیات سریع', label: '▶ اجرای طراحی و تیپ‌بندی خودکار اتصالات صلب', keys: 'run design rigid typify', tag: 'Action', run: () => { _openPageSafe('design'); if (window.App && App.runDesign) App.runDesign(); } },
       { group: 'عملیات سریع', label: '⚡ Auto-Fix یکجای تمام تیپ‌های دستی NG (کل ۸ خانواده)', keys: 'autofix ng optimize weight custom', tag: 'Auto-Fix', run: () => { _openPageSafe('custom-types'); if (window.CustomTypesUI && CustomTypesUI.autoFixAllNG) CustomTypesUI.autoFixAllNG('ALL'); } },
@@ -262,6 +263,8 @@ window.UXPro = (() => {
   }
 
   function openCommandPalette(initialText = '') {
+    const oldDrop = $('cadQuickLaunchDrop');
+    if (oldDrop) oldDrop.classList.remove('open');
     const m = _ensureCmdModal();
     _cmdOpen = true;
     m.style.display = 'flex';
@@ -305,7 +308,7 @@ window.UXPro = (() => {
     window.addEventListener('keydown', (e) => {
       if (e.ctrlKey && !e.altKey && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         if (_cmdOpen) closeCommandPalette();
         else openCommandPalette('');
         return;
@@ -331,31 +334,31 @@ window.UXPro = (() => {
   // ۳. ارتقای سراسری جداول مهندسی (مرتب‌سازی ستونی + فیلتر فقط NG + میکروبار D/C)
   // =========================================================================
   const TABLE_TARGETS = [
-    { id: 'tblTypesBody', toolbar: true },
+    { id: 'tblTypesBody', toolbar: true, nativeSearch: 'searchTypes' },
     { id: 'tblChecksBody', toolbar: false },
-    { id: 'tblMemberAuditBody', toolbar: true },
-    { id: 'tblSimpleTypesBody', toolbar: true },
+    { id: 'tblMemberAuditBody', toolbar: true, insideWrap: true },
+    { id: 'tblSimpleTypesBody', toolbar: true, nativeSearch: 'searchSimpleTypes' },
     { id: 'tblSimpleChecks', toolbar: false },
-    { id: 'tblBoltedTypesBody', toolbar: true },
+    { id: 'tblBoltedTypesBody', toolbar: true, nativeSearch: 'searchBoltedTypes' },
     { id: 'tblBoltedChecks', toolbar: false },
-    { id: 'tblContTypesBody', toolbar: true },
+    { id: 'tblContTypesBody', toolbar: true, nativeSearch: 'searchContTypes' },
     { id: 'contChecksBody', toolbar: false },
-    { id: 'tblScwbBody', toolbar: true },
-    { id: 'tblPzBody', toolbar: true },
+    { id: 'tblScwbBody', toolbar: true, nativeSearch: 'searchScwb' },
+    { id: 'tblPzBody', toolbar: true, nativeSearch: 'searchPz' },
     { id: 'tblPzChecksBody', toolbar: false },
-    { id: 'tblBrTypesBody', toolbar: true },
+    { id: 'tblBrTypesBody', toolbar: true, insideWrap: true },
     { id: 'tblBrChecksBody', toolbar: false },
-    { id: 'tblBrMemberAuditBody', toolbar: true },
-    { id: 'tblFbBody', toolbar: true },
-    { id: 'tblCompBeamsBody', toolbar: true },
-    { id: 'tblCompCftBody', toolbar: true },
-    { id: 'tblBpTypesBody', toolbar: true },
+    { id: 'tblBrMemberAuditBody', toolbar: true, insideWrap: true },
+    { id: 'tblFbBody', toolbar: true, nativeSearch: 'searchFb' },
+    { id: 'tblCompBeamsBody', toolbar: true, nativeSearch: 'compBeamSearch' },
+    { id: 'tblCompCftBody', toolbar: true, insideWrap: true },
+    { id: 'tblBpTypesBody', toolbar: true, nativeSearch: 'bpSearch' },
     { id: 'tblBpChecks', toolbar: false },
-    { id: 'csTableBody', toolbar: true },
+    { id: 'csTableBody', toolbar: true, nativeSearch: 'csSearch' },
     { id: 'csChecksBody', toolbar: false },
-    { id: 'tblBomPiecesBody', toolbar: true },
-    { id: 'bimClashTbody', toolbar: true },
-    { id: 'tkAuditTbody', toolbar: true },
+    { id: 'tblBomPiecesBody', toolbar: true, nativeSearch: 'searchBom' },
+    { id: 'bimClashTbody', toolbar: true, insideWrap: true },
+    { id: 'tkAuditTbody', toolbar: true, insideWrap: true },
     { id: 'stChecksBody', toolbar: false },
   ];
 
@@ -457,7 +460,11 @@ window.UXPro = (() => {
     rows.forEach((tr) => tbody.appendChild(tr));
   }
 
-  function _enhanceTable(tbodyId, withToolbar) {
+  function _enhanceTable(cfg) {
+    const tbodyId = cfg.id;
+    const withToolbar = Boolean(cfg.toolbar);
+    const nativeSearchId = cfg.nativeSearch || '';
+    const insideWrap = Boolean(cfg.insideWrap);
     const tbody = $(tbodyId);
     if (!tbody) return;
     const table = tbody.closest('table');
@@ -483,33 +490,57 @@ window.UXPro = (() => {
     });
 
     if (withToolbar) {
-      const wrap = table.parentElement;
-      if (wrap && !wrap.previousElementSibling?.classList?.contains('ux-tbl-bar')) {
-        const bar = document.createElement('div');
-        bar.className = 'ux-tbl-bar';
-        bar.innerHTML = `
+      const nativeInp = nativeSearchId ? $(nativeSearchId) : null;
+      if (nativeInp && nativeInp.parentElement) {
+        // حالت تمیز بدون کادر جست‌وجوی تکراری: تزریق دکمه فشرده «فقط NGها» کنار همان کادر جست‌وجوی بومی
+        const grp = document.createElement('span');
+        grp.className = 'ux-ng-inline';
+        grp.innerHTML = `
           <button type="button" class="ux-ng-btn" title="نمایش صرفاً ردیف‌های NG / نیازمند اصلاح">
             <span>فقط NGها</span>
             <span class="ux-ng-cnt no-ng">0</span>
           </button>
-          <input type="text" class="ux-tbl-search" placeholder="فیلتر سریع ردیف‌ها..." />
-          <span class="ux-tbl-count">خالی</span>
+          <span class="ux-tbl-count" style="margin-right:0;"></span>
         `;
-        const ngBtn = bar.querySelector('.ux-ng-btn');
-        state.ngBadge = bar.querySelector('.ux-ng-cnt');
-        state.countEl = bar.querySelector('.ux-tbl-count');
-        const qInp = bar.querySelector('.ux-tbl-search');
-
+        const ngBtn = grp.querySelector('.ux-ng-btn');
+        state.ngBadge = grp.querySelector('.ux-ng-cnt');
+        state.countEl = grp.querySelector('.ux-tbl-count');
         ngBtn.addEventListener('click', () => {
           state.onlyNg = !state.onlyNg;
           ngBtn.classList.toggle('active', state.onlyNg);
           _applyTableFilter(tbody, state);
         });
-        qInp.addEventListener('input', () => {
-          state.query = qInp.value;
-          _applyTableFilter(tbody, state);
-        });
-        wrap.parentElement.insertBefore(bar, wrap);
+        nativeInp.parentElement.insertBefore(grp, nativeInp.nextSibling);
+      } else {
+        const wrap = table.parentElement;
+        if (wrap) {
+          const bar = document.createElement('div');
+          bar.className = 'ux-tbl-bar' + (insideWrap ? ' ux-tbl-bar-inside' : '');
+          bar.innerHTML = `
+            <button type="button" class="ux-ng-btn" title="نمایش صرفاً ردیف‌های NG / نیازمند اصلاح">
+              <span>فقط NGها</span>
+              <span class="ux-ng-cnt no-ng">0</span>
+            </button>
+            <input type="text" class="ux-tbl-search" placeholder="فیلتر سریع ردیف‌ها..." />
+            <span class="ux-tbl-count">خالی</span>
+          `;
+          const ngBtn = bar.querySelector('.ux-ng-btn');
+          state.ngBadge = bar.querySelector('.ux-ng-cnt');
+          state.countEl = bar.querySelector('.ux-tbl-count');
+          const qInp = bar.querySelector('.ux-tbl-search');
+
+          ngBtn.addEventListener('click', () => {
+            state.onlyNg = !state.onlyNg;
+            ngBtn.classList.toggle('active', state.onlyNg);
+            _applyTableFilter(tbody, state);
+          });
+          qInp.addEventListener('input', () => {
+            state.query = qInp.value;
+            _applyTableFilter(tbody, state);
+          });
+          if (insideWrap) wrap.insertBefore(bar, table);
+          else if (wrap.parentElement) wrap.parentElement.insertBefore(bar, wrap);
+        }
       }
     }
 
@@ -530,7 +561,7 @@ window.UXPro = (() => {
   }
 
   function enhanceAllTables() {
-    TABLE_TARGETS.forEach((t) => _enhanceTable(t.id, t.toolbar));
+    TABLE_TARGETS.forEach((t) => _enhanceTable(t));
   }
 
   function init() {

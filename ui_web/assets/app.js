@@ -198,6 +198,9 @@ window.App = (() => {
     await loadPreprocessorCatalog();
     previewCustomSection();
     setInterval(pollLogs, 700);
+    if (window.CadWorkbench && typeof CadWorkbench.restoreSavedPage === 'function') {
+      setTimeout(() => CadWorkbench.restoreSavedPage(), 40);
+    }
   }
 
   // ==================== منوی ۱: اتصال و نگاشت بارها ====================

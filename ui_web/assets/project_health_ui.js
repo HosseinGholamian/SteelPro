@@ -1,14 +1,31 @@
-/* ui_web/assets/project_health_ui.js — فاز ۹-۴:
+/* ui_web/assets/project_health_ui.js — فاز ۹-۴ + فاز ۱۰-۱:
  *  نوار و داشبورد سلامت کل پروژه (Project Health Bar & Executive Readiness Hub):
- *   • بج زنده در نوار بالای Workbench (تعداد ماژول‌های اجراشده، اقلام NG و تناژ فولاد اتصالات)
+ *   • بج زنده در نوار بالای Workbench + نشانگرهای زنده OK/NG روی تک‌تک آیتم‌های درخت مدل (Model Explorer)
  *   • پنجره اجرایی (Ctrl+H یا کلیک روی بج) شامل ۱۲ کارت وضعیت ماژول‌ها با میکروبار D/C و وزن
- *   • فهرست نقاط بحرانی (NG Hotspots) با پرش مستقیم به صفحه، تب و تیپ دقیق
+ *   • دکمه «▶ اجرای یک‌کلیکه کل طراحی‌ها (Run All Pipeline)» با نوار پیشرفت مرحله‌ای زنده
+ *   • فهرست نقاط بحرانی (NG Hotspots) با پرش مستقیم به صفحه، زیرتب و تیپ دقیق (شامل صلب، مفصلی جوشی/پیچی، پیوسته، کف‌ستون، وصله، مهاربند و دستی)
  */
 window.ProjectHealthUI = (() => {
   const $ = (id) => document.getElementById(id);
   let _lastData = null;
   let _modalOpen = false;
   let _refreshTimer = null;
+  let _pipeRunning = false;
+  let _pipeCancel = false;
+
+  const PIPELINE_STEPS = [
+    { id: 'rigid',         title: 'اتصالات صلب (WFP / BFP / RBS / درختی)' },
+    { id: 'simple_welded', title: 'اتصالات مفصلی جوشی' },
+    { id: 'simple_bolted', title: 'اتصالات مفصلی پیچی' },
+    { id: 'continuous',    title: 'اتصال پیوسته تیر روی تیر (ALT1/ALT2)' },
+    { id: 'base_plate',    title: 'طراحی کف‌ستون‌ها (Base Plate)' },
+    { id: 'col_splice',    title: 'وصله ستون‌ها (Column Splice)' },
+    { id: 'bracing',       title: 'مهاربندهای لرزه‌ای و ورق گاست' },
+    { id: 'scwb',          title: 'کنترل ستون قوی - تیر ضعیف (SCWB)' },
+    { id: 'panel_zone',    title: 'چشمه اتصال و ورق پیوستگی (Panel Zone)' },
+    { id: 'beam_bracing',  title: 'مهار جانبی تیرها (Fly-Brace)' },
+    { id: 'bom',           title: 'لیستوفر BOM و شیت برش CNC' },
+  ];
 
   function _fmtWeight(kg) {
     const v = Number(kg || 0);
@@ -26,8 +43,8 @@ window.ProjectHealthUI = (() => {
     pill.id = 'cadHealthPill';
     pill.type = 'button';
     pill.className = 'ph-top-pill ph-idle';
-    pill.title = 'بازکردن داشبورد سلامت و آمادگی کل پروژه (Ctrl+H)';
-    pill.innerHTML = '<span class="ph-dot"></span><span id="phTopTxt">🩺 سلامت پروژه: آماده</span>';
+    pill.title = 'بازکردن داشبورد سلامت، آمادگی و پایپ‌لاین یک‌کلیکه کل پروژه (Ctrl+H)';
+    pill.innerHTML = '<span class="ph-dot"></span><span id="phTopTxt">🩺 سلامت پروژه</span>';
     pill.onclick = () => open();
     anchor.parentElement.insertBefore(pill, anchor.nextSibling);
     return pill;
@@ -45,14 +62,57 @@ window.ProjectHealthUI = (() => {
     pill.classList.remove('ph-idle', 'ph-ok', 'ph-ng');
     if (act === 0) {
       pill.classList.add('ph-idle');
-      if (txt) txt.textContent = d.has_model ? `🩺 سلامت: 0/${tot} ماژول` : '🩺 سلامت پروژه';
+      if (txt) txt.textContent = d.has_model ? `🩺 0/${tot} ماژول` : '🩺 سلامت پروژه';
     } else if (ng > 0) {
       pill.classList.add('ph-ng');
-      if (txt) txt.textContent = `🩺 ${act}/${tot} ماژول · ✖ ${ng} NG${wt > 0 ? ` · ⚖️ ${_fmtWeight(wt)}` : ''}`;
+      if (txt) txt.textContent = `🩺 ${act}/${tot} · ✖ ${ng} NG${wt > 0 ? ` · ${_fmtWeight(wt)}` : ''}`;
     } else {
       pill.classList.add('ph-ok');
-      if (txt) txt.textContent = `🩺 ${act}/${tot} قبول ✔${wt > 0 ? ` · ⚖️ ${_fmtWeight(wt)}` : ''}`;
+      if (txt) txt.textContent = `🩺 ${act}/${tot} ✔${wt > 0 ? ` · ${_fmtWeight(wt)}` : ''}`;
     }
+  }
+
+  function _updateSidebarBadges(d) {
+    if (!d || !Array.isArray(d.modules)) return;
+    // تجمیع وضعیت ماژول‌ها بر اساس data-page در درخت مدل سمت راست
+    const byPage = {};
+    d.modules.forEach((m) => {
+      const pg = m.page;
+      if (!pg) return;
+      if (!byPage[pg]) byPage[pg] = { ran: false, ng: 0, ok: 0, total: 0 };
+      if (m.ran) {
+        byPage[pg].ran = true;
+        byPage[pg].ng += Number(m.ng_count || 0);
+        byPage[pg].ok += Number(m.ok_count || 0);
+        byPage[pg].total += Number(m.total || 0);
+      }
+    });
+
+    document.querySelectorAll('.cad-tree-btn[data-page]').forEach((btn) => {
+      const pg = btn.dataset.page;
+      const info = byPage[pg];
+      let chip = btn.querySelector('.ph-tree-st');
+      if (!info || !info.ran) {
+        if (chip) chip.remove();
+        return;
+      }
+      if (!chip) {
+        chip = document.createElement('span');
+        chip.className = 'ph-tree-st';
+        const badge = btn.querySelector('.cad-tree-badge');
+        if (badge) btn.insertBefore(chip, badge);
+        else btn.appendChild(chip);
+      }
+      if (info.ng > 0) {
+        chip.className = 'ph-tree-st st-ng ltr';
+        chip.textContent = `✖${info.ng}`;
+        chip.title = `${info.ng} مورد NG از ${info.total}`;
+      } else {
+        chip.className = 'ph-tree-st st-ok';
+        chip.textContent = '✔';
+        chip.title = `کل ${info.total} مورد قبول`;
+      }
+    });
   }
 
   function _ensureModal() {
@@ -69,16 +129,18 @@ window.ProjectHealthUI = (() => {
             <strong style="font-size:14px;">🩺 داشبورد سلامت و آمادگی کل پروژه (Project Health Hub)</strong>
             <span id="phModelMeta" class="pill info ltr" style="font-size:10.5px;">-</span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button id="phBtnRunAll" class="btn btn-sm btn-success" onclick="ProjectHealthUI.runAllPipeline()" title="اجرای خودکار و پی‌درپی کل ۱۱ ماژول طراحی و کنترل پروژه">🚀 اجرای یک‌کلیکه کل طراحی‌ها</button>
             <button class="btn btn-sm btn-outline" onclick="ProjectHealthUI.refresh(true)">🔄 بروزرسانی</button>
             <button class="btn btn-sm btn-outline" onclick="ProjectHealthUI.close()">✕ بستن (ESC)</button>
           </div>
         </div>
+        <div id="phPipeBox" class="ph-pipe-box" style="display:none;"></div>
         <div id="phBody" class="ph-body"></div>
       </div>
     `;
     m.addEventListener('mousedown', (e) => {
-      if (e.target === m) close();
+      if (e.target === m && !_pipeRunning) close();
     });
     document.body.appendChild(m);
     return m;
@@ -89,7 +151,7 @@ window.ProjectHealthUI = (() => {
     if (window.CadWorkbench && typeof CadWorkbench.openPage === 'function') {
       CadWorkbench.openPage(page);
       if (subTab && page === 'design' && typeof CadWorkbench.openDesignTab === 'function') {
-        setTimeout(() => CadWorkbench.openDesignTab(subTab), 30);
+        setTimeout(() => CadWorkbench.openDesignTab(subTab), 35);
       }
     } else {
       const btn = document.querySelector(`[data-page="${page}"]`);
@@ -103,6 +165,12 @@ window.ProjectHealthUI = (() => {
       try {
         if (moduleId === 'rigid' && window.App && App.selectType) {
           App.selectType(itemId);
+        } else if (moduleId === 'simple_welded' && window.SimpleUI && SimpleUI.selectType) {
+          SimpleUI.selectType(itemId);
+        } else if (moduleId === 'simple_bolted' && window.SimpleBoltedUI && SimpleBoltedUI.selectType) {
+          SimpleBoltedUI.selectType(itemId);
+        } else if (moduleId === 'continuous' && window.ContinuousUI && ContinuousUI.selectType) {
+          ContinuousUI.selectType(itemId);
         } else if (moduleId === 'custom_types' && window.CustomTypesUI && CustomTypesUI.jumpToType) {
           CustomTypesUI.jumpToType(category, itemId);
         } else if (moduleId === 'bracing' && window.BracingUI && BracingUI.selectType) {
@@ -113,7 +181,7 @@ window.ProjectHealthUI = (() => {
           ColumnSpliceUI.selectType(itemId);
         }
       } catch (_e) {}
-    }, 110);
+    }, 130);
   }
 
   function _renderModal(d) {
@@ -123,6 +191,10 @@ window.ProjectHealthUI = (() => {
       $('phModelMeta').textContent = d.has_model
         ? `${d.model_name} | B:${d.beams_total} C:${d.columns_total} Br:${d.braces_total} St:${d.stories_count}`
         : 'مدلی بارگذاری نشده';
+    }
+    const runBtn = $('phBtnRunAll');
+    if (runBtn && !_pipeRunning) {
+      runBtn.disabled = !d.has_model;
     }
 
     const ngCls = d.total_ng_items > 0 ? 'bad' : (d.modules_active > 0 ? 'ok' : 'info');
@@ -136,7 +208,7 @@ window.ProjectHealthUI = (() => {
         </div>
         <div class="ph-kpi">
           <div class="ph-kpi-lbl">ماژول‌های قبول / NG</div>
-          <div class="ph-kpi-val"><span style="color:#22c55e;">${d.modules_ok} ✔</span> / <span style="color:${d.modules_ng > 0 ? '#ef4444' : 'var(--muted)'};">${d.modules_ng} ✖</span></div>
+          <div class="ph-kpi-val"><span style="color:var(--success,#22c55e);">${d.modules_ok} ✔</span> / <span style="color:${d.modules_ng > 0 ? 'var(--danger,#ef4444)' : 'var(--muted)'};">${d.modules_ng} ✖</span></div>
         </div>
         <div class="ph-kpi">
           <div class="ph-kpi-lbl">مجموع اقلام NG کل</div>
@@ -148,7 +220,7 @@ window.ProjectHealthUI = (() => {
         </div>
         <div class="ph-kpi">
           <div class="ph-kpi-lbl">برآورد فولاد اتصالات</div>
-          <div class="ph-kpi-val ltr" style="color:#38bdf8;">⚖️ ${_fmtWeight(d.estimated_weight_kg)}</div>
+          <div class="ph-kpi-val ltr" style="color:var(--accent,#38bdf8);">⚖️ ${_fmtWeight(d.estimated_weight_kg)}</div>
         </div>
       </div>
     `;
@@ -171,7 +243,7 @@ window.ProjectHealthUI = (() => {
           <div class="ph-card-sub">${m.subtitle || '-'}</div>
           <div class="ph-card-foot">
             <span class="ltr">${m.ran ? `OK: ${m.ok_count}/${m.total}` : 'کلیک برای اجرا ←'}</span>
-            ${m.weight_kg > 0 ? `<span class="ltr" style="color:#38bdf8;">⚖️ ${_fmtWeight(m.weight_kg)}</span>` : ''}
+            ${m.weight_kg > 0 ? `<span class="ltr" style="color:var(--accent,#38bdf8);">⚖️ ${_fmtWeight(m.weight_kg)}</span>` : ''}
             ${m.ran ? `<span class="ltr" style="font-weight:700;">D/C=${Number(m.max_dcr).toFixed(2)}</span>` : ''}
           </div>
           ${m.ran ? `<div class="ph-card-bar"><div class="${barCls}" style="width:${pct}%;height:100%;"></div></div>` : ''}
@@ -197,9 +269,91 @@ window.ProjectHealthUI = (() => {
       </div>
     ` : (d.modules_active > 0
       ? '<div class="ph-all-ok">✔ در تمام ماژول‌های اجراشده هیچ مورد NG بحرانی ثبت نشده است.</div>'
-      : '<div class="ph-all-idle">روی هر کارت کلیک کنید تا ماژول مربوطه باز شود و پس از طراحی، وضعیت آن خودکار اینجا به‌روز می‌شود.</div>');
+      : '<div class="ph-all-idle">روی «🚀 اجرای یک‌کلیکه کل طراحی‌ها» بزنید یا روی هر کارت کلیک کنید تا وضعیت کل پروژه به‌روز شود.</div>');
 
     body.innerHTML = `${kpisHtml}<div class="ph-grid">${cardsHtml}</div>${hotspotsHtml}`;
+  }
+
+  function cancelPipeline() {
+    _pipeCancel = true;
+  }
+
+  async function runAllPipeline() {
+    if (_pipeRunning) return;
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.run_pipeline_step) {
+      if (window.App && App.toast) App.toast('ارتباط با هسته پایتون برقرار نیست.', 'err');
+      return;
+    }
+    _pipeRunning = true;
+    _pipeCancel = false;
+    const box = $('phPipeBox');
+    const runBtn = $('phBtnRunAll');
+    if (runBtn) { runBtn.disabled = true; runBtn.textContent = '⏳ در حال اجرا...'; }
+    const logLines = [];
+    const tStart = performance.now();
+
+    const drawProgress = (idx, curTitle, finished = false) => {
+      if (!box) return;
+      box.style.display = 'block';
+      const pct = Math.round((idx / PIPELINE_STEPS.length) * 100);
+      const sec = ((performance.now() - tStart) / 1000).toFixed(1);
+      box.innerHTML = `
+        <div class="ph-pipe-top">
+          <span>${finished ? '✔ پایپ‌لاین طراحی کل پروژه تکمیل شد' : `⏳ گام ${Math.min(idx + 1, PIPELINE_STEPS.length)} از ${PIPELINE_STEPS.length}: ${curTitle}`}</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="ltr" style="font-size:11px;color:var(--muted);">${pct}% · ${sec}s</span>
+            ${finished ? '' : '<button class="btn btn-sm btn-danger" onclick="ProjectHealthUI.cancelPipeline()">توقف</button>'}
+          </div>
+        </div>
+        <div class="ph-pipe-track"><div class="ph-pipe-fill" style="width:${pct}%;"></div></div>
+        <div class="ph-pipe-logs">${logLines.slice(-4).join('')}</div>
+      `;
+    };
+
+    try {
+      let okCnt = 0;
+      for (let i = 0; i < PIPELINE_STEPS.length; i++) {
+        if (_pipeCancel) {
+          logLines.push('<div style="color:var(--warn);">⚠ اجرا توسط کاربر متوقف شد.</div>');
+          break;
+        }
+        const st = PIPELINE_STEPS[i];
+        drawProgress(i, st.title, false);
+        const resp = await window.pywebview.api.run_pipeline_step(st.id);
+        if (resp && resp.ok && resp.data) {
+          const d = resp.data;
+          if (d.step_ok) {
+            okCnt += 1;
+            logLines.push(`<div style="color:var(--success);">✔ ${st.title} (${d.elapsed_s}s) — ${d.message}</div>`);
+          } else {
+            logLines.push(`<div style="color:var(--warn);">⚠ ${st.title} (${d.elapsed_s}s) — ${d.message}</div>`);
+          }
+          if (d.health) {
+            _lastData = d.health;
+            _updateTopPill(_lastData);
+            _updateSidebarBadges(_lastData);
+            if (_modalOpen) _renderModal(_lastData);
+          }
+        } else {
+          logLines.push(`<div style="color:var(--danger);">✖ ${st.title} — ${(resp && resp.error) || 'خطا'}</div>`);
+        }
+      }
+      drawProgress(PIPELINE_STEPS.length, '', true);
+      const totSec = ((performance.now() - tStart) / 1000).toFixed(1);
+      if (window.App && App.toast) {
+        App.toast(`🚀 پایپ‌لاین کل پروژه تکمیل شد: ${okCnt}/${PIPELINE_STEPS.length} ماژول موفق در ${totSec} ثانیه`, okCnt === PIPELINE_STEPS.length ? 'ok' : 'warn');
+      }
+    } catch (err) {
+      if (window.App && App.toast) App.toast(String(err), 'err');
+    } finally {
+      _pipeRunning = false;
+      if (runBtn) { runBtn.disabled = false; runBtn.textContent = '🚀 اجرای یک‌کلیکه کل طراحی‌ها'; }
+    }
+  }
+
+  async function openAndRunAll() {
+    await open();
+    runAllPipeline();
   }
 
   async function refresh(silentToast = false) {
@@ -211,6 +365,7 @@ window.ProjectHealthUI = (() => {
       if (resp && resp.ok && resp.data) {
         _lastData = resp.data;
         _updateTopPill(_lastData);
+        _updateSidebarBadges(_lastData);
         if (_modalOpen) _renderModal(_lastData);
         if (silentToast && window.App && App.toast) {
           App.toast(`سلامت پروژه بروزرسانی شد (${_lastData.modules_active}/${_lastData.modules_total} ماژول فعال)`, 'info');
@@ -236,6 +391,7 @@ window.ProjectHealthUI = (() => {
   }
 
   function close() {
+    if (_pipeRunning) return;
     const m = $('phModal');
     if (m) m.style.display = 'none';
     _modalOpen = false;
@@ -248,12 +404,11 @@ window.ProjectHealthUI = (() => {
         e.preventDefault();
         if (_modalOpen) close();
         else open();
-      } else if (e.key === 'Escape' && _modalOpen) {
+      } else if (e.key === 'Escape' && _modalOpen && !_pipeRunning) {
         close();
       }
     });
     window.addEventListener('pywebviewready', () => scheduleRefresh(600));
-    // هر بار کاربر روی دکمه‌های عملیات یا تب‌ها کلیک کند پس از اجرای API بج بالا را سبک رفرش کن
     document.addEventListener('click', (e) => {
       if (e.target && e.target.closest('button.btn-primary, button.btn-success, button.btn-warn')) {
         scheduleRefresh(1200);
@@ -274,5 +429,8 @@ window.ProjectHealthUI = (() => {
     scheduleRefresh,
     jumpToModule: _jumpToModule,
     jumpToHotspot,
+    runAllPipeline,
+    cancelPipeline,
+    openAndRunAll,
   };
 })();

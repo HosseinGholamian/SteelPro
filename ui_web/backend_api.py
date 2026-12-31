@@ -4698,10 +4698,19 @@ class SteelConnBridgeAPI:
                 ok_c = int(getattr(self.simple_bolted_summary, "passed_types", 0) or 0)
                 ng_c = int(getattr(self.simple_bolted_summary, "failed_types", max(0, len(ts) - ok_c)) or 0)
                 md = max((float(getattr(getattr(g, "design_result", None), "max_dcr", 0.0) or 0.0) for g in ts), default=0.0)
-                _add_mod("simple_bolted", "اتصالات مفصلی پیچی", "design", "des-simple", len(ts), ok_c, ng_c, md, 0.0,
+                _add_mod("simple_bolted", "اتصالات مفصلی پیچی", "design", "des-bolted", len(ts), ok_c, ng_c, md, 0.0,
                          f"{getattr(self.simple_bolted_summary, 'total_pinned_ends', 0)} انتهای پیچی", ran=True)
+                for g in ts:
+                    dr = getattr(g, "design_result", None)
+                    if dr is not None and not getattr(dr, "all_checks_ok", True):
+                        ng_hotspots.append({
+                            "module_id": "simple_bolted", "module_fa": "مفصلی پیچی",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({getattr(g, 'beam_section', '')})",
+                            "dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                            "page": "design", "sub_tab": "des-bolted", "category": "",
+                        })
             else:
-                _add_mod("simple_bolted", "اتصالات مفصلی پیچی", "design", "des-simple", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+                _add_mod("simple_bolted", "اتصالات مفصلی پیچی", "design", "des-bolted", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
 
             # ۴. تیر پیوسته روی تیر
             if self.continuous_summary is not None and getattr(self.continuous_summary, "types", None) is not None:
@@ -4709,10 +4718,19 @@ class SteelConnBridgeAPI:
                 ok_c = int(getattr(self.continuous_summary, "ok_types", 0) or 0)
                 ng_c = int(getattr(self.continuous_summary, "ng_types", max(0, len(ts) - ok_c)) or 0)
                 md = max((float(getattr(getattr(g, "design_result", None), "max_dcr", 0.0) or 0.0) for g in ts), default=0.0)
-                _add_mod("continuous", "تیر پیوسته (ALT1/ALT2)", "design", "des-simple", len(ts), ok_c, ng_c, md, 0.0,
+                _add_mod("continuous", "تیر پیوسته (ALT1/ALT2)", "design", "des-continuous", len(ts), ok_c, ng_c, md, 0.0,
                          f"{getattr(self.continuous_summary, 'total_crossings', 0)} تقاطع", ran=True)
+                for g in ts:
+                    dr = getattr(g, "design_result", None)
+                    if dr is not None and not getattr(dr, "all_checks_ok", getattr(dr, "is_ok", True)):
+                        ng_hotspots.append({
+                            "module_id": "continuous", "module_fa": "تیر پیوسته",
+                            "item_id": g.type_id, "label": f"{g.type_id} ({getattr(g, 'cross_section', '')})",
+                            "dcr": round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3),
+                            "page": "design", "sub_tab": "des-continuous", "category": "",
+                        })
             else:
-                _add_mod("continuous", "تیر پیوسته (ALT1/ALT2)", "design", "des-simple", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
+                _add_mod("continuous", "تیر پیوسته (ALT1/ALT2)", "design", "des-continuous", 0, 0, 0, 0.0, 0.0, "اجرا نشده", ran=False)
 
             # ۵. کف‌ستون (Base Plate)
             if self.base_plate_summary is not None and getattr(self.base_plate_summary, "types", None) is not None:
@@ -4801,7 +4819,7 @@ class SteelConnBridgeAPI:
                 for r in self.pz_results:
                     for dr in (getattr(r, "dir_x", None), getattr(r, "dir_y", None)):
                         if dr is not None:
-                            md = max(md, float(getattr(dr, "dcr_after", getattr(dr, "dcr", 0.0)) or 0.0))
+                            md = max(md, float(getattr(dr, "pz_dcr", getattr(dr, "dcr_after", getattr(dr, "dcr", 0.0))) or 0.0))
                 _add_mod("panel_zone", "چشمه اتصال (Panel Zone)", "panelzone", "", tot, tot, 0, md, 0.0,
                          f"{need_dp} گره با ورق مضاعف", ran=True)
             else:
@@ -4902,3 +4920,103 @@ class SteelConnBridgeAPI:
             })
         except Exception as exc:
             return _err(exc)
+
+    # ==========================================================================
+    # فاز ۱۰-۱: موتور اجرای یک‌کلیکه کل طراحی‌های پروژه (Run All Enterprise Pipeline)
+    # ==========================================================================
+    def run_pipeline_step(self, step_id: str) -> Dict[str, Any]:
+        """اجرای منفرد یک مرحله از پایپ‌لاین جامع برای نمایش پیشرفت زنده در داشبورد سلامت پروژه."""
+        import time as _t_pipe
+        t0 = _t_pipe.perf_counter()
+        sid = str(step_id or "").strip().lower()
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا مدل ETABS را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+            if sid == "rigid":
+                r = self.run_connection_design({})
+                msg = f"{len(self.typ_summary.types)} تیپ صلب" if (r.get("ok") and self.typ_summary) else r.get("error", "")
+            elif sid == "simple_welded":
+                r = self.run_simple_connection_design({})
+                msg = f"{len(self.simple_summary.types)} تیپ مفصلی جوشی" if (r.get("ok") and self.simple_summary) else r.get("error", "")
+            elif sid == "simple_bolted":
+                r = self.run_simple_bolted_design({})
+                msg = f"{len(self.simple_bolted_summary.types)} تیپ مفصلی پیچی" if (r.get("ok") and self.simple_bolted_summary) else r.get("error", "")
+            elif sid == "continuous":
+                r = self.run_continuous_beam_design({})
+                msg = f"{len(self.continuous_summary.types)} تیپ تیر پیوسته" if (r.get("ok") and self.continuous_summary) else r.get("error", "")
+            elif sid == "base_plate":
+                r = self.run_base_plate_design({})
+                msg = f"{len(self.base_plate_summary.types)} تیپ کف‌ستون" if (r.get("ok") and self.base_plate_summary) else r.get("error", "")
+            elif sid == "col_splice":
+                r = self.run_column_splice_design({})
+                msg = f"{len(self.column_splice_summary.types)} تیپ وصله ستون" if (r.get("ok") and self.column_splice_summary) else r.get("error", "")
+            elif sid == "bracing":
+                r = self.run_bracing_design_and_typify({}, "ALL")
+                msg = f"{len(self.bracing_summary.types)} تیپ مهاربند" if (r.get("ok") and self.bracing_summary) else r.get("error", "")
+            elif sid == "scwb":
+                r = self.run_scwb_check(1.0)
+                msg = f"{len(self.scwb_results)} گره SCWB" if r.get("ok") else r.get("error", "")
+            elif sid == "panel_zone":
+                r = self.run_panel_zone_check(False)
+                msg = f"{len(self.pz_results)} گره چشمه اتصال" if r.get("ok") else r.get("error", "")
+            elif sid == "beam_bracing":
+                r = self.run_beam_bracing_scan({})
+                msg = f"{len(self.beam_bracing_results)} تیر مهار جانبی" if r.get("ok") else r.get("error", "")
+            elif sid == "bom":
+                r = self.run_bom_and_nesting("6000x1500", True)
+                msg = (
+                    f"{round(float(self.bom_report.total_net_plate_kg), 1)} kg ورق"
+                    if (r.get("ok") and self.bom_report) else r.get("error", "")
+                )
+            else:
+                return _err(f"مرحله ناشناخته در پایپ‌لاین: {sid}")
+
+            elapsed = round(_t_pipe.perf_counter() - t0, 2)
+            health = self.get_project_health_summary().get("data")
+            return _ok({
+                "step_id": sid,
+                "step_ok": bool(r.get("ok")),
+                "message": str(msg or ""),
+                "elapsed_s": elapsed,
+                "health": health,
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    def run_full_project_pipeline(self, steps: Optional[List[str]] = None) -> Dict[str, Any]:
+        """اجرای کامل و یک‌کلیکه پایپ‌لاین طراحی و کنترل کل پروژه (قابل استفاده در GUI و تست خودکار)."""
+        import time as _t_pipe
+        if self.snapshot is None:
+            return _err("ابتدا مدل ETABS را استخراج یا Snapshot آفلاین بارگذاری کنید.")
+        default_steps = [
+            "rigid", "simple_welded", "simple_bolted", "continuous",
+            "base_plate", "col_splice", "bracing", "scwb", "panel_zone", "beam_bracing", "bom",
+        ]
+        seq = list(steps) if steps else default_steps
+        t_all = _t_pipe.perf_counter()
+        results: List[Dict[str, Any]] = []
+        ok_steps = 0
+        for sid in seq:
+            rs = self.run_pipeline_step(sid)
+            if rs.get("ok") and rs["data"].get("step_ok"):
+                ok_steps += 1
+                results.append({
+                    "step_id": sid, "ok": True,
+                    "elapsed_s": rs["data"]["elapsed_s"], "message": rs["data"]["message"],
+                })
+            else:
+                results.append({
+                    "step_id": sid, "ok": False,
+                    "elapsed_s": rs.get("data", {}).get("elapsed_s", 0.0) if rs.get("ok") else 0.0,
+                    "message": rs.get("error") or rs.get("data", {}).get("message", "خطا"),
+                })
+        total_s = round(_t_pipe.perf_counter() - t_all, 2)
+        health = self.get_project_health_summary().get("data")
+        self.log.info(f"🚀 پایپ‌لاین یک‌کلیکه کل پروژه تکمیل شد: {ok_steps}/{len(seq)} مرحله موفق در {total_s:.2f}s")
+        return _ok({
+            "steps_total": len(seq),
+            "steps_ok": ok_steps,
+            "total_elapsed_s": total_s,
+            "steps": results,
+            "health": health,
+        })
