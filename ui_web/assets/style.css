@@ -681,3 +681,162 @@ body.light .ph-pipe-box { background: #f0f9ff; border-color: #bae6fd; }
   .cad-ribbon .model-badge #badgeMeta { display: none; }
   .cad-qlaunch-input { width: 135px !important; }
 }
+
+/* ==================== فاز ۱۰-۲: Context Breadcrumb Bar + ● Unsaved Dirty Indicator ==================== */
+.ux-bc-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 27px; padding: 3px 12px; flex-shrink: 0;
+  background: var(--bg-elev, #1e2228); border-bottom: 1px solid var(--border, #363c47);
+  font-size: 11px; color: var(--muted, #94a3b8);
+}
+.ux-bc-trail {
+  display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis;
+}
+.ux-bc-trail strong { color: var(--text, #e4e8ef); font-weight: 700; }
+.ux-bc-mdl { color: var(--accent, #38bdf8); font-weight: 700; font-family: var(--mono, Consolas, monospace); }
+.ux-bc-sep { opacity: 0.45; font-weight: 800; }
+.ux-bc-sub {
+  padding: 1px 7px; border-radius: 99px; font-size: 10px;
+  background: var(--accent-bg, rgba(56,189,248,0.14)); color: var(--accent, #38bdf8);
+  font-weight: 600;
+}
+.ux-bc-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.ux-bc-btn {
+  padding: 1px 8px; border-radius: 4px; cursor: pointer; font-family: inherit; font-size: 10.5px;
+  background: transparent; color: var(--muted, #94a3b8); border: 1px solid var(--border, #363c47);
+}
+.ux-bc-btn:hover { color: var(--accent, #38bdf8); border-color: var(--accent, #38bdf8); }
+.ux-dirty-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 8px; border-radius: 99px; font-size: 10.5px; font-weight: 700;
+  background: var(--warn-bg, rgba(245,158,11,0.18)); color: var(--warn, #f59e0b);
+  border: 1px solid rgba(245,158,11,0.5);
+  animation: uxDirtyPulse 1.8s ease-in-out infinite;
+}
+.ux-btn-dirty {
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.72) !important;
+  border-color: #f59e0b !important;
+}
+@keyframes uxDirtyPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.68; }
+}
+body.light .ux-bc-bar { background: #edf1f5; border-color: #c5ced9; color: #526071; }
+body.light .ux-bc-trail strong { color: #141a22; }
+body.light .ux-bc-btn { background: #ffffff; border-color: #cbd5e1; color: #334155; }
+body.light .ux-bc-btn:hover { border-color: #0284c7; color: #0369a1; }
+
+/* ==================== فاز ۱۰-۳: Resizable Split Panes + Actionable Empty States + Live Search Ctrl+K ==================== */
+.ux-split-grid { gap: 4px !important; }
+.ux-splitter {
+  width: 8px; min-height: 120px; align-self: stretch; cursor: col-resize;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; transition: background 0.15s ease;
+  user-select: none; touch-action: none;
+}
+.ux-splitter:hover, .ux-splitter.dragging { background: rgba(56, 189, 248, 0.22); }
+.ux-splitter-grip {
+  width: 3px; height: 34px; border-radius: 99px;
+  background: var(--border, #475569); transition: background 0.15s ease, height 0.15s ease;
+}
+.ux-splitter:hover .ux-splitter-grip, .ux-splitter.dragging .ux-splitter-grip {
+  background: var(--accent, #38bdf8); height: 54px;
+}
+body.ux-resizing { cursor: col-resize !important; user-select: none !important; }
+body.ux-resizing iframe, body.ux-resizing canvas { pointer-events: none !important; }
+
+/* حالت‌های تک‌پنلی 2D/3D در ویوپورت ETABS دستگیره وسط را مخفی و عرض را 1fr کنند */
+.etabs-split-host.mode-2d, .etabs-split-host.mode-3d { grid-template-columns: 1fr !important; }
+.etabs-split-host.mode-2d > .ux-splitter, .etabs-split-host.mode-3d > .ux-splitter { display: none !important; }
+
+/* حالت‌های خالی هدایت‌شونده (Actionable Empty States) */
+tr.ux-empty-row:hover { background: transparent !important; cursor: default !important; }
+.ux-empty-box {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 6px; padding: 24px 16px;
+}
+.ux-empty-ico { font-size: 26px; line-height: 1; opacity: 0.9; }
+.ux-empty-title { font-size: 13px; font-weight: 700; color: var(--text, #e2e8f0); }
+.ux-empty-sub { font-size: 11.2px; color: var(--muted, #94a3b8); max-width: 420px; line-height: 1.55; }
+.ux-empty-acts { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+
+/* نمایش نتایج جست‌وجوی زنده عضو/تیپ داخل پالت Ctrl+K */
+.ux-cmd-live-main {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;
+}
+.ux-cmd-live-meta {
+  font-size: 10.5px; color: var(--muted, #94a3b8); font-weight: 400;
+}
+body.light .ux-splitter:hover, body.light .ux-splitter.dragging { background: rgba(2, 132, 199, 0.16); }
+body.light .ux-splitter-grip { background: #cbd5e1; }
+body.light .ux-splitter:hover .ux-splitter-grip, body.light .ux-splitter.dragging .ux-splitter-grip { background: #0284c7; }
+
+/* ==================== فاز ۱۰-۴: مرکز خروجی یکپارچه / بسته تحویل کارفرما (Deliverable Packager) ==================== */
+.dlv-dialog {
+  width: min(920px, 95vw); max-height: 90vh;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel, #0f172a); color: var(--text, #f8fafc);
+  border: 1px solid var(--border, #334155); border-radius: 13px;
+  box-shadow: 0 26px 65px rgba(0, 0, 0, 0.55);
+}
+.dlv-body {
+  padding: 14px 16px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.dlv-dir-row {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: 8px;
+  background: var(--card-2, #1e293b); border: 1px solid var(--border, #334155);
+}
+.dlv-dir-inp {
+  flex: 1; min-width: 220px; padding: 5px 9px; border-radius: 6px; font-size: 11.5px;
+  background: var(--bg, #0f172a); color: var(--text, #f8fafc); border: 1px solid var(--border, #334155);
+}
+.dlv-opts-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.dlv-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(265px, 1fr)); gap: 9px;
+}
+.dlv-card {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 9px 11px; border-radius: 9px; cursor: pointer;
+  background: rgba(148, 163, 184, 0.06); border: 1px solid var(--border, #334155);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.dlv-card-ready:hover { border-color: var(--accent, #38bdf8); background: rgba(56, 189, 248, 0.08); }
+.dlv-card-na { opacity: 0.56; cursor: not-allowed; }
+.dlv-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dlv-card-sub { font-size: 10.5px; color: var(--muted, #94a3b8); line-height: 1.45; }
+.dlv-card-path { font-size: 10px; color: var(--accent, #38bdf8); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlv-ext-tag {
+  font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 4px;
+  background: rgba(148, 163, 184, 0.18); color: var(--text, #e2e8f0);
+  font-family: Consolas, monospace;
+}
+.dlv-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px; border-top: 1px solid var(--border, #334155);
+  background: var(--card-2, #1e293b);
+}
+body.light .dlv-dialog { background: #ffffff; color: #0f172a; border-color: #cbd5e1; box-shadow: 0 22px 55px rgba(15,23,42,0.22); }
+body.light .dlv-dir-row { background: #f8fafc; border-color: #cbd5e1; }
+body.light .dlv-dir-inp { background: #ffffff; color: #0f172a; border-color: #cbd5e1; }
+body.light .dlv-card { background: #f8fafc; border-color: #cbd5e1; }
+body.light .dlv-card-ready:hover { background: #f0f9ff; border-color: #0284c7; }
+body.light .dlv-ext-tag { background: #e2e8f0; color: #1e293b; }
+body.light .dlv-foot { background: #f8fafc; border-color: #e2e8f0; }
+
+/* ==================== فاز ۱۰-۵: پنل مقایسه نسخه و وزن (Design Snapshot Compare) ==================== */
+.ph-diff-box {
+  padding: 10px 12px; border-radius: 9px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(56, 189, 248, 0.08);
+}
+.ph-diff-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  font-size: 12px;
+}
+body.light .ph-diff-box { background: #f0f9ff; border-color: #7dd3fc; }

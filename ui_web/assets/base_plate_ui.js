@@ -151,7 +151,7 @@ window.BasePlateUI = (() => {
     }
     if ($(warnId)) {
       const biTxt = r.is_biaxial ? ` | دوطرفه: My=${r.muy_design_kNm}kNm (Y_y=${r.axis_y_Y_mm}mm, Tu_y=${r.axis_y_Tu_kN}kN)` : '';
-      const info = `<div style="color:#7dd3fc;font-size:11.5px;margin-top:4px;">ℹ رژیم: <b>${r.regime}</b> | e=${r.e_mm} / e_crit=${r.e_crit_mm} / Y=${r.Y_mm} mm | Tu=${r.Tu_kN} kN${biTxt} | خاموت: ${r.confinement_ties_spec}</div>`;
+      const info = `<div style="color:var(--accent);font-size:11.5px;margin-top:4px;">ℹ رژیم: <b>${r.regime}</b> | e=${r.e_mm} / e_crit=${r.e_crit_mm} / Y=${r.Y_mm} mm | Tu=${r.Tu_kN} kN${biTxt} | خاموت: ${r.confinement_ties_spec}</div>`;
       const warns = (r.warnings || []).map((w) => `<div style="color:#fbbf24;font-size:11.5px;margin-top:3px;">⚠ ${w}</div>`).join('');
       $(warnId).innerHTML = info + warns;
     }

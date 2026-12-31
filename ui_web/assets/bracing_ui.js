@@ -427,8 +427,14 @@ window.BracingUI = (() => {
     if (d && !d.cancelled) _toast(`✔ نقشه DXF مهاربندها ذخیره شد (${d.sheets} شیت): ${d.path}`);
   }
 
+  function applyData(d) {
+    if (!d) return;
+    _summary = d;
+    _renderAll();
+  }
+
   return {
-    onConfigChange, runDesignAll, runStiffenersScan,
+    onConfigChange, runDesignAll, applyData, runStiffenersScan,
     selectType, setDetailStyle, toggleOverlay,
     applyTypeOverride, resetTypeOverride,
     previewChevron, previewXSplice, previewAutoEbf, calcEbfQuick,

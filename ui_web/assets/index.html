@@ -262,6 +262,14 @@
 
     <!-- محتوای اصلی + نوار وضعیت پایین -->
     <div class="main-col">
+      <div id="uxBreadcrumbBar" class="ux-bc-bar" aria-label="مسیر فعلی">
+        <div id="uxBcTrail" class="ux-bc-trail"><span>SteelConnPro</span><span class="ux-bc-sep">‹</span><strong>اتصال به ETABS و نگاشت بارها</strong></div>
+        <div class="ux-bc-right">
+          <span id="uxBcDirty" class="ux-dirty-pill" style="display:none;">● تغییرات ذخیره‌نشده</span>
+          <button type="button" class="ux-bc-btn" onclick="if(window.DeliverablesUI) DeliverablesUI.open()" title="مرکز خروجی یکپارچه / بسته تحویل کارفرما (Ctrl+E)">📦 بسته تحویل</button>
+          <button type="button" class="ux-bc-btn" onclick="if(window.UXPro) UXPro.openCommandPalette('')" title="پالت فرمان سریع (Ctrl+K)">⌘ فرمان سریع</button>
+        </div>
+      </div>
       <main class="page-host">
 
       <!-- ==================== صفحه ۱: اتصال و نگاشت بارها ==================== -->
@@ -946,7 +954,7 @@
               <span id="selContTitle">نمای سه‌بعدی تعاملی اتصال پیوسته تیر روی تیر (Alt 1 / Alt 2)</span>
               <span id="selContSpec" class="ltr" style="font-size:11.5px;color:#fbbf24;"></span>
             </div>
-            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:6px 8px;background:rgba(15,23,42,0.45);border-radius:8px;">
+            <div class="toolbar" style="flex-wrap:wrap;gap:8px;margin-bottom:8px;padding:6px 8px;background:var(--card-2);border:1px solid var(--border);border-radius:8px;">
               <strong style="font-size:11.5px;color:#7dd3fc;">ویرایش دستی تیپ انتخابی:</strong>
               <div class="field"><label>ضخامت ورق بالا (mm):</label><input type="number" id="edContTopT" value="30" style="width:62px;" /></div>
               <div class="field"><label>امتداد Lw (mm):</label><input type="number" id="edContTopExt" value="300" style="width:68px;" /></div>
@@ -2110,7 +2118,7 @@
 
           <!-- تب ۲: ماشین‌حساب دستی و مثال‌های کتاب اصغری -->
           <div id="bp-tab-manual" class="subtab-pane" style="display:none;">
-            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:8px;">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:var(--card-2);border:1px solid var(--border);border-radius:8px;">
               <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                 <span style="font-size:12px;color:#7dd3fc;font-weight:700;">قالب آماده سریع:</span>
                 <button class="btn btn-outline btn-sm" onclick="BasePlateUI.loadAsghariPreset('fixed-ipb')">ستون IPB گیردار (لچکی‌دار)</button>
@@ -2296,7 +2304,7 @@
               </div>
 
               <div class="card" style="margin:0;padding:10px;display:flex;flex-direction:column;gap:8px;">
-                <div style="background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:8px;padding:8px;">
+                <div style="background:var(--card-2);border:1px solid var(--border);border-radius:8px;padding:8px;">
                   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                     <strong style="font-size:12px;color:#38bdf8;">🔧 ویرایش و بازکنترل تکی تیپ انتخاب‌شده</strong>
                     <div style="display:flex;gap:6px;">
@@ -2361,7 +2369,7 @@
 
           <!-- زیرتب ۲: طراحی دستی تک‌وصله (Standalone) -->
           <div id="cs-tab-manual" class="subtab-pane" style="display:none;">
-            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:rgba(15,23,42,0.45);border:1px solid var(--border);border-radius:8px;">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 10px;background:var(--card-2);border:1px solid var(--border);border-radius:8px;">
               <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
                 <span style="font-size:12px;color:#7dd3fc;font-weight:700;">قالب آماده سریع:</span>
                 <button class="btn btn-outline btn-sm" onclick="ColumnSpliceUI.loadAsghariPreset('15-40')">ستون H پوششی جوشی (+ پرکننده)</button>
@@ -2398,7 +2406,7 @@
               <div class="field"><label>پیچ:</label><select id="csmBoltGrade" style="width:68px;"><option value="10.9" selected>10.9</option><option value="8.8">8.8</option><option value="A490">A490</option></select></div>
               <div class="field"><label>عملکرد پیچ:</label><select id="csmBoltMode" style="width:118px;"><option value="SLIP_CRITICAL" selected>لغزش بحرانی</option><option value="PRE_TENSIONED">اتکایی</option></select></div>
             </div>
-            <div id="csmSummaryBanner" style="padding:8px 12px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid var(--border);margin-bottom:10px;font-size:12.5px;">مشخصات دو ستون و نیروهای درز وصله را وارد کرده و روی «▶ طراحی و کنترل وصله» کلیک کنید.</div>
+            <div id="csmSummaryBanner" style="padding:8px 12px;border-radius:8px;background:var(--card-2);border:1px solid var(--border);margin-bottom:10px;font-size:12.5px;">مشخصات دو ستون و نیروهای درز وصله را وارد کرده و روی «▶ طراحی و کنترل وصله» کلیک کنید.</div>
             <div id="csmWarningsBox" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:6px 9px;font-size:11.5px;color:#fcd34d;margin-bottom:10px;"></div>
             <div style="display:grid;grid-template-columns:1fr 1.15fr;gap:12px;">
               <div id="csm3dHost" class="svg-box" style="height:380px;min-height:380px;">پیش‌نمایش ۳بعدی و ۲بعدی طراحی دستی وصله</div>
@@ -2670,7 +2678,7 @@
             <span id="ifcProgressText">در حال آماده‌سازی...</span>
             <strong id="ifcProgressPct">0%</strong>
           </div>
-          <div style="width:100%;height:11px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.35);border-radius:6px;overflow:hidden;">
+          <div style="width:100%;height:11px;background:var(--card-2);border:1px solid var(--border);border-radius:6px;overflow:hidden;">
             <div id="ifcProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#0284c7,#10b981);transition:width 0.2s ease;"></div>
           </div>
         </div>
@@ -2686,7 +2694,7 @@
         <!-- گزارش تداخل‌های سازه‌ای -->
         <div id="bimClashReportBox" class="card" style="display:none;max-height:300px;overflow:auto;border-color:rgba(244,63,94,0.4);">
           <table style="width:100%;font-size:11.5px;border-collapse:collapse;">
-            <thead><tr style="color:#fda4af;border-bottom:1px solid rgba(148,163,184,0.25);">
+            <thead><tr style="color:var(--danger);border-bottom:1px solid var(--border);">
               <th>کد</th><th>شدت</th><th>طبقه</th><th>نوع تداخل</th><th>المان‌ها</th><th>توضیح و پیشنهاد اصلاح</th>
             </tr></thead>
             <tbody id="bimClashTbody"></tbody>
@@ -2845,7 +2853,7 @@
         <div class="card">
           <div id="stModTabs" class="subtabs" style="flex-wrap:wrap;margin-bottom:10px;"></div>
           <div id="stFormHost" style="margin-bottom:10px;"></div>
-          <div id="stVerdictBanner" style="padding:9px 13px;border-radius:8px;border:1px solid var(--border);background:rgba(15,23,42,0.55);margin-bottom:10px;font-size:12.5px;">
+          <div id="stVerdictBanner" style="padding:9px 13px;border-radius:8px;border:1px solid var(--border);background:var(--card-2);margin-bottom:10px;font-size:12.5px;">
             مقطع، نیروها و (در حالت کنترل ناظر) ابعاد نقشه را وارد کرده و روی «▶ اجرا و کنترل آیین‌نامه‌ای» کلیک کنید.
           </div>
           <div id="stWarningsBox" style="display:none;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);border-radius:6px;padding:7px 10px;font-size:11.5px;color:#fcd34d;margin-bottom:10px;"></div>
@@ -3026,5 +3034,6 @@
 <script src="app.js"></script>
 <script src="ux_workbench_pro.js"></script>
 <script src="project_health_ui.js"></script>
+<script src="deliverables_ui.js"></script>
 </body>
 </html>

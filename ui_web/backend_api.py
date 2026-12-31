@@ -4393,7 +4393,7 @@ class SteelConnBridgeAPI:
             bm = self.snapshot.beams.get(grp.governing_beam_name)
             if bm is None:
                 # fallback to first member
-                bm = next((self.snapshot.beams[bn] for bn in (grp.member_beam_names or []) if bn in self.snapshot.beams), None)
+                bm = next((self.snapshot.beams[bn] for bn in (getattr(grp, 'member_names', None) or getattr(grp, 'member_beam_names', None) or []) if bn in self.snapshot.beams), None)
             if bm is None or bm.section is None:
                 return _err(f"تیر شاخص تیپ «{tid}» در مدل یافت نشد.")
 
@@ -4535,6 +4535,7 @@ class SteelConnBridgeAPI:
             res = _check_single_rigid_beam(bm, self.config.design, sp_norm, tid)
             checks_out = [c.to_dict() for c in (res.checks or [])]
             worst = max(res.checks, key=lambda c: (0 if c.is_ok else 100.0) + float(c.dcr)) if res.checks else None
+            w_info = self._estimate_rigid_weight_delta(grp, bm, sp_norm, ov)
             return _ok({
                 "type_id": tid,
                 "conn_type": ct,
@@ -4544,6 +4545,8 @@ class SteelConnBridgeAPI:
                 "checks": checks_out,
                 "warnings": list(res.warnings or []),
                 "design": res.to_dict(),
+                "member_count": int(getattr(grp, "member_count", 0) or len(getattr(grp, "member_names", []) or [])),
+                "weight": w_info,
             })
         except Exception as exc:
             return _err(exc)
@@ -4659,7 +4662,8 @@ class SteelConnBridgeAPI:
                 ok_c = sum(1 for g in ts if g.design_result and g.design_result.all_checks_ok)
                 ng_c = len(ts) - ok_c
                 md = max((float(g.design_result.max_dcr) for g in ts if g.design_result), default=0.0)
-                _add_mod("rigid", "اتصالات صلب (WFP/BFP/RBS)", "design", "des-rigid", len(ts), ok_c, ng_c, md, 0.0,
+                rigid_wt_kg = self._estimate_typ_summary_weight_kg(ts)
+                _add_mod("rigid", "اتصالات صلب (WFP/BFP/RBS)", "design", "des-rigid", len(ts), ok_c, ng_c, md, rigid_wt_kg,
                          f"{getattr(self.typ_summary, 'total_beams_designed', 0)} تیر گیردار", ran=True)
                 for g in ts:
                     if g.design_result and not g.design_result.all_checks_ok:
@@ -4917,6 +4921,15 @@ class SteelConnBridgeAPI:
                 "bom_gross_kg": round(bom_gross_kg, 1),
                 "modules": modules,
                 "ng_hotspots": ng_hotspots[:12],
+                "baseline_diff": self._compute_baseline_diff_from_health({
+                    "modules_active": len(ran_mods),
+                    "modules_ok": len(ok_mods),
+                    "modules_ng": len(ng_mods),
+                    "total_ng_items": int(tot_ng_items),
+                    "overall_max_dcr": overall_max_dcr,
+                    "estimated_weight_kg": est_weight_kg,
+                    "modules": modules,
+                }),
             })
         except Exception as exc:
             return _err(exc)
@@ -4978,6 +4991,7 @@ class SteelConnBridgeAPI:
                 "step_ok": bool(r.get("ok")),
                 "message": str(msg or ""),
                 "elapsed_s": elapsed,
+                "payload": r.get("data") if r.get("ok") else None,
                 "health": health,
             })
         except Exception as exc:
@@ -5020,3 +5034,924 @@ class SteelConnBridgeAPI:
             "steps": results,
             "health": health,
         })
+
+    # ==========================================================================
+    # فاز ۱۰-۳: جست‌وجوی مستقیم شناسه تیپ‌ها و اعضای سازه برای پالت Ctrl+K
+    # ==========================================================================
+    def search_project_entities(self, query: str = "", limit: int = 12) -> Dict[str, Any]:
+        """جست‌وجوی سریع (<10ms) بین تمام تیپ‌های طراحی‌شده (صلب/مفصلی/کف‌ستون/وصله/مهاربند/دستی) و اعضای مدل (تیر/ستون/مهاربند)."""
+        try:
+            q = str(query or "").strip().lower()
+            lim = max(1, min(30, int(limit or 12)))
+            if len(q) < 1:
+                return _ok({"query": q, "items": []})
+
+            scored: List[Tuple[int, Dict[str, Any]]] = []
+
+            def _rank(primary: str, hay: str) -> int:
+                p_l = primary.lower()
+                if p_l == q:
+                    return 0
+                if p_l.startswith(q):
+                    return 1
+                if q in p_l:
+                    return 2
+                if q in hay.lower():
+                    return 3
+                return 99
+
+            # ۱) تیپ‌های طراحی‌شده در تمام ماژول‌ها (اولویت بالا)
+            def _scan_types(summary_obj: Any, mod_id: str, mod_fa: str, page: str, sub_tab: str, sec_attr: str = "beam_section") -> None:
+                if summary_obj is None:
+                    return
+                for g in (getattr(summary_obj, "types", None) or []):
+                    tid = str(getattr(g, "type_id", "") or "")
+                    sec = str(getattr(g, sec_attr, getattr(g, "section_name", "")) or "")
+                    ct = str(getattr(g, "conn_type", getattr(g, "topology_kind", "")) or "")
+                    hay = f"{tid} {sec} {ct} {mod_fa}"
+                    rk = _rank(tid, hay)
+                    if rk >= 99:
+                        continue
+                    dr = getattr(g, "design_result", None)
+                    dcr = round(float(getattr(dr, "max_dcr", 0.0) or 0.0), 3) if dr else 0.0
+                    is_ok = bool(getattr(dr, "all_checks_ok", getattr(dr, "is_ok", True))) if dr else True
+                    cnt = int(getattr(g, "member_count", 0) or len(getattr(g, "member_names", []) or []))
+                    scored.append((rk, {
+                        "entity_kind": "TYPE",
+                        "module_id": mod_id,
+                        "module_fa": mod_fa,
+                        "id": tid,
+                        "label": f"{tid} ({sec})" if sec else tid,
+                        "meta": f"{mod_fa} · {cnt} عضو" + (f" · {ct}" if ct else ""),
+                        "dcr": dcr,
+                        "is_ok": is_ok,
+                        "page": page,
+                        "sub_tab": sub_tab,
+                        "category": "",
+                        "story": "",
+                        "assigned_type": tid,
+                        "focus_beam_name": "",
+                    }))
+
+            _scan_types(self.typ_summary, "rigid", "اتصال صلب", "design", "des-rigid", "beam_section")
+            _scan_types(self.simple_summary, "simple_welded", "مفصلی جوشی", "design", "des-simple", "beam_section")
+            _scan_types(self.simple_bolted_summary, "simple_bolted", "مفصلی پیچی", "design", "des-bolted", "beam_section")
+            _scan_types(self.continuous_summary, "continuous", "تیر پیوسته", "design", "des-continuous", "cross_section")
+            _scan_types(self.base_plate_summary, "base_plate", "کف‌ستون", "baseplate", "", "section_name")
+            _scan_types(self.column_splice_summary, "col_splice", "وصله ستون", "colsplice", "", "bot_section")
+            _scan_types(self.bracing_summary, "bracing", "مهاربند", "bracing", "", "brace_section")
+
+            # ۲) تیپ‌های دستی روی پلان (فاز ۷ و ۸-۵)
+            reg = self._get_custom_types_registry()
+            if reg and reg.types:
+                for ct in reg.types.values():
+                    tid = str(ct.type_id or "")
+                    hay = f"{tid} {ct.category} {ct.sub_type}"
+                    rk = _rank(tid, hay)
+                    if rk >= 99:
+                        continue
+                    aud = dict(ct.audit_summary or {})
+                    dcr = round(float(aud.get("max_dcr", 0.0) or 0.0), 3)
+                    is_ok = bool(aud.get("is_ok", True)) if aud.get("checked_count") else True
+                    scored.append((rk, {
+                        "entity_kind": "TYPE",
+                        "module_id": "custom_types",
+                        "module_fa": f"دستی ({ct.category})",
+                        "id": tid,
+                        "label": f"{tid} [{ct.sub_type}]",
+                        "meta": f"تیپ دستی {ct.category} · {len(ct.member_ids or [])} عضو",
+                        "dcr": dcr,
+                        "is_ok": is_ok,
+                        "page": "custom-types",
+                        "sub_tab": "",
+                        "category": ct.category,
+                        "story": "",
+                        "assigned_type": tid,
+                        "focus_beam_name": "",
+                    }))
+
+            # ۳) اعضای سازه در مدل (ستون‌ها، تیرها، مهاربندها)
+            snap = self.snapshot
+            if snap is not None:
+                beam_map = getattr(self.typ_summary, "beam_to_type_id", {}) if self.typ_summary else {}
+                bp_map = getattr(self.base_plate_summary, "col_to_type_id", {}) if self.base_plate_summary else {}
+                br_map = getattr(self.bracing_summary, "brace_to_type_id", {}) if self.bracing_summary else {}
+
+                # جست‌وجوی ستون‌ها
+                col_hits = 0
+                for cid, col in snap.columns.items():
+                    lbl = col.label or cid
+                    st_s = col.story or ""
+                    sec_s = col.section_name or ""
+                    if q not in lbl.lower() and q not in cid.lower() and q not in sec_s.lower() and q not in st_s.lower():
+                        continue
+                    tag = f"{st_s}:{lbl}"
+                    hay = f"{cid} {lbl} {tag} {sec_s} {st_s}"
+                    rk = min(_rank(lbl, hay), _rank(cid, hay), _rank(tag, hay))
+                    if rk >= 99:
+                        continue
+                    asgn = str(bp_map.get(cid, "") or "")
+                    scored.append((rk + 10, {
+                        "entity_kind": "COLUMN",
+                        "module_id": "floorplan",
+                        "module_fa": "ستون",
+                        "id": str(cid),
+                        "label": f"{lbl} ({col.story})",
+                        "meta": f"ستون {col.section_name} · L={round(float(col.length_real or col.length_geom or 0.0), 2)}m" + (f" · {asgn}" if asgn else ""),
+                        "dcr": 0.0,
+                        "is_ok": True,
+                        "page": "floorplan",
+                        "sub_tab": "",
+                        "category": "BASE_PLATE",
+                        "story": str(col.story or ""),
+                        "assigned_type": asgn,
+                        "focus_beam_name": "",
+                    }))
+                    col_hits += 1
+                    if col_hits >= 25 and rk >= 2:
+                        break
+
+                # جست‌وجوی تیرها
+                bm_hits = 0
+                for bid, bm in snap.beams.items():
+                    lbl = bm.label or bid
+                    st_s = bm.story or ""
+                    sec_s = bm.section_name or ""
+                    if q not in lbl.lower() and q not in bid.lower() and q not in sec_s.lower() and q not in st_s.lower():
+                        continue
+                    tag = f"{st_s}:{lbl}"
+                    hay = f"{bid} {lbl} {tag} {sec_s} {st_s}"
+                    rk = min(_rank(lbl, hay), _rank(bid, hay), _rank(tag, hay))
+                    if rk >= 99:
+                        continue
+                    asgn = str(beam_map.get(bid, "") or "")
+                    scored.append((rk + 10, {
+                        "entity_kind": "BEAM",
+                        "module_id": "floorplan",
+                        "module_fa": "تیر",
+                        "id": str(bid),
+                        "label": f"{lbl} ({bm.story})",
+                        "meta": f"تیر {bm.section_name} · {bm.pin_status} · L={round(float(bm.length_real or bm.length_geom or 0.0), 2)}m" + (f" · {asgn}" if asgn else ""),
+                        "dcr": 0.0,
+                        "is_ok": True,
+                        "page": "floorplan",
+                        "sub_tab": "",
+                        "category": "RIGID_MOMENT",
+                        "story": str(bm.story or ""),
+                        "assigned_type": asgn,
+                        "focus_beam_name": str(bid),
+                    }))
+                    bm_hits += 1
+                    if bm_hits >= 25 and rk >= 2:
+                        break
+
+                # جست‌وجوی مهاربندها
+                br_hits = 0
+                for rid, br in snap.braces.items():
+                    lbl = br.label or rid
+                    st_s = br.story or ""
+                    sec_s = br.section_name or ""
+                    if q not in lbl.lower() and q not in rid.lower() and q not in sec_s.lower() and q not in st_s.lower():
+                        continue
+                    tag = f"{st_s}:{lbl}"
+                    hay = f"{rid} {lbl} {tag} {sec_s} {st_s}"
+                    rk = min(_rank(lbl, hay), _rank(rid, hay), _rank(tag, hay))
+                    if rk >= 99:
+                        continue
+                    asgn = str(br_map.get(rid, "") or "")
+                    scored.append((rk + 10, {
+                        "entity_kind": "BRACE",
+                        "module_id": "floorplan",
+                        "module_fa": "مهاربند",
+                        "id": str(rid),
+                        "label": f"{lbl} ({br.story})",
+                        "meta": f"مهاربند {br.section_name} · L={round(float(br.length_geom or 0.0), 2)}m" + (f" · {asgn}" if asgn else ""),
+                        "dcr": 0.0,
+                        "is_ok": True,
+                        "page": "floorplan",
+                        "sub_tab": "",
+                        "category": "BRACING_GUSSET",
+                        "story": str(br.story or ""),
+                        "assigned_type": asgn,
+                        "focus_beam_name": "",
+                    }))
+                    br_hits += 1
+                    if br_hits >= 20 and rk >= 2:
+                        break
+
+            scored.sort(key=lambda x: (x[0], -float(x[1].get("dcr", 0.0) or 0.0), str(x[1].get("label", ""))))
+            out_items = [item for _, item in scored[:lim]]
+            return _ok({"query": q, "total_matches": len(scored), "items": out_items})
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # فاز ۱۰-۴: مرکز خروجی یکپارچه / بسته تحویل کارفرما (One-Click Deliverable Packager)
+    # ==========================================================================
+    def _default_deliverable_dir(self) -> str:
+        import datetime as _dt_dlv
+        import re as _re_dlv
+        proj = _re_dlv.sub(r"[^\w\-]+", "_", str(self.config.project_name or "SteelConnPro")).strip("_") or "SteelConnPro"
+        stamp = _dt_dlv.datetime.now().strftime("%Y%m%d_%H%M")
+        return str((Path("Report") / f"Deliverables_{proj}_{stamp}").resolve())
+
+    def pick_deliverable_folder(self) -> Dict[str, Any]:
+        """انتخاب پوشه خروجی بسته تحویل با دیالوگ بومی ویندوز."""
+        try:
+            folder = self._folder_dialog()
+            if not folder:
+                return _ok({"cancelled": True})
+            return _ok({"cancelled": False, "folder": str(Path(folder).resolve())})
+        except Exception as exc:
+            return _err(exc)
+
+    def open_folder_in_explorer(self, folder_path: str) -> Dict[str, Any]:
+        """باز کردن پوشه خروجی بسته تحویل در Windows Explorer / فایل‌منیجر سیستم."""
+        try:
+            import os as _os_dlv
+            import subprocess as _sp_dlv
+            p = Path(str(folder_path or "").strip())
+            if not p.exists() or not p.is_dir():
+                return _err(f"پوشه یافت نشد: {p}")
+            if sys.platform.startswith("win"):
+                _os_dlv.startfile(str(p))  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                _sp_dlv.Popen(["open", str(p)])
+            else:
+                _sp_dlv.Popen(["xdg-open", str(p)])
+            return _ok({"opened": str(p)})
+        except Exception as exc:
+            return _err(exc)
+
+    def get_deliverable_readiness(self) -> Dict[str, Any]:
+        """بررسی آمادگی تمام ۹ مدرک خروجی جهت نمایش در پنجره بسته تحویل کارفرما."""
+        try:
+            has_snap = self.snapshot is not None
+            has_any_design = any([
+                self.typ_summary, self.simple_summary, self.simple_bolted_summary,
+                self.continuous_summary, self.pz_results, self.scwb_results,
+                self.beam_bracing_results, self.stair_package, self.bom_report,
+                self.composite_floor_report, self.base_plate_summary,
+                self.column_splice_summary, self.bracing_summary,
+            ])
+            has_bp = bool(self.base_plate_summary and getattr(self.base_plate_summary, "types", None))
+            has_br = bool(self.bracing_summary and getattr(self.bracing_summary, "types", None))
+            has_cs = bool(self.column_splice_summary and getattr(self.column_splice_summary, "types", None))
+            reg = self._get_custom_types_registry()
+            ct_cnt = len(reg.types) if (reg and reg.types) else 0
+            has_ct = bool(has_snap and ct_cnt > 0)
+
+            proj = str(self.config.project_name or "SteelConnPro")
+            items = [
+                {
+                    "id": "word_full",
+                    "folder": "01_CalcBooks",
+                    "title_fa": "دفترچه محاسبات جامع پروژه (Word)",
+                    "ext": "DOCX",
+                    "filename": f"{proj}_CalcBook.docx",
+                    "ready": bool(has_any_design),
+                    "default_checked": bool(has_any_design),
+                    "detail_fa": "شامل تمام بخش‌های طراحی‌شده + جداول کنترل مبحث ۱۰ و شماتیک‌ها" if has_any_design else "ابتدا حداقل یک ماژول طراحی را اجرا کنید",
+                },
+                {
+                    "id": "excel_full",
+                    "folder": "02_Excel_BOM",
+                    "title_fa": "گزارش جامع Excel + لیستوفر BOM و شیت برش",
+                    "ext": "XLSX",
+                    "filename": f"{proj}_FullReport.xlsx",
+                    "ready": bool(has_any_design),
+                    "default_checked": bool(has_any_design),
+                    "detail_fa": "کل جداول تیپ‌بندی، کنترل‌ها، لیستوفر ورق، پیچ و خلاصه پرت" if has_any_design else "ابتدا حداقل یک ماژول طراحی را اجرا کنید",
+                },
+                {
+                    "id": "dxf_package",
+                    "folder": "03_AutoCAD_DXF",
+                    "title_fa": "پکیج کامل نقشه‌های اجرایی AutoCAD (DXF)",
+                    "ext": "DXF",
+                    "filename": "01..08_*.dxf",
+                    "ready": bool(has_snap),
+                    "default_checked": bool(has_snap),
+                    "detail_fa": "پلان‌ها، مقاطع، دیتیل اتصالات صلب/مفصلی/کف‌ستون/مهاربند و CNC" if has_snap else "ابتدا مدل ETABS یا Snapshot را بارگذاری کنید",
+                },
+                {
+                    "id": "base_plate_word",
+                    "folder": "01_CalcBooks",
+                    "title_fa": "دفترچه تخصصی طراحی کف‌ستون‌ها",
+                    "ext": "DOCX",
+                    "filename": f"{proj}_BasePlates_CalcBook.docx",
+                    "ready": has_bp,
+                    "default_checked": has_bp,
+                    "detail_fa": f"{len(self.base_plate_summary.types)} تیپ کف‌ستون آماده خروجی" if has_bp else "ماژول کف‌ستون اجرا نشده است",
+                },
+                {
+                    "id": "bracing_word",
+                    "folder": "01_CalcBooks",
+                    "title_fa": "دفترچه تخصصی مهاربندهای لرزه‌ای و گاست",
+                    "ext": "DOCX",
+                    "filename": f"{proj}_Bracing_CalcBook.docx",
+                    "ready": has_br,
+                    "default_checked": has_br,
+                    "detail_fa": f"{len(self.bracing_summary.types)} تیپ مهاربند آماده خروجی" if has_br else "ماژول مهاربند اجرا نشده است",
+                },
+                {
+                    "id": "col_splice_word",
+                    "folder": "01_CalcBooks",
+                    "title_fa": "دفترچه تخصصی وصله ستون‌ها",
+                    "ext": "DOCX",
+                    "filename": f"{proj}_ColumnSplices_CalcBook.docx",
+                    "ready": has_cs,
+                    "default_checked": has_cs,
+                    "detail_fa": f"{len(self.column_splice_summary.types)} تیپ وصله ستون آماده خروجی" if has_cs else "ماژول وصله ستون اجرا نشده است",
+                },
+                {
+                    "id": "custom_audit_word",
+                    "folder": "05_CustomTypes_Audit",
+                    "title_fa": "گزارش ممیزی تیپ‌های دستی روی پلان (Word)",
+                    "ext": "DOCX",
+                    "filename": f"{proj}_CustomTypes_Audit.docx",
+                    "ready": has_ct,
+                    "default_checked": has_ct,
+                    "detail_fa": f"{ct_cnt} تیپ دستی روی پلان آماده ممیزی" if has_ct else "تیپ دستی روی پلان تعریف نشده است",
+                },
+                {
+                    "id": "custom_audit_excel",
+                    "folder": "05_CustomTypes_Audit",
+                    "title_fa": "اکسل ممیزی و وزن اقتصادی تیپ‌های دستی",
+                    "ext": "XLSX",
+                    "filename": f"{proj}_CustomTypes_Audit.xlsx",
+                    "ready": has_ct,
+                    "default_checked": has_ct,
+                    "detail_fa": f"{ct_cnt} تیپ دستی با برآورد وزن و D/C" if has_ct else "تیپ دستی روی پلان تعریف نشده است",
+                },
+                {
+                    "id": "ifc4_bim",
+                    "folder": "04_BIM_IFC4",
+                    "title_fa": "مدل سه‌بعدی BIM استاندارد IFC4 (اختیاری)",
+                    "ext": "IFC",
+                    "filename": f"{proj}_BIM_IFC4.ifc",
+                    "ready": bool(has_snap),
+                    "default_checked": False,
+                    "detail_fa": "سازگار با Tekla Structures و Revit (زمان‌بر برای برج‌های مرتفع)" if has_snap else "ابتدا مدل را بارگذاری کنید",
+                },
+            ]
+            return _ok({
+                "project_name": proj,
+                "has_snapshot": has_snap,
+                "default_output_dir": self._default_deliverable_dir(),
+                "ready_count": sum(1 for x in items if x["ready"]),
+                "items": items,
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    def export_deliverable_step(
+        self,
+        step_id: str,
+        output_dir: str,
+        opts: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """تولید یک مدرک از بسته تحویل کارفرما در پوشه هدف بدون نیاز به دیالوگ‌های تکراری."""
+        import time as _t_dlv
+        t0 = _t_dlv.perf_counter()
+        sid = str(step_id or "").strip().lower()
+        od = dict(opts or {})
+        embed_sch = bool(od.get("embed_schematics", True))
+        grp_typ = bool(od.get("group_typical_stories", True))
+        try:
+            root_dir = Path(str(output_dir or "").strip() or self._default_deliverable_dir()).resolve()
+            root_dir.mkdir(parents=True, exist_ok=True)
+            proj = str(self.config.project_name or "SteelConnPro")
+            files_out: List[Dict[str, Any]] = []
+
+            def _rec_file(fp: Path) -> None:
+                if fp.exists() and fp.is_file():
+                    sz_kb = round(fp.stat().st_size / 1024.0, 1)
+                    try:
+                        rel = str(fp.resolve().relative_to(root_dir)).replace("\\", "/")
+                    except Exception:
+                        rel = fp.name
+                    files_out.append({"name": fp.name, "rel_path": rel, "size_kb": sz_kb})
+
+            if sid == "word_full":
+                sub = root_dir / "01_CalcBooks"
+                sub.mkdir(parents=True, exist_ok=True)
+                fpath = sub / f"{proj}_CalcBook.docx"
+                out = export_calculation_book_docx(
+                    str(fpath),
+                    project_name=proj,
+                    typ_summary=self.typ_summary,
+                    snap=self.snapshot,
+                    pz_results=self.pz_results or None,
+                    scwb_results=self.scwb_results or None,
+                    bom_report=self.bom_report,
+                    beam_bracing_results=self.beam_bracing_results or None,
+                    embed_schematics=embed_sch,
+                    params=self.config.design,
+                    stair_package=self.stair_package,
+                    simple_summary=self.simple_summary,
+                    simple_bolted_summary=self.simple_bolted_summary,
+                    continuous_summary=self.continuous_summary,
+                    composite_floor_report=self.composite_floor_report,
+                    base_plate_summary=self.base_plate_summary,
+                    column_splice_summary=self.column_splice_summary,
+                    bracing_summary=self.bracing_summary,
+                )
+                _rec_file(Path(out))
+                msg = "دفترچه محاسبات جامع Word تولید شد"
+
+            elif sid == "excel_full":
+                sub = root_dir / "02_Excel_BOM"
+                sub.mkdir(parents=True, exist_ok=True)
+                fpath = sub / f"{proj}_FullReport.xlsx"
+                out = export_full_excel_report(
+                    str(fpath),
+                    project_name=proj,
+                    typ_summary=self.typ_summary,
+                    pz_results=self.pz_results or None,
+                    continuous_summary=self.continuous_summary,
+                    beam_bracing_results=self.beam_bracing_results or None,
+                    scwb_results=self.scwb_results or None,
+                    stiffener_results=self.stiffener_results or None,
+                    stair_package=self.stair_package,
+                    simple_summary=self.simple_summary,
+                    simple_bolted_summary=self.simple_bolted_summary,
+                    bom_report=self.bom_report,
+                    composite_floor_report=self.composite_floor_report,
+                    base_plate_summary=self.base_plate_summary,
+                    column_splice_summary=self.column_splice_summary,
+                    bracing_summary=self.bracing_summary,
+                )
+                _rec_file(Path(out))
+                msg = "گزارش جامع Excel و BOM تولید شد"
+
+            elif sid == "dxf_package":
+                if self.snapshot is None:
+                    return _err("مدل بارگذاری نشده است.")
+                sub = root_dir / "03_AutoCAD_DXF"
+                sub.mkdir(parents=True, exist_ok=True)
+                dxf_opts = DXFPackageOptions(
+                    include_sections=True,
+                    include_plans=True,
+                    include_connections=True,
+                    include_simple_connections=True,
+                    include_simple_bolted=True,
+                    include_panel_zone=True,
+                    include_beam_bracing=True,
+                    include_staircase=True,
+                    include_cnc=True,
+                    group_typical_stories=grp_typ,
+                    max_framing_sheets=0,
+                )
+                res = export_dxf_package(
+                    output_dir=str(sub),
+                    project_name=proj,
+                    snap=self.snapshot,
+                    typ_summary=self.typ_summary,
+                    simple_summary=self.simple_summary,
+                    simple_bolted_summary=self.simple_bolted_summary,
+                    continuous_summary=self.continuous_summary,
+                    pz_results=self.pz_results or None,
+                    bom_report=self.bom_report,
+                    beam_bracing_results=getattr(self, "beam_bracing_results", None) or None,
+                    stair_package=self.stair_package,
+                    composite_floor_report=self.composite_floor_report,
+                    base_plate_summary=self.base_plate_summary,
+                    column_splice_summary=self.column_splice_summary,
+                    bracing_summary=self.bracing_summary,
+                    options=dxf_opts,
+                )
+                for p_dxf in sorted(sub.glob("*.dxf")):
+                    _rec_file(p_dxf)
+                rd = res.to_dict() if hasattr(res, "to_dict") else {}
+                msg = f"پکیج DXF تولید شد ({rd.get('total_sheets', len(files_out))} شیت)"
+
+            elif sid == "base_plate_word":
+                if not self.base_plate_summary:
+                    return _err("طراحی کف‌ستون اجرا نشده است.")
+                sub = root_dir / "01_CalcBooks"
+                sub.mkdir(parents=True, exist_ok=True)
+                from reports.base_plate_word import export_base_plate_word_docx
+                out = export_base_plate_word_docx(
+                    self.base_plate_summary, str(sub / f"{proj}_BasePlates_CalcBook.docx"),
+                    project_name=proj, embed_schematics=embed_sch,
+                )
+                _rec_file(Path(out))
+                msg = "دفترچه تخصصی کف‌ستون تولید شد"
+
+            elif sid == "bracing_word":
+                if not self.bracing_summary or not self.bracing_summary.types:
+                    return _err("طراحی مهاربندها اجرا نشده است.")
+                sub = root_dir / "01_CalcBooks"
+                sub.mkdir(parents=True, exist_ok=True)
+                from reports.bracing_word import export_bracing_word_docx
+                out = export_bracing_word_docx(
+                    self.bracing_summary, str(sub / f"{proj}_Bracing_CalcBook.docx"),
+                    project_name=proj, embed_schematics=embed_sch,
+                )
+                _rec_file(Path(out))
+                msg = "دفترچه تخصصی مهاربند تولید شد"
+
+            elif sid == "col_splice_word":
+                if not self.column_splice_summary or not self.column_splice_summary.types:
+                    return _err("طراحی وصله ستون اجرا نشده است.")
+                sub = root_dir / "01_CalcBooks"
+                sub.mkdir(parents=True, exist_ok=True)
+                from reports.column_splice_word import export_column_splice_word_docx
+                out = export_column_splice_word_docx(
+                    self.column_splice_summary, str(sub / f"{proj}_ColumnSplices_CalcBook.docx"),
+                    project_name=proj, embed_schematics=embed_sch,
+                )
+                _rec_file(Path(out))
+                msg = "دفترچه تخصصی وصله ستون تولید شد"
+
+            elif sid == "custom_audit_word":
+                reg = self._get_custom_types_registry()
+                if self.snapshot is None or not reg or not reg.types:
+                    return _err("تیپ دستی روی پلان تعریف نشده است.")
+                sub = root_dir / "05_CustomTypes_Audit"
+                sub.mkdir(parents=True, exist_ok=True)
+                from reports.custom_types_audit_report import export_custom_types_audit_word
+                conn_map = self.typ_summary.beam_results if self.typ_summary else None
+                out = export_custom_types_audit_word(
+                    self.snapshot, self.config.design, reg, str(sub / f"{proj}_CustomTypes_Audit.docx"),
+                    project_name=proj, conn_results=conn_map,
+                )
+                _rec_file(Path(out))
+                msg = "گزارش ممیزی Word تیپ‌های دستی تولید شد"
+
+            elif sid == "custom_audit_excel":
+                reg = self._get_custom_types_registry()
+                if self.snapshot is None or not reg or not reg.types:
+                    return _err("تیپ دستی روی پلان تعریف نشده است.")
+                sub = root_dir / "05_CustomTypes_Audit"
+                sub.mkdir(parents=True, exist_ok=True)
+                from reports.custom_types_audit_report import export_custom_types_audit_excel
+                conn_map = self.typ_summary.beam_results if self.typ_summary else None
+                out = export_custom_types_audit_excel(
+                    self.snapshot, self.config.design, reg, str(sub / f"{proj}_CustomTypes_Audit.xlsx"),
+                    project_name=proj, conn_results=conn_map,
+                )
+                _rec_file(Path(out))
+                msg = "اکسل ممیزی تیپ‌های دستی تولید شد"
+
+            elif sid == "ifc4_bim":
+                if self.snapshot is None:
+                    return _err("مدل بارگذاری نشده است.")
+                sub = root_dir / "04_BIM_IFC4"
+                sub.mkdir(parents=True, exist_ok=True)
+                ifc_opts = self._build_ifc4_options({})
+                fpath = sub / f"{proj}_BIM_IFC4.ifc"
+                export_model_to_ifc4(
+                    output_path=str(fpath),
+                    project_name=proj,
+                    snap=self.snapshot,
+                    typ_summary=self.typ_summary,
+                    simple_summary=self.simple_summary,
+                    simple_bolted_summary=self.simple_bolted_summary,
+                    pz_results=self.pz_results or None,
+                    stiffener_results=self.stiffener_results or None,
+                    gusset_results=self.gusset_results or None,
+                    bracing_summary=self.bracing_summary,
+                    beam_bracing_results=self.beam_bracing_results or None,
+                    stair_package=self.stair_package,
+                    stair_packages=self._collect_all_ready_staircases(),
+                    options=ifc_opts,
+                )
+                _rec_file(fpath)
+                msg = "مدل سه‌بعدی IFC4 تولید شد"
+
+            else:
+                return _err(f"شناسه خروجی ناشناخته: {sid}")
+
+            elapsed = round(_t_dlv.perf_counter() - t0, 2)
+            return _ok({
+                "step_id": sid,
+                "step_ok": len(files_out) > 0,
+                "files": files_out,
+                "elapsed_s": elapsed,
+                "message": msg,
+                "output_dir": str(root_dir),
+            })
+        except Exception as exc:
+            self.log.error(f"خطا در خروجی بسته تحویل ({sid}): {exc}")
+            return _err(exc)
+
+    def write_deliverable_manifest(
+        self,
+        output_dir: str,
+        step_results: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """ثبت شناسنامه JSON و فهرست متنی فارسی مدارک تحویلی در ریشه پوشه بسته تحویل."""
+        try:
+            import datetime as _dt_dlv
+            import json as _json_dlv
+            root_dir = Path(str(output_dir or "").strip() or self._default_deliverable_dir()).resolve()
+            root_dir.mkdir(parents=True, exist_ok=True)
+            steps = list(step_results or [])
+            health = self.get_project_health_summary().get("data") or {}
+            all_files: List[Dict[str, Any]] = []
+            for st in steps:
+                for f in (st.get("files") or []):
+                    all_files.append(f)
+            total_kb = round(sum(float(f.get("size_kb", 0.0) or 0.0) for f in all_files), 1)
+            manifest = {
+                "generated_at": _dt_dlv.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "project_name": str(self.config.project_name or "SteelConnPro"),
+                "output_dir": str(root_dir),
+                "files_count": len(all_files),
+                "total_size_kb": total_kb,
+                "health_summary": {
+                    "modules_active": health.get("modules_active", 0),
+                    "modules_total": health.get("modules_total", 12),
+                    "total_ng_items": health.get("total_ng_items", 0),
+                    "overall_max_dcr": health.get("overall_max_dcr", 0.0),
+                    "estimated_weight_kg": health.get("estimated_weight_kg", 0.0),
+                },
+                "steps": steps,
+                "files": all_files,
+            }
+            m_json = root_dir / "00_Deliverable_Manifest.json"
+            m_json.write_text(_json_dlv.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            lines_fa = [
+                "=" * 78,
+                f"بسته مدارک تحویلی سازه فولادی — {manifest['project_name']}",
+                f"تاریخ تولید: {manifest['generated_at']}",
+                f"وضعیت آمادگی: {manifest['health_summary']['modules_active']}/{manifest['health_summary']['modules_total']} ماژول | اقلام NG: {manifest['health_summary']['total_ng_items']} | وزن برآوردی: {manifest['health_summary']['estimated_weight_kg']} kg",
+                "=" * 78,
+                f"فهرست فایل‌های تولیدشده ({len(all_files)} فایل — مجموع {total_kb:.1f} KB):",
+            ]
+            for idx, f in enumerate(all_files, 1):
+                lines_fa.append(f"  {idx:02d}. {f.get('rel_path', f.get('name'))}  ({f.get('size_kb', 0)} KB)")
+            lines_fa.append("=" * 78)
+            m_txt = root_dir / "00_README_Deliverables.txt"
+            m_txt.write_text("\n".join(lines_fa) + "\n", encoding="utf-8")
+            self.log.info(f"📦 بسته تحویل کارفرما با {len(all_files)} فایل ({total_kb:.1f} KB) در {root_dir} آماده شد.")
+            return _ok({
+                "output_dir": str(root_dir),
+                "manifest_json": str(m_json),
+                "manifest_txt": str(m_txt),
+                "files_count": len(all_files),
+                "total_size_kb": total_kb,
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # فاز ۱۰-۵: مقایسه‌گر نسخه و وزن لحظه‌ای (Design Snapshot Compare & Pin Baseline)
+    # ==========================================================================
+    def _rigid_result_to_weight_spec(self, grp: Any, bm: Any) -> Dict[str, Any]:
+        """استخراج سریع مشخصات هندسی پایه یک تیپ صلب برای برآورد دقیق وزن اتصال."""
+        r0 = getattr(grp, "design_result", None)
+        ct = str(getattr(r0, "conn_type", getattr(grp, "conn_type", "WFP")) or "WFP").upper()
+        s = getattr(bm, "section", None)
+        bf_mm = (float(s.bf) * 1000.0) if s else 180.0
+        d_mm = (float(s.d) * 1000.0) if s else 300.0
+        fl = (getattr(r0, "flange_connection", None) or {}) if r0 else {}
+        wb = (getattr(r0, "web_connection", None) or {}) if r0 else {}
+        if ct == "WFP":
+            pt = fl.get("plate_top") or {}
+            pb = fl.get("plate_bottom") or {}
+            return {
+                "b1_mm": float(pt.get("b1_mm", bf_mm * 0.85) or bf_mm * 0.85),
+                "b2_mm": float(pt.get("b2_mm", bf_mm * 1.25) or bf_mm * 1.25),
+                "L_top_mm": float(pt.get("L_final_mm", 320.0) or 320.0),
+                "t_top_mm": float(pt.get("t_mm", 18.0) or 18.0),
+                "b3_mm": float(pb.get("b3_mm", bf_mm + 40.0) or (bf_mm + 40.0)),
+                "L_bot_mm": float(pb.get("L_final_mm", 320.0) or 320.0),
+                "t_bot_mm": float(pb.get("t_mm", 18.0) or 18.0),
+                "web_leg_mm": float(wb.get("leg_mm", 80.0) or 80.0),
+                "web_t_mm": float(wb.get("t_mm", 8.0) or 8.0),
+                "web_L_mm": float(wb.get("length_mm", max(140.0, 0.65 * d_mm)) or 220.0),
+            }
+        if ct == "BFP":
+            return {
+                "t_plate_mm": float(fl.get("plate_thickness_mm", 20.0) or 20.0),
+                "L_plate_mm": float(fl.get("plate_length_mm", 360.0) or 360.0),
+                "b_top_beam_mm": float(fl.get("top_plate_width_beam_mm", bf_mm) or bf_mm),
+                "bolt_rows": int(fl.get("bolt_rows", 4) or 4),
+                "bolt_type": str(fl.get("bolt_type", "M24") or "M24"),
+                "web_h_mm": float(wb.get("plate_height_mm", max(140.0, 0.65 * d_mm)) or 240.0),
+                "web_b_mm": float(wb.get("plate_width_mm", 120.0) or 120.0),
+                "web_t_mm": float(wb.get("plate_thickness_mm", 10.0) or 10.0),
+                "web_bolt_rows": int(wb.get("bolt_rows", 3) or 3),
+                "web_bolt_cols": int(wb.get("bolt_cols", 1) or 1),
+                "web_bolt_type": str(wb.get("bolt_type", "M20") or "M20").split("(")[0],
+            }
+        if ct == "RBS":
+            return {
+                "web_h_mm": float(wb.get("plate_height_mm", max(140.0, 0.65 * d_mm)) or 240.0),
+                "web_b_mm": float(wb.get("plate_width_mm", 115.0) or 115.0),
+                "web_t_mm": float(wb.get("plate_thickness_mm", 10.0) or 10.0),
+                "web_bolt_rows": int(wb.get("bolt_rows", 3) or 3),
+                "web_bolt_cols": int(wb.get("bolt_cols", 1) or 1),
+                "web_bolt_type": str(wb.get("bolt_type", "M20") or "M20").split("(")[0],
+            }
+        return {
+            "rows_per_side": int(fl.get("rows_per_side", 4) or 4),
+            "s_bolt_mm": float(fl.get("spacing_s_mm", 65.0) or 65.0),
+            "le_bolt_mm": float(fl.get("edge_le_mm", 35.0) or 35.0),
+            "width_top_mm": float(fl.get("width_top_mm", bf_mm) or bf_mm),
+            "tp_top_mm": float(fl.get("tp_top_mm", 16.0) or 16.0),
+            "width_bottom_each_mm": float(fl.get("width_bottom_each_mm", bf_mm * 0.4) or (bf_mm * 0.4)),
+            "tp_bottom_mm": float(fl.get("tp_bottom_mm", 12.0) or 12.0),
+            "web_splice_h_mm": float(wb.get("splice_plate_height_mm", max(140.0, 0.65 * d_mm)) or 240.0),
+            "web_splice_t_mm": float(wb.get("splice_plate_thickness_mm", 10.0) or 10.0),
+            "bolt_type": str(fl.get("bolt_type", "M22") or "M22"),
+            "web_bolt_rows": int(wb.get("bolt_rows", 3) or 3),
+            "web_bolt_cols": int(wb.get("bolt_cols", 2) or 2),
+            "web_bolt_type": str(wb.get("bolt_type", "M20") or "M20").split("(")[0],
+        }
+
+    def _estimate_typ_summary_weight_kg(self, types_list: List[Any]) -> float:
+        """برآورد سریع مجموع وزن فولاد تمام تیپ‌های صلب برای داشبورد سلامت و مقایسه نسخه."""
+        if not types_list or self.snapshot is None:
+            return 0.0
+        try:
+            from core.custom_types import CustomTypeSpec
+            from design.custom_types_optimizer import estimate_custom_type_weight
+            total_kg = 0.0
+            for g in types_list:
+                r0 = getattr(g, "design_result", None)
+                if r0 is None:
+                    continue
+                bm = self.snapshot.beams.get(getattr(g, "governing_beam_name", ""))
+                m_names = list(getattr(g, "member_names", None) or [])
+                if bm is None and m_names:
+                    bm = next((self.snapshot.beams[bn] for bn in m_names if bn in self.snapshot.beams), None)
+                if bm is None:
+                    continue
+                sp_w = self._rigid_result_to_weight_spec(g, bm)
+                ct_tmp = CustomTypeSpec(
+                    type_id=g.type_id,
+                    category="RIGID_MOMENT",
+                    sub_type=str(r0.conn_type or "WFP").upper(),
+                    spec=sp_w,
+                    member_ids=m_names,
+                )
+                w = estimate_custom_type_weight(ct_tmp, self.snapshot)
+                total_kg += float(w.get("total_weight_kg", 0.0) or 0.0)
+            return round(total_kg, 1)
+        except Exception:
+            return 0.0
+
+    def _estimate_rigid_weight_delta(
+        self,
+        grp: Any,
+        bm: Any,
+        sp_norm: Dict[str, Any],
+        ov: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """محاسبه وزن واحد، وزن کل تیپ و Δوزن قبل/بعد از ویرایش دستی در کشوی ۳بعدی."""
+        try:
+            from core.custom_types import CustomTypeSpec
+            from design.custom_types_optimizer import compare_weight_delta, estimate_custom_type_weight
+            ct_name = str(grp.design_result.conn_type or "WFP").upper()
+            m_names = list(getattr(grp, "member_names", None) or [])
+            ct_after = CustomTypeSpec(
+                type_id=grp.type_id, category="RIGID_MOMENT", sub_type=ct_name,
+                spec=dict(sp_norm), member_ids=m_names,
+            )
+            w_after = estimate_custom_type_weight(ct_after, self.snapshot)
+            if not ov:
+                w_before = w_after
+            else:
+                sp_orig = self._rigid_result_to_weight_spec(grp, bm)
+                ct_before = CustomTypeSpec(
+                    type_id=grp.type_id, category="RIGID_MOMENT", sub_type=ct_name,
+                    spec=sp_orig, member_ids=m_names,
+                )
+                w_before = estimate_custom_type_weight(ct_before, self.snapshot)
+            delta = compare_weight_delta(w_before, w_after)
+            return {
+                "unit_weight_kg": w_after["unit_weight_kg"],
+                "total_weight_kg": w_after["total_weight_kg"],
+                "multiplier": w_after["multiplier"],
+                "before_unit_kg": delta["before_unit_kg"],
+                "before_total_kg": delta["before_total_kg"],
+                "delta_unit_kg": delta["delta_unit_kg"],
+                "delta_total_kg": delta["delta_total_kg"],
+                "delta_pct": delta["delta_pct"],
+            }
+        except Exception:
+            return {
+                "unit_weight_kg": 0.0, "total_weight_kg": 0.0, "multiplier": 0,
+                "before_unit_kg": 0.0, "before_total_kg": 0.0,
+                "delta_unit_kg": 0.0, "delta_total_kg": 0.0, "delta_pct": 0.0,
+            }
+
+    def _compute_baseline_diff_from_health(self, cur_h: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """محاسبه دقیق تفاوت وضعیت فعلی پروژه با مبنای پین‌شده (در صورت وجود)."""
+        base = getattr(self, "_pinned_baseline", None)
+        if not base or not isinstance(base, dict):
+            return None
+        b_ng = int(base.get("total_ng_items", 0) or 0)
+        c_ng = int(cur_h.get("total_ng_items", 0) or 0)
+        b_wt = float(base.get("estimated_weight_kg", 0.0) or 0.0)
+        c_wt = float(cur_h.get("estimated_weight_kg", 0.0) or 0.0)
+        b_dcr = float(base.get("overall_max_dcr", 0.0) or 0.0)
+        c_dcr = float(cur_h.get("overall_max_dcr", 0.0) or 0.0)
+        d_wt = round(c_wt - b_wt, 1)
+        d_pct = round((d_wt / b_wt) * 100.0, 2) if b_wt > 1e-3 else 0.0
+
+        b_mods = {m["id"]: m for m in (base.get("modules") or [])}
+        mod_diffs: List[Dict[str, Any]] = []
+        for cm in (cur_h.get("modules") or []):
+            bm = b_mods.get(cm["id"])
+            if not bm:
+                continue
+            d_ng_m = int(cm.get("ng_count", 0)) - int(bm.get("ng_count", 0))
+            d_dcr_m = round(float(cm.get("max_dcr", 0.0)) - float(bm.get("max_dcr", 0.0)), 3)
+            d_wt_m = round(float(cm.get("weight_kg", 0.0)) - float(bm.get("weight_kg", 0.0)), 1)
+            changed = (d_ng_m != 0) or (abs(d_dcr_m) >= 0.002) or (abs(d_wt_m) >= 0.5) or (bool(cm.get("ran")) != bool(bm.get("ran")))
+            if not changed:
+                continue
+            if d_ng_m < 0 or (d_ng_m == 0 and d_dcr_m < -0.002) or (d_ng_m == 0 and abs(d_dcr_m) < 0.002 and d_wt_m < -0.5):
+                tag = "IMPROVED"
+            elif d_ng_m > 0 or d_dcr_m > 0.002:
+                tag = "REGRESSED"
+            else:
+                tag = "CHANGED"
+            mod_diffs.append({
+                "id": cm["id"],
+                "title_fa": cm.get("title_fa", cm["id"]),
+                "status_tag": tag,
+                "before_ng": int(bm.get("ng_count", 0)),
+                "after_ng": int(cm.get("ng_count", 0)),
+                "delta_ng": d_ng_m,
+                "before_dcr": round(float(bm.get("max_dcr", 0.0)), 3),
+                "after_dcr": round(float(cm.get("max_dcr", 0.0)), 3),
+                "delta_dcr": d_dcr_m,
+                "before_weight_kg": round(float(bm.get("weight_kg", 0.0)), 1),
+                "after_weight_kg": round(float(cm.get("weight_kg", 0.0)), 1),
+                "delta_weight_kg": d_wt_m,
+            })
+
+        return {
+            "has_baseline": True,
+            "label": str(base.get("label", "مبنای پین‌شده")),
+            "pinned_at": str(base.get("pinned_at", "")),
+            "before_ng": b_ng,
+            "after_ng": c_ng,
+            "delta_ng": c_ng - b_ng,
+            "before_max_dcr": round(b_dcr, 3),
+            "after_max_dcr": round(c_dcr, 3),
+            "delta_max_dcr": round(c_dcr - b_dcr, 3),
+            "before_weight_kg": round(b_wt, 1),
+            "after_weight_kg": round(c_wt, 1),
+            "delta_weight_kg": d_wt,
+            "delta_weight_pct": d_pct,
+            "changed_modules_count": len(mod_diffs),
+            "module_diffs": mod_diffs,
+        }
+
+    def pin_project_baseline(self, label: str = "") -> Dict[str, Any]:
+        """ثبت تصویر لحظه‌ای کل ۱۲ ماژول (OK/NG، D/C، وزن فولاد) به‌عنوان مبنای مقایسه نسخه."""
+        try:
+            import datetime as _dt_bl
+            h_res = self.get_project_health_summary()
+            if not h_res.get("ok"):
+                return h_res
+            hd = dict(h_res["data"])
+            hd.pop("baseline_diff", None)
+            now_s = _dt_bl.datetime.now().strftime("%H:%M:%S")
+            lbl = str(label or "").strip() or f"مبنای مقایسه ({now_s})"
+            self._pinned_baseline = {
+                "label": lbl,
+                "pinned_at": now_s,
+                "modules_active": hd.get("modules_active", 0),
+                "total_ng_items": hd.get("total_ng_items", 0),
+                "overall_max_dcr": hd.get("overall_max_dcr", 0.0),
+                "estimated_weight_kg": hd.get("estimated_weight_kg", 0.0),
+                "modules": [dict(m) for m in (hd.get("modules") or [])],
+            }
+            self.log.info(
+                f"📌 مبنای مقایسه ثبت شد: {lbl} | NG={self._pinned_baseline['total_ng_items']} | "
+                f"Max D/C={self._pinned_baseline['overall_max_dcr']} | Weight={self._pinned_baseline['estimated_weight_kg']} kg"
+            )
+            return _ok({
+                "pinned": True,
+                "label": lbl,
+                "pinned_at": now_s,
+                "health": self.get_project_health_summary().get("data"),
+            })
+        except Exception as exc:
+            return _err(exc)
+
+    def get_project_baseline_diff(self) -> Dict[str, Any]:
+        """دریافت گزارش مقایسه وضعیت فعلی پروژه نسبت به مبنای پین‌شده."""
+        try:
+            h_res = self.get_project_health_summary()
+            if not h_res.get("ok"):
+                return h_res
+            diff = h_res["data"].get("baseline_diff")
+            if not diff:
+                return _ok({"has_baseline": False})
+            return _ok(diff)
+        except Exception as exc:
+            return _err(exc)
+
+    def clear_project_baseline(self) -> Dict[str, Any]:
+        """حذف مبنای مقایسه پین‌شده."""
+        self._pinned_baseline = None
+        return _ok({"cleared": True, "health": self.get_project_health_summary().get("data")})

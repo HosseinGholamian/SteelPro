@@ -670,6 +670,7 @@ window.SimpleUI = (() => {
 
   return {
     runDesign,
+    applyData: _applySummary,
     renderTypesTable,
     selectType,
     toggleMerge,

@@ -388,6 +388,7 @@ window.CadWorkbench = (() => {
     if ($('railBtnExplorer')) $('railBtnExplorer').classList.add('active');
     if ($('railBtnStories')) $('railBtnStories').classList.remove('active');
     setEtabsSplitMode('both');
+    if (window.UXPro && typeof UXPro.resetSplitPanes === 'function') UXPro.resetSplitPanes();
     openPage('connect');
     if (window.App && App.toast) App.toast('↺ چیدمان محیط کار و تم به حالت پیش‌فرض بازنشانی شد.', 'info');
   }

@@ -224,5 +224,14 @@ window.ContinuousUI = (() => {
     if (d && !d.cancelled && d.path) _toast(`✔ فایل DXF ذخیره شد (${d.sheets || 1} شیت): ` + d.path);
   }
 
-  return { runDesign, renderTypesTable, selectType, applyCustomEdit, exportWord, exportExcel, exportDXF };
+  function applyData(data) {
+    if (!data) return;
+    st.summary = data;
+    st.types = data.types || [];
+    _renderKPIs();
+    renderTypesTable();
+    if (st.types.length > 0) selectType(st.types[0].type_id);
+  }
+
+  return { runDesign, applyData, renderTypesTable, selectType, applyCustomEdit, exportWord, exportExcel, exportDXF };
 })();

@@ -131,6 +131,8 @@ window.ProjectHealthUI = (() => {
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             <button id="phBtnRunAll" class="btn btn-sm btn-success" onclick="ProjectHealthUI.runAllPipeline()" title="اجرای خودکار و پی‌درپی کل ۱۱ ماژول طراحی و کنترل پروژه">🚀 اجرای یک‌کلیکه کل طراحی‌ها</button>
+            <button class="btn btn-sm btn-primary" onclick="ProjectHealthUI.close();if(window.DeliverablesUI)DeliverablesUI.open()" title="تولید یکجای کل دفترچه‌ها، اکسل و DXF (Ctrl+E)">📦 بسته تحویل</button>
+            <button id="phBtnPin" class="btn btn-sm btn-outline" onclick="ProjectHealthUI.pinBaseline()" title="ثبت وضعیت فعلی به‌عنوان مبنای مقایسه قبل/بعد (Design Snapshot Compare)">📌 پین مبنا</button>
             <button class="btn btn-sm btn-outline" onclick="ProjectHealthUI.refresh(true)">🔄 بروزرسانی</button>
             <button class="btn btn-sm btn-outline" onclick="ProjectHealthUI.close()">✕ بستن (ESC)</button>
           </div>
@@ -271,7 +273,54 @@ window.ProjectHealthUI = (() => {
       ? '<div class="ph-all-ok">✔ در تمام ماژول‌های اجراشده هیچ مورد NG بحرانی ثبت نشده است.</div>'
       : '<div class="ph-all-idle">روی «🚀 اجرای یک‌کلیکه کل طراحی‌ها» بزنید یا روی هر کارت کلیک کنید تا وضعیت کل پروژه به‌روز شود.</div>');
 
-    body.innerHTML = `${kpisHtml}<div class="ph-grid">${cardsHtml}</div>${hotspotsHtml}`;
+    const bdiff = d.baseline_diff;
+    let diffHtml = '';
+    if ($('phBtnPin')) {
+      $('phBtnPin').textContent = (bdiff && bdiff.has_baseline) ? '📌 ثبت مبنای جدید' : '📌 پین مبنا';
+    }
+    if (bdiff && bdiff.has_baseline) {
+      const ngD = Number(bdiff.delta_ng || 0);
+      const wtD = Number(bdiff.delta_weight_kg || 0);
+      const dcrD = Number(bdiff.delta_max_dcr || 0);
+      const fmtSign = (n, suf = '') => `${n > 0 ? '+' : ''}${n}${suf}`;
+      const ngCol = ngD < 0 ? 'var(--success,#22c55e)' : (ngD > 0 ? 'var(--danger,#ef4444)' : 'var(--muted)');
+      const wtCol = wtD < -0.5 ? 'var(--success,#22c55e)' : (wtD > 0.5 ? 'var(--warn,#f59e0b)' : 'var(--muted)');
+      const dcrCol = dcrD < -0.002 ? 'var(--success,#22c55e)' : (dcrD > 0.002 ? 'var(--danger,#ef4444)' : 'var(--muted)');
+      const rowsDiff = (bdiff.module_diffs || []).map((md) => {
+        const badge = md.status_tag === 'IMPROVED'
+          ? '<span class="pill ok" style="font-size:9.5px;">بهبود ✔</span>'
+          : (md.status_tag === 'REGRESSED' ? '<span class="pill bad" style="font-size:9.5px;">افت ✖</span>' : '<span class="pill info" style="font-size:9.5px;">تغییر</span>');
+        return `<tr>
+          <td>${md.title_fa}</td>
+          <td class="num ltr">${md.before_ng} → <b>${md.after_ng}</b> (${fmtSign(md.delta_ng)})</td>
+          <td class="num ltr">${md.before_dcr.toFixed(3)} → <b>${md.after_dcr.toFixed(3)}</b> (${fmtSign(md.delta_dcr.toFixed(3))})</td>
+          <td class="num ltr">${_fmtWeight(md.before_weight_kg)} → <b>${_fmtWeight(md.after_weight_kg)}</b> (${fmtSign(md.delta_weight_kg, ' kg')})</td>
+          <td>${badge}</td>
+        </tr>`;
+      }).join('');
+
+      diffHtml = `
+        <div class="ph-diff-box">
+          <div class="ph-diff-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>⚖️ مقایسه با مبنا: ${bdiff.label}</strong>
+              <span class="pill info ltr" style="font-size:10px;">ΔNG: <b style="color:${ngCol};">${fmtSign(ngD)}</b></span>
+              <span class="pill info ltr" style="font-size:10px;">ΔMax D/C: <b style="color:${dcrCol};">${fmtSign(dcrD.toFixed(3))}</b></span>
+              <span class="pill info ltr" style="font-size:10px;">Δوزن کل: <b style="color:${wtCol};">${fmtSign(wtD, ' kg')} (${fmtSign(bdiff.delta_weight_pct, '%')})</b></span>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline" onclick="ProjectHealthUI.clearBaseline()">✕ حذف مبنا</button>
+          </div>
+          ${rowsDiff ? `<div class="table-wrap" style="max-height:150px;margin-top:6px;">
+            <table>
+              <thead><tr><th>ماژول تغییریافته</th><th>اقلام NG</th><th>Max D/C</th><th>وزن فولاد</th><th>نتیجه</th></tr></thead>
+              <tbody>${rowsDiff}</tbody>
+            </table>
+          </div>` : '<div style="font-size:11px;color:var(--muted);margin-top:4px;">هنوز تغییری نسبت به مبنای ثبت‌شده ایجاد نشده است؛ پس از هر ویرایش دستی، Auto-Fix یا تغییر اتصال، تفاوت اینجا ثبت می‌شود.</div>'}
+        </div>
+      `;
+    }
+
+    body.innerHTML = `${kpisHtml}${diffHtml}<div class="ph-grid">${cardsHtml}</div>${hotspotsHtml}`;
   }
 
   function cancelPipeline() {
@@ -325,6 +374,27 @@ window.ProjectHealthUI = (() => {
           if (d.step_ok) {
             okCnt += 1;
             logLines.push(`<div style="color:var(--success);">✔ ${st.title} (${d.elapsed_s}s) — ${d.message}</div>`);
+            // همگام‌سازی فوری جدول و KPI صفحه مربوطه تا کلیک روی Hotspot یا بازکردن صفحه کاملاً پر باشد!
+            try {
+              const p = d.payload;
+              if (p) {
+                if ((st.id === 'rigid' || st.id === 'scwb' || st.id === 'panel_zone' || st.id === 'beam_bracing' || st.id === 'bom') && window.App && App.hydratePipelineData) {
+                  App.hydratePipelineData(st.id, p);
+                } else if (st.id === 'simple_welded' && window.SimpleUI && SimpleUI.applyData) {
+                  SimpleUI.applyData(p);
+                } else if (st.id === 'simple_bolted' && window.SimpleBoltedUI && SimpleBoltedUI.applyData) {
+                  SimpleBoltedUI.applyData(p);
+                } else if (st.id === 'continuous' && window.ContinuousUI && ContinuousUI.applyData) {
+                  ContinuousUI.applyData(p);
+                } else if (st.id === 'bracing' && window.BracingUI && BracingUI.applyData) {
+                  BracingUI.applyData(p);
+                } else if (st.id === 'base_plate' && window.BasePlateUI && BasePlateUI.onPageOpen) {
+                  BasePlateUI.onPageOpen();
+                } else if (st.id === 'col_splice' && window.ColumnSpliceUI && ColumnSpliceUI.onPageOpen) {
+                  ColumnSpliceUI.onPageOpen();
+                }
+              }
+            } catch (_he) {}
           } else {
             logLines.push(`<div style="color:var(--warn);">⚠ ${st.title} (${d.elapsed_s}s) — ${d.message}</div>`);
           }
@@ -349,6 +419,38 @@ window.ProjectHealthUI = (() => {
       _pipeRunning = false;
       if (runBtn) { runBtn.disabled = false; runBtn.textContent = '🚀 اجرای یک‌کلیکه کل طراحی‌ها'; }
     }
+  }
+
+  async function pinBaseline(customLabel = '') {
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.pin_project_baseline) return null;
+    try {
+      const r = await window.pywebview.api.pin_project_baseline(customLabel || '');
+      if (r && r.ok && r.data) {
+        if (r.data.health) {
+          _lastData = r.data.health;
+          _updateTopPill(_lastData);
+          _updateSidebarBadges(_lastData);
+          if (_modalOpen) _renderModal(_lastData);
+        }
+        if (window.App && App.toast) App.toast(`📌 مبنای مقایسه ثبت شد: ${r.data.label}`, 'ok');
+        return r.data;
+      }
+    } catch (e) {
+      if (window.App && App.toast) App.toast(String(e), 'err');
+    }
+    return null;
+  }
+
+  async function clearBaseline() {
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.clear_project_baseline) return;
+    try {
+      const r = await window.pywebview.api.clear_project_baseline();
+      if (r && r.ok && r.data && r.data.health) {
+        _lastData = r.data.health;
+        if (_modalOpen) _renderModal(_lastData);
+        if (window.App && App.toast) App.toast('مبنای مقایسه حذف شد.', 'info');
+      }
+    } catch (_e) {}
   }
 
   async function openAndRunAll() {
@@ -432,5 +534,7 @@ window.ProjectHealthUI = (() => {
     runAllPipeline,
     cancelPipeline,
     openAndRunAll,
+    pinBaseline,
+    clearBaseline,
   };
 })();

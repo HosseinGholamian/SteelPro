@@ -106,6 +106,8 @@ window.App = (() => {
         if (key === 'standalone' && window.StandaloneUI) StandaloneUI.onPageOpen();
         if (key === 'custom-types' && window.CustomTypesUI) CustomTypesUI.onPageOpen();
         if (window.CadWorkbench) CadWorkbench.syncNavUI(key);
+        if (window.UXPro && typeof UXPro.updateBreadcrumb === 'function') UXPro.updateBreadcrumb(key);
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
       });
     });
   }
@@ -120,9 +122,17 @@ window.App = (() => {
       target.classList.add('active');
       target.style.display = (paneId === 'des-rigid' || paneId === 'des-simple' || paneId === 'des-bolted' || paneId === 'des-continuous') ? 'flex' : 'block';
     }
+    if (window.UXPro && typeof UXPro.updateBreadcrumb === 'function') {
+      UXPro.updateBreadcrumb(null, btn ? btn.textContent.trim() : '');
+    }
+    setTimeout(() => window.dispatchEvent(new Event('resize')), 45);
   }
 
-  function toggleTheme() { document.body.classList.toggle('light'); if (window.Building3D) Building3D.syncTheme(); }
+  function toggleTheme() {
+    if (window.CadWorkbench && typeof CadWorkbench.toggleThemeMode === 'function') { CadWorkbench.toggleThemeMode(); return; }
+    document.body.classList.toggle('light');
+    if (window.Building3D) Building3D.syncTheme();
+  }
   function toggleLogDock() { $('logDock').classList.toggle('collapsed'); }
 
   async function pollLogs() {
@@ -1901,6 +1911,51 @@ window.App = (() => {
     }
   }
 
+  function hydratePipelineData(stepId, d) {
+    if (!d) return;
+    if (stepId === 'rigid') {
+      updateDesignResults(d);
+    } else if (stepId === 'scwb') {
+      state.scwbRows = d.rows || [];
+      if ($('kpiScwbTotal')) $('kpiScwbTotal').textContent = d.total;
+      if ($('kpiScwbPass')) $('kpiScwbPass').textContent = d.passed;
+      if ($('kpiScwbFail')) $('kpiScwbFail').textContent = d.failed;
+      renderScwbTable();
+      if (state.scwbRows.length) selectScwbRow(state.scwbRows[0].joint_name);
+    } else if (stepId === 'panel_zone') {
+      state.pzRows = d.rows || [];
+      if ($('kpiPzTotal')) $('kpiPzTotal').textContent = d.total;
+      if ($('kpiPzDp')) $('kpiPzDp').textContent = d.need_doubler;
+      if ($('kpiPzCp')) $('kpiPzCp').textContent = d.need_continuity;
+      renderPzTable();
+      if (state.pzRows.length) selectPzRow(state.pzRows[0].joint_name);
+    } else if (stepId === 'beam_bracing') {
+      state.fbRows = d.rows || [];
+      if ($('kpiFbTot')) $('kpiFbTot').textContent = d.total;
+      if ($('kpiFbNeed')) $('kpiFbNeed').textContent = d.need_count;
+      if ($('kpiFbQty')) $('kpiFbQty').textContent = d.total_braces_qty;
+      if ($('kpiFbOk')) $('kpiFbOk').textContent = d.passed;
+      renderBeamBracingTable();
+      if (state.fbRows.length) selectBeamBracingRow(state.fbRows[0].beam_name);
+    } else if (stepId === 'bom' && d.summary) {
+      state.bomData = d;
+      if ($('kpiBomSheets')) $('kpiBomSheets').textContent = d.summary.total_sheets.toLocaleString();
+      if ($('kpiBomNet')) $('kpiBomNet').textContent = d.summary.total_net_plate_kg.toLocaleString();
+      if ($('kpiBomGross')) $('kpiBomGross').textContent = d.summary.total_gross_plate_kg.toLocaleString();
+      if ($('kpiBomWaste')) $('kpiBomWaste').textContent = d.summary.overall_waste_pct + '%';
+      if ($('kpiBomBolts')) $('kpiBomBolts').textContent = d.summary.total_bolts.toLocaleString();
+      if ($('tblBomThickBody') && Array.isArray(d.thickness_rows)) {
+        $('tblBomThickBody').innerHTML = d.thickness_rows.map((r) => `<tr onclick="App.jumpToCutThick(${r.thickness_mm})">
+          <td class="num" style="font-weight:700;">${r.thickness_mm} mm</td>
+          <td class="num">${r.total_pieces}</td><td class="num">${r.sheets_required}</td>
+          <td class="num">${r.net_weight_kg.toLocaleString()}</td><td class="num">${r.gross_weight_kg.toLocaleString()}</td>
+          <td class="num">${r.waste_pct > 30 ? `<span class="pill bad">${r.waste_pct}%</span>` : `<span class="pill ok">${r.waste_pct}%</span>`}</td>
+        </tr>`).join('');
+      }
+      renderBomPiecesTable();
+    }
+  }
+
   window.addEventListener('pywebviewready', boot);
 
   return {
@@ -1911,7 +1966,7 @@ window.App = (() => {
     loadPreprocessorCatalog, renderCatalogGroup, clickCatalogItem, toggleGroupAll,
     previewCustomSection, addCustomSection, clearSelectedSections, injectSections,
     previewCombos, injectCombos, previewCloner, executeCloner,
-    runDesign, updateDesignResults, renderTypesTable, toggleMerge, selectType, mergeSelectedTypes, optimizeWaste,
+    runDesign, updateDesignResults, hydratePipelineData, renderTypesTable, toggleMerge, selectType, mergeSelectedTypes, optimizeWaste,
     loadFloorPlan, renderFloorPlan, resetPlanZoom, refreshFloorPlanIfLoaded, locateTypeOnPlan, locateRigidTypeById, locateSelectedRigidOnPlan, overrideSelectedRigidType, clearPlanHighlight, focusPlanInstance, jumpHighlightStory,
     runSCWB, renderScwbTable, selectScwbRow,
     runPanelZone, renderPzTable, selectPzRow,

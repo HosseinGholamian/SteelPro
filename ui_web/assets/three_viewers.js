@@ -1271,7 +1271,10 @@ function _buildFlyBrace3D(item) {
     return `
       <div class="edit-drawer-head">
         <span>✏️ ویرایش دستی ابعاد اتصال</span>
-        <span class="pill ok vp-ed-status" style="font-size:10px;">فعال (فاز ۹-۲)</span>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button type="button" class="btn btn-sm btn-outline vp-ed-pin" style="padding:1px 6px;font-size:10px;" title="پین کردن وضعیت فعلی به‌عنوان مبنای مقایسه D/C و وزن">📌</button>
+          <span class="pill ok vp-ed-status" style="font-size:10px;">فعال</span>
+        </div>
       </div>
       <div class="edit-drawer-note" style="color:var(--text);background:rgba(14,165,233,0.10);border-color:rgba(14,165,233,0.35);">
         تغییر هر عدد بلافاصله روی مدل ۳بعدی اعمال می‌شود؛ برای کنترل آیین‌نامه‌ای روی «کنترل مجدد» بزنید.
@@ -1917,15 +1920,40 @@ function _buildFlyBrace3D(item) {
           this._render2DSvg();
         }
       };
-      this.editDrawer.querySelectorAll('.vp-ed-inp').forEach((inp) => {
-        inp.addEventListener('change', applyLive3D);
-      });
       const btnChk = this.editDrawer.querySelector('.vp-ed-check');
       const btnSave = this.editDrawer.querySelector('.vp-ed-save');
       const btnRst = this.editDrawer.querySelector('.vp-ed-reset');
+      const btnPin = this.editDrawer.querySelector('.vp-ed-pin');
       const resBox = this.editDrawer.querySelector('.vp-ed-result');
       const stPill = this.editDrawer.querySelector('.vp-ed-status');
-      const origDcr = Number(this._origDrawerData && this._origDrawerData.design && this._origDrawerData.design.max_dcr || 0);
+      let refDcr = Number(this._origDrawerData && this._origDrawerData.design && this._origDrawerData.design.max_dcr || 0);
+      let refTotalWt = null;
+      let lastCheckData = null;
+      if (btnPin) {
+        btnPin.onclick = () => {
+          if (lastCheckData) {
+            refDcr = Number(lastCheckData.max_dcr || refDcr);
+            if (lastCheckData.weight && Number(lastCheckData.weight.total_weight_kg) > 0) {
+              refTotalWt = Number(lastCheckData.weight.total_weight_kg);
+            }
+            btnPin.classList.add('ux-btn-dirty');
+            if (window.App && App.toast) App.toast(`📌 مبنای مقایسه کشوی ۳بعدی ثبت شد (D/C=${refDcr.toFixed(3)})`, 'info');
+          } else {
+            if (window.App && App.toast) App.toast('ابتدا یک بار «کنترل مجدد» را بزنید تا مبنا پین شود.', 'warn');
+          }
+        };
+      }
+      const setDrawerDirty = (dirty) => {
+        if (btnSave) {
+          btnSave.classList.toggle('ux-btn-dirty', dirty);
+          if (!btnSave.disabled) btnSave.textContent = dirty ? '● ذخیره روی تیپ' : '💾 ذخیره روی تیپ';
+        }
+        if (window.UXPro && typeof UXPro.setDirty === 'function') UXPro.setDirty(dirty, 'کشوی ۳بعدی اتصال');
+      };
+      this.editDrawer.querySelectorAll('.vp-ed-inp').forEach((inp) => {
+        inp.addEventListener('input', () => setDrawerDirty(true));
+        inp.addEventListener('change', () => { setDrawerDirty(true); applyLive3D(); });
+      });
 
       if (btnChk) {
         btnChk.onclick = async () => {
@@ -1944,16 +1972,28 @@ function _buildFlyBrace3D(item) {
               if (resBox) { resBox.style.display = 'block'; resBox.innerHTML = `<span style="color:#f87171;">✖ ${(resp && resp.error) || 'خطا در کنترل مجدد'}</span>`; }
             } else {
               const d = resp.data;
-              const deltaTxt = origDcr > 0
-                ? `<span class="ltr" style="color:${d.max_dcr <= origDcr ? '#4ade80' : '#fbbf24'};">(${origDcr.toFixed(3)} → ${Number(d.max_dcr).toFixed(3)})</span>`
+              lastCheckData = d;
+              const deltaTxt = refDcr > 0
+                ? `<span class="ltr" style="color:${d.max_dcr <= refDcr ? 'var(--success,#22c55e)' : 'var(--warn,#f59e0b)'};">(${refDcr.toFixed(3)} → ${Number(d.max_dcr).toFixed(3)})</span>`
                 : '';
+              let wtHtml = '';
+              if (d.weight && Number(d.weight.total_weight_kg) > 0) {
+                const wAfter = Number(d.weight.total_weight_kg);
+                const wRef = (refTotalWt !== null) ? refTotalWt : Number(d.weight.before_total_kg || wAfter);
+                const dW = Math.round((wAfter - wRef) * 10) / 10;
+                const dPct = wRef > 0 ? Math.round((dW / wRef) * 1000) / 10 : 0;
+                const wCol = dW < -0.5 ? 'var(--success,#22c55e)' : (dW > 0.5 ? 'var(--warn,#f59e0b)' : 'var(--muted)');
+                const sgn = dW > 0 ? '+' : '';
+                const mCnt = Number(d.member_count || 0);
+                wtHtml = `<br/><span style="color:var(--muted);">⚖️ وزن تیپ${mCnt ? ` (${mCnt} تیر)` : ''}: <b class="ltr">${wAfter.toLocaleString()} kg</b> <span class="ltr" style="color:${wCol};font-weight:700;">(${sgn}${dW} kg / ${sgn}${dPct}%)</span></span>`;
+              }
               if (stPill) {
                 stPill.className = 'pill ' + (d.is_ok ? 'ok' : 'bad') + ' vp-ed-status';
                 stPill.textContent = `${d.is_ok ? '✔ OK' : '✖ NG'} | D/C=${d.max_dcr}`;
               }
               if (resBox) {
                 resBox.style.display = 'block';
-                resBox.innerHTML = `<strong style="color:${d.is_ok ? '#4ade80' : '#f87171'};">${d.is_ok ? '✔ قبول' : '✖ نیازمند اصلاح'} — D/C = ${d.max_dcr}</strong> ${deltaTxt}<br/><span style="color:var(--muted);">حاکم: ${d.governing_check || '-'}</span>`;
+                resBox.innerHTML = `<strong style="color:${d.is_ok ? 'var(--success,#22c55e)' : 'var(--danger,#ef4444)'};">${d.is_ok ? '✔ قبول' : '✖ نیازمند اصلاح'} — D/C = ${d.max_dcr}</strong> ${deltaTxt}${wtHtml}<br/><span style="color:var(--muted);">حاکم: ${d.governing_check || '-'}</span>`;
               }
               const tbl = document.getElementById('tblChecksBody');
               if (tbl && Array.isArray(d.checks)) {
@@ -1991,6 +2031,7 @@ function _buildFlyBrace3D(item) {
               if (window.App && App.toast) App.toast(errMsg, 'err');
             } else {
               const d = resp.data;
+              setDrawerDirty(false);
               if (window.App && App.toast) {
                 App.toast(`💾 ابعاد دستی تیپ ${tid} ذخیره شد (D/C: ${d.before_dcr} → ${d.after_dcr})`, d.is_ok ? 'ok' : 'warn');
               }
@@ -2008,6 +2049,7 @@ function _buildFlyBrace3D(item) {
       }
       if (btnRst) {
         btnRst.onclick = () => {
+          setDrawerDirty(false);
           if (!this._origDrawerData) return;
           this._currentData = JSON.parse(JSON.stringify(this._origDrawerData));
           this.editDrawer.innerHTML = _buildEditDrawerHTML(this._currentData);

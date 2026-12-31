@@ -304,7 +304,7 @@ window.SimpleBoltedUI = (() => {
   }
 
   return {
-    runDesign, renderTypesTable, toggleMerge, selectType,
+    runDesign, applyData: _applySummary, renderTypesTable, toggleMerge, selectType,
     overrideSelectedType, splitFailedSelected, mergeSelected, locateOnPlan,
     setBottomViewMode, exportWord, exportExcel, exportDXF,
   };
