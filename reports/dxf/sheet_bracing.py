@@ -107,7 +107,7 @@ def _draw_one_bracing_panel(
                     sb = s0 + (35.0 + k * (Lconn / max(1, nr - 1))) * sc
                     for soff in (-hw * 0.55, hw * 0.55):
                         msp.add_circle((cx + dx * sb + nx * soff, cy + dy * sb + ny * soff), radius=10.0 * sc, dxfattribs={"layer": "S-BOLT"})
-        add_linear_dim(msp, (cx - top_h, cy + db), (cx + top_h, cy + db), distance=110.0, angle=0.0, text_override=f"Lb={Lb:.0f}")
+        add_linear_dim(msp, (cx - top_h, cy + db), (cx + top_h, cy + db), distance=110.0, angle=0.0, override_text=f"Lb={Lb:.0f}")
         add_fillet_weld_symbol(msp, (cx + top_h * 0.45, cy), dir_x=1.0, dir_y=-1.0, aw_mm=float(r.aw_beam_mm or 8.0))
         add_leader_callout(msp, (cx, cy - hg * 0.65), (cx + top_h + 120.0, cy - hg * 0.72), 360.0, f"GUSSET PL{tg:.0f} ({r.plate_steel}) | 2t={cl2t:.0f}")
     else:
@@ -194,11 +194,11 @@ def _draw_one_bracing_panel(
 
         if topo != "COL_ONLY" and Lb > 10.0:
             add_fillet_weld_symbol(msp, (x0 + 0.5 * Lb_s, y0), dir_x=1.0, dir_y=-1.0, aw_mm=float(r.aw_beam_mm or 10.0))
-            add_linear_dim(msp, (x0, y0), (x0 + Lb_s, y0), distance=-90.0, angle=0.0, text_override=f"Lb={Lb:.0f}")
+            add_linear_dim(msp, (x0, y0), (x0 + Lb_s, y0), distance=-90.0, angle=0.0, override_text=f"Lb={Lb:.0f}")
         if Lc > 10.0:
             y_c_top = (y0 + 0.5 * Lc_s) if topo == "COL_ONLY" else y0
             y_c_bot = (y0 - 0.5 * Lc_s) if topo == "COL_ONLY" else (y0 - Lc_s)
-            add_linear_dim(msp, (x0, y_c_bot), (x0, y_c_top), distance=-110.0, angle=90.0, text_override=f"Lc={Lc:.0f}")
+            add_linear_dim(msp, (x0, y_c_bot), (x0, y_c_top), distance=-110.0, angle=90.0, override_text=f"Lc={Lc:.0f}")
             if str(r.gusset_to_col_method).upper() == "WELDED":
                 add_fillet_weld_symbol(msp, (x0, 0.5 * (y_c_top + y_c_bot)), dir_x=-1.0, dir_y=-1.0, aw_mm=float(r.aw_col_mm or 8.0))
 

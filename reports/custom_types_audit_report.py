@@ -47,6 +47,10 @@ def _member_label_and_demand(cat: str, m: Dict[str, Any]) -> Tuple[str, str]:
         lbl = f"{m.get('col_label', '-')} ({m.get('story', '')}) [{m.get('section', '')}]"
         dem = f"Req db X/Y={m.get('req_db_xy', '-')} | cp={m.get('req_cp', 0)}mm"
         return lbl, dem
+    if cat == "BRACING_GUSSET":
+        lbl = f"{m.get('brace_label', m.get('brace_name', '-'))} ({m.get('story', '')}) [{m.get('section', '')}]"
+        dem = f"T={m.get('T_kN', 0)} / C={m.get('C_kN', 0)} kN | PL{m.get('t_g_mm', 0)}mm ({m.get('topology', '')})"
+        return lbl, dem
     lbl = f"{m.get('pair', m.get('crossing_id', '-'))} ({m.get('story', '')})"
     dem = f"Mu={m.get('mu_kNm', 0)} kN·m | Vu={m.get('vu_kN', 0)} kN"
     return lbl, dem
@@ -90,11 +94,12 @@ def export_custom_types_audit_word(
                 ["وضعیت قبولی تیپ‌ها", f"قبول (OK): {batch['ok_types']}  |  نیاز به اصلاح (NG): {batch['ng_types']}  |  خطا: {batch['error_types']}"],
                 ["آمار تک‌تک اعضای کنترل‌شده", f"{batch['total_members_ok']} قبول از {batch['total_members_checked']} عضو/گره (مردود: {batch['total_members_ng']})"],
                 ["حداکثر نسبت تنش (Max D/C کل)", f"{batch['overall_max_dcr']:.3f}  ({'✔ کل تیپ‌ها قبول' if batch['all_ok'] else '⚠ نیازمند بازنگری'})"],
+                ["برآورد کل وزن فولاد اتصالات دستی", f"{batch.get('grand_total_weight_kg', 0.0):,.1f} kg  ({batch.get('grand_total_weight_kg', 0.0) / 1000.0:.2f} تن)"],
             ],
         )
 
-        # ۲) جدول تفکیک ۷ خانواده
-        b.add_h("۲. پوشش و وضعیت ممیزی به تفکیک ۷ خانواده اتصال", level=2, size=12.5)
+        # ۲) جدول تفکیک ۸ خانواده
+        b.add_h("۲. پوشش، وزن و وضعیت ممیزی به تفکیک ۸ خانواده اتصال", level=2, size=12.5)
         cat_rows: List[List[str]] = []
         for cs in batch["category_breakdown"]:
             st_txt = "OK" if (cs["checked_types"] > 0 and cs["ng_types"] == 0 and cs["error_types"] == 0) else (
@@ -106,17 +111,18 @@ def export_custom_types_audit_word(
                 str(cs["member_count"]),
                 str(cs["ok_types"]),
                 str(cs["ng_types"] + cs["error_types"]),
+                f"{float(cs.get('total_weight_kg', 0.0)):,.1f}",
                 f"{cs['max_dcr']:.3f}" if cs["checked_types"] > 0 else "-",
                 st_txt,
             ])
         b.make_table(
-            ["خانواده اتصال", "کل تیپ‌ها", "اعضا", "قبول", "NG / خطا", "Max D/C", "وضعیت"],
+            ["خانواده اتصال", "کل تیپ‌ها", "اعضا", "قبول", "NG / خطا", "وزن کل (kg)", "Max D/C", "وضعیت"],
             cat_rows,
-            status_col=6,
+            status_col=7,
         )
 
-        # ۳) جدول جامع تک‌تک تیپ‌ها
-        b.add_h("۳. جدول جامع ممیزی تمام تیپ‌های دستی", level=2, size=12.5)
+        # ۳) جدول جامع تک‌تک تیپ‌ها به همراه وزن واحد و کل
+        b.add_h("۳. جدول جامع ممیزی و برآورد وزن تمام تیپ‌های دستی", level=2, size=12.5)
         t_rows: List[List[str]] = []
         for r in batch["type_rows"]:
             mode_fa = "🔒 مصوب CAD" if r["mode"] == "AS_SPECIFIED" else "🔍 کنترل ناظر"
@@ -126,15 +132,16 @@ def export_custom_types_audit_word(
                 str(r["sub_type"]),
                 mode_fa,
                 f"{r['ok_count']}/{r['checked_count']}" if r["checked_count"] else str(r["member_count"]),
+                f"{float(r.get('unit_weight_kg', 0.0)):.1f} / {float(r.get('total_weight_kg', 0.0)):,.0f}",
                 f"{r['max_dcr']:.3f}" if r["checked_count"] else "-",
-                str(r["governing_check"])[:52],
+                str(r["governing_check"])[:48],
                 str(r["status"]),
             ])
         if t_rows:
             b.make_table(
-                ["کد تیپ", "خانواده", "زیرتیپ", "حالت", "قبول/کل", "Max D/C", "کنترل حاکم / تذکر", "وضعیت"],
+                ["کد تیپ", "خانواده", "زیرتیپ", "حالت", "قبول/کل", "وزن واحد/کل (kg)", "Max D/C", "کنترل حاکم / تذکر", "وضعیت"],
                 t_rows,
-                status_col=7,
+                status_col=8,
             )
         else:
             b.add_p("هیچ تیپ دستی در این پروژه ثبت نشده است.", size=10.0)
@@ -239,22 +246,24 @@ def export_custom_types_audit_excel(
         ws1.title = "خلاصه ممیزی تیپ‌ها"
         r1 = _style_sheet(
             ws1,
-            ["کد تیپ", "خانواده اتصال", "زیرتیپ", "حالت (Mode)", "کل اعضا", "کنترل‌شده", "قبول", "مردود", "Max D/C", "وضعیت", "عضو بحرانی", "کنترل حاکم / خطا"],
-            [14, 18, 20, 16, 10, 11, 9, 9, 11, 11, 22, 38],
-            f"ممیزی کل تیپ‌های دستی پروژه {project_name} — {batch['checked_at']} | قبول: {batch['ok_types']}/{batch['checked_types']} | Max D/C={batch['overall_max_dcr']:.3f}",
+            ["کد تیپ", "خانواده اتصال", "زیرتیپ", "حالت (Mode)", "کل اعضا", "کنترل‌شده", "قبول", "مردود", "وزن واحد (kg)", "وزن کل (kg)", "Max D/C", "وضعیت", "عضو بحرانی", "کنترل حاکم / خطا"],
+            [14, 18, 20, 16, 10, 11, 9, 9, 13, 14, 11, 11, 22, 38],
+            f"ممیزی کل تیپ‌های دستی پروژه {project_name} — {batch['checked_at']} | قبول: {batch['ok_types']}/{batch['checked_types']} | وزن کل: {batch.get('grand_total_weight_kg', 0.0):,.1f} kg | Max D/C={batch['overall_max_dcr']:.3f}",
         )
         for row in batch["type_rows"]:
             vals = [
                 row["type_id"], row["category_fa"], row["sub_type"], row["mode"],
                 row["member_count"], row["checked_count"], row["ok_count"], row["ng_count"],
+                round(float(row.get("unit_weight_kg", 0.0) or 0.0), 1),
+                round(float(row.get("total_weight_kg", 0.0) or 0.0), 1),
                 row["max_dcr"], row["status"], row["governing_label"], row["governing_check"],
             ]
             for ci, v in enumerate(vals, start=1):
                 cell = ws1.cell(r1, ci, v)
-                cell.font = f_bold if ci in (1, 9, 10) else f_body
-                cell.alignment = al_r if ci in (2, 12) else al_c
+                cell.font = f_bold if ci in (1, 10, 11, 12) else f_body
+                cell.alignment = al_r if ci in (2, 14) else al_c
                 cell.border = bdr
-                if ci == 10:
+                if ci == 12:
                     cell.fill = fill_ok if v == "OK" else (fill_ng if v in ("NG", "ERROR") else fill_warn)
                 elif ci == 4 and v == "AS_SPECIFIED":
                     cell.fill = fill_warn

@@ -167,6 +167,7 @@ def export_model_to_ifc4(
     pz_results: Optional[Sequence[Any]] = None,
     stiffener_results: Optional[Sequence[Any]] = None,
     gusset_results: Optional[Sequence[Any]] = None,
+    bracing_summary: Optional[Any] = None,
     beam_bracing_results: Optional[Sequence[Any]] = None,
     stair_package: Optional[Any] = None,
     stair_packages: Optional[Sequence[Any]] = None,
@@ -308,6 +309,7 @@ def export_model_to_ifc4(
             gs = build_all_bracing_gussets(
                 w, resolved_braces, resolved_cols, resolved_beams, gusset_results,
                 storey_ids, storey_pls, storey_z, storey_elems,
+                bracing_summary=bracing_summary,
             )
             stats.gussets = gs.gusset_plates
             stats.plates += gs.gusset_plates

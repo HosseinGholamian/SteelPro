@@ -1292,6 +1292,111 @@ def build_tekla_frame_payload(
                     })
 
 
+        # ── ۲-ب) سخت‌کننده‌های اتکایی تیرهای شورون و سخت‌کننده‌های تمام‌عمق تیر پیوند EBF (فاز ۸-۴) ──
+        if opts.include_gussets and bracing_summary is not None:
+            # الف) سخت‌کننده اتکایی جان تیر در محل گاست شورون ۷/۸ (بند ۱۰-۳-۴-۲-۴-۲)
+            _chev_bm_done = set()
+            for _gch in gusset_plates_out:
+                if str(_gch.get("kind", "")).upper() != "CHEVRON":
+                    continue
+                _bid_ch = str(_gch.get("beam_id", "") or "")
+                if not _bid_ch or _bid_ch in _chev_bm_done:
+                    continue
+                _rb_ch = _res_bms_p4.get(_bid_ch)
+                if _rb_ch is None:
+                    continue
+                _chev_bm_done.add(_bid_ch)
+                _p_ch = _gch.get("p_ref") or _rb_ch.cl_p_i_mm
+                _dv_ch = (_p_ch[0] - _rb_ch.cl_p_i_mm[0], _p_ch[1] - _rb_ch.cl_p_i_mm[1], _p_ch[2] - _rb_ch.cl_p_i_mm[2])
+                _s_mid = _dv_ch[0] * _rb_ch.u_axis[0] + _dv_ch[1] * _rb_ch.u_axis[1] + _dv_ch[2] * _rb_ch.u_axis[2]
+                _s_mid = max(_rb_ch.end_i.cutback_mm + 120.0, min(_rb_ch.length_cc_mm - _rb_ch.end_j.cutback_mm - 120.0, _s_mid))
+                _t_cs = max(10.0, min(20.0, round(max(_rb_ch.tw_mm, 0.55 * float(_gch.get("t_mm", 16.0) or 16.0)) / 2.0) * 2.0))
+                _b_cs = max(40.0, 0.5 * (_rb_ch.bf_mm - _rb_ch.tw_mm) - 4.0)
+                _h_cs = max(80.0, _rb_ch.d_mm - 2.0 * _rb_ch.tf_mm - 4.0)
+                _l_half_ch = min(350.0, max(160.0, 0.25 * _rb_ch.length_cc_mm))
+                _st_positions = [_s_mid - _l_half_ch, _s_mid, _s_mid + _l_half_ch]
+                for _ci_idx, _s_c in enumerate(_st_positions, start=1):
+                    if _s_c < _rb_ch.end_i.cutback_mm + 80.0 or _s_c > _rb_ch.length_cc_mm - _rb_ch.end_j.cutback_mm - 80.0:
+                        continue
+                    _p_ref_c = [round(v, 2) for v in _rb_ch.point_from_end("I", _s_c, 0.0, 0.0)]
+                    for _sl, _sx in (("L", 1.0), ("R", -1.0)):
+                        _xin = _sx * (0.5 * _rb_ch.tw_mm)
+                        _xout = _sx * (0.5 * _rb_ch.tw_mm + _b_cs)
+                        _pts_cs = [
+                            [round(v, 2) for v in _rb_ch.point_from_end("I", _s_c, _xin, -0.5 * _h_cs)],
+                            [round(v, 2) for v in _rb_ch.point_from_end("I", _s_c, _xout, -0.5 * _h_cs)],
+                            [round(v, 2) for v in _rb_ch.point_from_end("I", _s_c, _xout, +0.5 * _h_cs)],
+                            [round(v, 2) for v in _rb_ch.point_from_end("I", _s_c, _xin, +0.5 * _h_cs)],
+                        ]
+                        web_stiffeners_out.append({
+                            "beam_id": _bid_ch,
+                            "beam_label": _rb_ch.beam.label,
+                            "story": _rb_ch.story,
+                            "pair_idx": _ci_idx,
+                            "side": _sl,
+                            "sub_role": "CHEVRON_STIFFENER",
+                            "t_mm": round(_t_cs, 1),
+                            "aw_mm": round(max(6.0, 0.65 * _t_cs), 1),
+                            "material": str(_gch.get("material", "ST37") or "ST37"),
+                            "p_ref": _p_ref_c,
+                            "points_world": _pts_cs,
+                        })
+
+            # ب) سخت‌کننده‌های تمام‌عمق انتهایی و میانی تیر پیوند EBF (بند ۱۰-۳-۴-۳-۵-۲-ت)
+            for _el in (getattr(bracing_summary, "ebf_links", None) or []):
+                _el_lbl = str(getattr(_el, "link_name", "") or "").split("(")[0].strip()
+                _rb_el = next((rb for rb in _res_bms_p4.values() if rb.beam.label == _el_lbl or rb.beam.name == _el_lbl), None)
+                if _rb_el is None:
+                    continue
+                _e_mm = max(250.0, min(_rb_el.length_cc_mm * 0.65, float(getattr(_el, "link_length_e_m", 1.0) or 1.0) * 1000.0))
+                _s_c0 = 0.5 * _rb_el.length_cc_mm
+                _s_e1 = max(_rb_el.end_i.cutback_mm + 90.0, _s_c0 - 0.5 * _e_mm)
+                _s_e2 = min(_rb_el.length_cc_mm - _rb_el.end_j.cutback_mm - 90.0, _s_c0 + 0.5 * _e_mm)
+                _h_el = max(80.0, _rb_el.d_mm - 2.0 * _rb_el.tf_mm - 4.0)
+                _b_end = max(40.0, min(0.5 * (_rb_el.bf_mm - _rb_el.tw_mm) - 3.0, float(getattr(_el, "end_stiffener_width_mm", 90.0) or 90.0)))
+                _t_end = max(10.0, float(getattr(_el, "end_stiffener_thickness_mm", 12.0) or 12.0))
+                _aw_el = max(6.0, float(getattr(_el, "stiffener_weld_mm", 8.0) or 8.0))
+
+                _ebf_st_specs: List[Tuple[float, float, float, int]] = [
+                    (_s_e1, _t_end, _b_end, 2),
+                    (_s_e2, _t_end, _b_end, 2),
+                ]
+                if getattr(_el, "inter_stiffener_needed", False) and float(getattr(_el, "inter_stiffener_spacing_mm", 0.0) or 0.0) > 60.0:
+                    _sp_el = float(getattr(_el, "inter_stiffener_spacing_mm", 200.0))
+                    _t_in = max(10.0, float(getattr(_el, "inter_stiffener_thickness_mm", 12.0) or 12.0))
+                    _b_in = max(35.0, min(0.5 * (_rb_el.bf_mm - _rb_el.tw_mm) - 3.0, float(getattr(_el, "inter_stiffener_width_mm", 85.0) or 85.0)))
+                    _sd_in = 2 if int(getattr(_el, "inter_stiffener_sides", 1) or 1) >= 2 else 1
+                    _n_in = max(1, min(14, int((_s_e2 - _s_e1) // _sp_el)))
+                    _step_in = (_s_e2 - _s_e1) / float(_n_in + 1)
+                    for _ki in range(1, _n_in + 1):
+                        _ebf_st_specs.append((_s_e1 + _ki * _step_in, _t_in, _b_in, _sd_in))
+
+                for _ei_idx, (_s_pos, _te_i, _be_i, _n_sd) in enumerate(_ebf_st_specs, start=1):
+                    _p_ref_e = [round(v, 2) for v in _rb_el.point_from_end("I", _s_pos, 0.0, 0.0)]
+                    _side_list = (("L", 1.0), ("R", -1.0)) if _n_sd >= 2 else (("L", 1.0),)
+                    for _sl, _sx in _side_list:
+                        _xin = _sx * (0.5 * _rb_el.tw_mm)
+                        _xout = _sx * (0.5 * _rb_el.tw_mm + _be_i)
+                        _pts_el = [
+                            [round(v, 2) for v in _rb_el.point_from_end("I", _s_pos, _xin, -0.5 * _h_el)],
+                            [round(v, 2) for v in _rb_el.point_from_end("I", _s_pos, _xout, -0.5 * _h_el)],
+                            [round(v, 2) for v in _rb_el.point_from_end("I", _s_pos, _xout, +0.5 * _h_el)],
+                            [round(v, 2) for v in _rb_el.point_from_end("I", _s_pos, _xin, +0.5 * _h_el)],
+                        ]
+                        web_stiffeners_out.append({
+                            "beam_id": _rb_el.beam.name,
+                            "beam_label": _rb_el.beam.label,
+                            "story": _rb_el.story,
+                            "pair_idx": _ei_idx,
+                            "side": _sl,
+                            "sub_role": "EBF_STIFFENER",
+                            "t_mm": round(_te_i, 1),
+                            "aw_mm": round(_aw_el, 1),
+                            "material": "ST37",
+                            "p_ref": _p_ref_e,
+                            "points_world": _pts_el,
+                        })
+
         # ── ۳) سخت‌کننده‌های عرضی جان تیر (منوی ۷ — Transverse Web Stiffeners) ──
         if opts.include_web_stiffeners and stiffener_results:
             for _sr in stiffener_results:

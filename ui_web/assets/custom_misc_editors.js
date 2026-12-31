@@ -6,6 +6,7 @@ window.CustomMiscEditors = (() => {
   let _type = null;
   let _spec = null;
   let _refInfo = { d_mm: 400, bf_mm: 400, tf_mm: 20, tw_mm: 15, family: 'BOX', section: '' };
+  let _previewMode = '2d';
 
   function _toast(msg, kind = 'ok') {
     if (window.App && typeof window.App.toast === 'function') {
@@ -229,7 +230,15 @@ window.CustomMiscEditors = (() => {
         </div>
 
         <div class="ctbp-preview-wrap" style="margin-bottom:8px;">
-          <canvas id="ctmiscCanvas" width="380" height="165" style="width:100%;height:160px;display:block;border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm ${_previewMode === '2d' ? 'btn-primary' : 'btn-outline'}" id="ctmiscBtn2D" onclick="CustomMiscEditors.setPreviewMode('2d')">📐 2D شماتیک</button>
+              <button class="btn btn-sm ${_previewMode === '3d' ? 'btn-primary' : 'btn-outline'}" id="ctmiscBtn3D" onclick="CustomMiscEditors.setPreviewMode('3d')">🧊 3D تعاملی</button>
+            </div>
+            <span style="font-size:10.5px;color:var(--muted);" class="ltr">${_cat} · ${_refInfo.section || ''}</span>
+          </div>
+          <canvas id="ctmiscCanvas" width="380" height="165" style="width:100%;height:160px;display:${_previewMode === '2d' ? 'block' : 'none'};border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div id="ctmisc3DHost" class="svg-box" style="display:${_previewMode === '3d' ? 'block' : 'none'};height:230px;min-height:215px;"></div>
         </div>
 
         ${bodyHtml}
@@ -267,7 +276,74 @@ window.CustomMiscEditors = (() => {
     drawPreview();
   }
 
+  function _render3D() {
+    if (!$('ctmisc3DHost') || !_spec || !_type) return;
+    const sp = _spec;
+    if (_cat === 'COLUMN_SPLICE' && window.ColumnSplice3D) {
+      const rObj = {
+        shape_family: _refInfo.family || 'BOX',
+        splice_method: String(_type.sub_type || sp.sub_type || 'INDIRECT_WELDED').toUpperCase(),
+        bot_section: _refInfo.section || 'BOX400x20',
+        top_section: _refInfo.section || 'BOX400x20',
+        d_bot_mm: _refInfo.d_mm, bf_bot_mm: _refInfo.bf_mm, tf_bot_mm: _refInfo.tf_mm, tw_bot_mm: _refInfo.tw_mm,
+        d_top_mm: _refInfo.d_mm, bf_top_mm: _refInfo.bf_mm, tf_top_mm: _refInfo.tf_mm, tw_top_mm: _refInfo.tw_mm,
+        flange_plate_b_mm: Number(sp.flange_b_mm || 300), flange_plate_t_mm: Number(sp.flange_t_mm || 18),
+        flange_plate_L_half_mm: Number(sp.flange_L_half_mm || 320), flange_weld_aw_mm: Number(sp.flange_aw_mm || 10),
+        web_plate_b_mm: Number(sp.web_b_mm || 260), web_plate_t_mm: Number(sp.web_t_mm || 12),
+        web_plate_L_half_mm: Number(sp.web_L_half_mm || 260), web_weld_aw_mm: Number(sp.web_aw_mm || 8),
+        bolt_name: sp.bolt_name || 'M24', flange_bolt_rows: Number(sp.flange_bolt_rows || 4),
+        flange_bolt_cols: Number(sp.flange_bolt_cols || 2), web_bolt_rows: Number(sp.web_bolt_rows || 3),
+        is_demand_critical_weld: String(sp.seismic_system || 'SMF').toUpperCase() === 'SMF',
+        splice_elev_above_floor_mm: 1250,
+      };
+      ColumnSplice3D.show('ctmisc3DHost', '', rObj);
+    } else if (_cat === 'PANEL_ZONE' && window.ThreeViewers) {
+      const tdx = Number(sp.t_doubler_x_mm || 0), tdy = Number(sp.t_doubler_y_mm || 0);
+      const row = {
+        bottom_col_section: _refInfo.section || 'BOX400x20',
+        is_cft: Boolean(sp.is_cft) || String(_refInfo.section || '').toUpperCase().includes('CFT'),
+        col_dims: { family: _refInfo.family || 'BOX', d_mm: _refInfo.d_mm, bf_mm: _refInfo.bf_mm, tf_mm: _refInfo.tf_mm, tw_mm: _refInfo.tw_mm, beam_d_mm: 450 },
+        t_continuity_max_mm: Number(sp.t_continuity_mm || 20),
+        t_doubler_each_X_mm: tdx, t_doubler_each_Y_mm: tdy,
+        box_pz_wall_X_mm: sp.doubler_mode === 'BOX_THICKER_WALL' && tdx > 0 ? (_refInfo.tw_mm + tdx) : 0,
+        box_pz_wall_Y_mm: sp.doubler_mode === 'BOX_THICKER_WALL' && tdy > 0 ? (_refInfo.tf_mm + tdy) : 0,
+        cft_pour_hole_diam_mm: Number(sp.cft_pour_hole_diam_mm || 180),
+      };
+      ThreeViewers.showPanelZone('ctmisc3DHost', row);
+    } else if (_cat === 'CONTINUOUS_BEAM' && window.Continuous3D) {
+      const alt = String(_type.sub_type || sp.sub_type || 'ALT1').toUpperCase();
+      const grp = {
+        type_id: _type.type_id,
+        alt_mode: alt,
+        main_section: alt === 'ALT1' ? 'PG600x250' : (_refInfo.section || 'IPE360'),
+        cross_section: _refInfo.section || 'IPE360',
+        design_result: {
+          geometry: {
+            ...sp,
+            alt_mode: alt,
+            main_d_mm: alt === 'ALT1' ? Math.max(_refInfo.d_mm + 200, 550) : _refInfo.d_mm,
+            a_prime_mm: Math.max(_refInfo.bf_mm + 80, 260),
+            cross_d_mm: _refInfo.d_mm,
+            b_prime_mm: _refInfo.bf_mm,
+          },
+        },
+      };
+      Continuous3D.show('ctmisc3DHost', grp);
+    }
+  }
+
+  function setPreviewMode(m) {
+    _previewMode = (m === '3d') ? '3d' : '2d';
+    if ($('ctmiscCanvas')) $('ctmiscCanvas').style.display = _previewMode === '2d' ? 'block' : 'none';
+    if ($('ctmisc3DHost')) $('ctmisc3DHost').style.display = _previewMode === '3d' ? 'block' : 'none';
+    if ($('ctmiscBtn2D')) $('ctmiscBtn2D').className = 'btn btn-sm ' + (_previewMode === '2d' ? 'btn-primary' : 'btn-outline');
+    if ($('ctmiscBtn3D')) $('ctmiscBtn3D').className = 'btn btn-sm ' + (_previewMode === '3d' ? 'btn-primary' : 'btn-outline');
+    if (_previewMode === '3d') setTimeout(_render3D, 15);
+    else drawPreview();
+  }
+
   function drawPreview() {
+    if (_previewMode === '3d') { _render3D(); return; }
     const cv = $('ctmiscCanvas');
     if (!cv || !_spec) return;
     const dpr = window.devicePixelRatio || 1;
@@ -469,5 +545,5 @@ window.CustomMiscEditors = (() => {
     window.CustomTypesUI.registerSpecRenderer('CONTINUOUS_BEAM', (slot, t, d) => renderCategory('CONTINUOUS_BEAM', slot, t, d));
   }
 
-  return { onFieldEdit, drawPreview, seedFromAutoDesign, saveSpec, runBatchCheck, applyAllToProject };
+  return { onFieldEdit, drawPreview, setPreviewMode, seedFromAutoDesign, saveSpec, runBatchCheck, applyAllToProject };
 })();

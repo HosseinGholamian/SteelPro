@@ -38,6 +38,8 @@ class TeklaPhase4BFStats:
     bolts_built: int = 0
     t_plates_built: int = 0
     x_splices_built: int = 0
+    chevron_stiff_plates: int = 0
+    ebf_stiff_plates: int = 0
     replaced_old: int = 0
 
     def to_dict(self) -> Dict[str, Any]:
@@ -56,6 +58,8 @@ class TeklaPhase4BFStats:
             "bolts_built": self.bolts_built,
             "t_plates_built": self.t_plates_built,
             "x_splices_built": self.x_splices_built,
+            "chevron_stiff_plates": self.chevron_stiff_plates,
+            "ebf_stiff_plates": self.ebf_stiff_plates,
             "replaced_old": self.replaced_old,
         }
 
@@ -552,17 +556,24 @@ def apply_all_bracing_flybrace_stiffeners_native(
         mat = _tekla_mat(ws_item.get("material", "ST37"))
         aw = float(ws_item.get("aw_mm", 6.0) or 6.0)
 
+        ws_role = str(ws_item.get("sub_role", "WEB_STIFFENER") or "WEB_STIFFENER").upper()
+        ws_cls = "7" if ws_role == "EBF_STIFFENER" else ("6" if ws_role == "CHEVRON_STIFFENER" else "9")
+        ws_pref = "EBF_STF" if ws_role == "EBF_STIFFENER" else ("CHEV_STF" if ws_role == "CHEVRON_STIFFENER" else "WEB_STIFF")
         pl = b.add_plate(
-            name=f"WEB_STIFF_{bm_lbl}_{ws_item.get('pair_idx',1)}{ws_item.get('side','')}",
+            name=f"{ws_pref}_{bm_lbl}_{ws_item.get('pair_idx',1)}{ws_item.get('side','')}",
             t_mm=float(ws_item.get("t_mm", 10.0) or 10.0),
             pts_world=ws_item.get("points_world") or [],
             material=mat,
             story=story,
-            sub_role="WEB_STIFFENER",
-            part_class="9",
+            sub_role=ws_role,
+            part_class=ws_cls,
         )
         if pl is not None:
             stats.web_stiff_plates += 1
+            if ws_role == "CHEVRON_STIFFENER":
+                stats.chevron_stiff_plates += 1
+            elif ws_role == "EBF_STIFFENER":
+                stats.ebf_stiff_plates += 1
             beams_stiff_seen.add(bm_id)
             if bm_obj is not None:
                 b.add_weld(bm_obj, pl, aw, shop_weld=True, both_sides=True)

@@ -312,7 +312,7 @@ def add_bracing_chapter(
                     f"{idx_c}) {ck.name} ({ck.clause or 'مبحث ۱۰'})",
                     _mfrac(_mr(f"{ck.demand:.1f}"), _mr(f"{ck.capacity:.1f}"))
                     + _mr(f" = {ck.dcr:.3f} {'≤' if ck.is_ok else '>'} 1.0  ({ck.unit})"),
-                    ck.note or ("قبول (OK)" if ck.is_ok else "نیازمند اصلاح (NG)"),
+                    (getattr(ck, "formula", "") or ("قبول (OK)" if ck.is_ok else "نیازمند اصلاح (NG)")),
                     ck.is_ok,
                 ))
             b.add_mathcad_block(steps)

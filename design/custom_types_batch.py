@@ -25,6 +25,7 @@ CATEGORY_EXEC_ORDER: Tuple[str, ...] = (
     "COLUMN_SPLICE",
     "PANEL_ZONE",
     "CONTINUOUS_BEAM",
+    "BRACING_GUSSET",
 )
 
 
@@ -57,6 +58,9 @@ def _evaluate_one_custom_type(
     if cat == "CONTINUOUS_BEAM":
         from design.custom_splice_pz_continuous import evaluate_custom_continuous_type
         return evaluate_custom_continuous_type(snap, design_params, ct)
+    if cat == "BRACING_GUSSET":
+        from design.custom_bracing import evaluate_custom_bracing_type
+        return evaluate_custom_bracing_type(snap, design_params, ct)
     raise ValueError(f"خانواده تیپ نامعتبر: {cat}")
 
 
@@ -91,8 +95,11 @@ def run_check_all_custom_types(
             "skipped_types": 0,
             "member_count": 0,
             "max_dcr": 0.0,
+            "total_weight_kg": 0.0,
         }
 
+    from design.custom_types_optimizer import estimate_custom_type_weight
+    grand_total_weight_kg = 0.0
     total_types = 0
     checked_types = 0
     ok_types = 0
@@ -134,6 +141,8 @@ def run_check_all_custom_types(
                     "status": "SKIPPED",
                     "governing_label": "-",
                     "governing_check": "بدون عضو منتسب روی پلان",
+                    "unit_weight_kg": 0.0,
+                    "total_weight_kg": 0.0,
                     "error_msg": "",
                 })
                 continue
@@ -176,6 +185,11 @@ def run_check_all_custom_types(
                     or "-"
                 )
                 gov_chk = str(aud.get("governing_check") or "-")
+                w_est = estimate_custom_type_weight(ct, snap)
+                u_kg = float(w_est.get("unit_weight_kg", 0.0) or 0.0)
+                t_kg = float(w_est.get("total_weight_kg", 0.0) or 0.0)
+                cs["total_weight_kg"] = round(cs["total_weight_kg"] + t_kg, 1)
+                grand_total_weight_kg += t_kg
 
                 type_rows.append({
                     "type_id": ct.type_id,
@@ -192,6 +206,8 @@ def run_check_all_custom_types(
                     "status": st_lbl,
                     "governing_label": gov_lbl,
                     "governing_check": gov_chk,
+                    "unit_weight_kg": round(u_kg, 1),
+                    "total_weight_kg": round(t_kg, 1),
                     "error_msg": "",
                 })
                 if include_details:
@@ -224,6 +240,8 @@ def run_check_all_custom_types(
                     "status": "ERROR",
                     "governing_label": "-",
                     "governing_check": str(exc)[:140],
+                    "unit_weight_kg": 0.0,
+                    "total_weight_kg": 0.0,
                     "error_msg": str(exc),
                 })
 
@@ -244,6 +262,7 @@ def run_check_all_custom_types(
         "total_members_ok": total_members_ok,
         "total_members_ng": total_members_ng,
         "overall_max_dcr": round(overall_max_dcr, 3),
+        "grand_total_weight_kg": round(grand_total_weight_kg, 1),
         "all_ok": (checked_types > 0 and ng_types == 0 and error_types == 0),
         "category_breakdown": [cat_stats[c] for c in target_cats],
         "type_rows": type_rows,
@@ -331,13 +350,21 @@ def run_apply_all_custom_types(
                 )
                 sums["pz_results"] = res_list
                 n_m = int(info.get("custom_joints_count", 0))
-            else:  # CONTINUOUS_BEAM
+            elif cat == "CONTINUOUS_BEAM":
                 from design.custom_splice_pz_continuous import apply_custom_continuous_to_summary
                 s_new, info = apply_custom_continuous_to_summary(
                     snap, design_params, registry, existing_summary=sums.get("continuous_summary")
                 )
                 sums["continuous_summary"] = s_new
                 n_m = int(info.get("custom_crossings_count", 0))
+            else:  # BRACING_GUSSET
+                from design.custom_bracing import apply_custom_bracing_to_summary
+                s_new, info = apply_custom_bracing_to_summary(
+                    snap, design_params, registry, existing_summary=sums.get("bracing_summary")
+                )
+                sums["bracing_summary"] = s_new
+                sums["gusset_results"] = [g.design_result for g in s_new.types if g.design_result is not None]
+                n_m = int(info.get("custom_braces_count", 0))
 
             n_t = len(info.get("applied_custom_types") or [])
             applied_categories += 1

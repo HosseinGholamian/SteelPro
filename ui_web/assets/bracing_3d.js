@@ -188,18 +188,37 @@ window.Bracing3D = (() => {
     return g;
   }
 
-  function _buildBraceSegment(parent, xStart, len, mat, isBox, isDouble, dBr, bfBr, tfBr, twBr, tgM) {
+  function _buildBraceSegment(parent, xStart, len, mat, isBox, isDouble, dBr, bfBr, tfBr, twBr, tgM, slotLen = 0) {
     const g = new THREE.Group();
     const xc = xStart + len / 2;
+    const sl = Math.max(0, Math.min(len - 0.05, slotLen || 0));
+    const slotHalf = Math.max(0.008, tgM * 0.5 + 0.002);
+
     if (isBox) {
       const hw = Math.max(0.02, dBr - 2 * tfBr);
-      _box(g, len, tfBr, bfBr, mat, [xc, dBr / 2 - tfBr / 2, 0]);
-      _box(g, len, tfBr, bfBr, mat, [xc, -dBr / 2 + tfBr / 2, 0]);
+      // دیواره‌های جانبی کامل
       _box(g, len, hw, twBr, mat, [xc, 0, bfBr / 2 - twBr / 2]);
       _box(g, len, hw, twBr, mat, [xc, 0, -bfBr / 2 + twBr / 2]);
+      if (sl > 0.04) {
+        // شکاف واقعی روی وجه بالا و پایین باکس در ناحیه همپوشانی [xStart, xStart+sl] برای عبور تمیز ورق گاست (شکل ۱۵-۲۱ مقطع A-A)
+        const stripW = Math.max(0.012, (bfBr - 2 * slotHalf) * 0.5);
+        const zStrip = slotHalf + stripW * 0.5;
+        for (const sy of [-1, 1]) {
+          const yf = sy * (dBr / 2 - tfBr / 2);
+          _box(g, sl, tfBr, stripW, mat, [xStart + sl * 0.5, yf, zStrip]);
+          _box(g, sl, tfBr, stripW, mat, [xStart + sl * 0.5, yf, -zStrip]);
+          // ادامه وجه سالم باکس پس از شکاف
+          const remL = Math.max(0.05, len - sl);
+          _box(g, remL, tfBr, bfBr, mat, [xStart + sl + remL * 0.5, yf, 0]);
+        }
+      } else {
+        _box(g, len, tfBr, bfBr, mat, [xc, dBr / 2 - tfBr / 2, 0]);
+        _box(g, len, tfBr, bfBr, mat, [xc, -dBr / 2 + tfBr / 2, 0]);
+      }
     } else if (isDouble) {
+      // دو ناودانی 2UNP پشت‌به‌پشت دوطرف ورق گاست (شکل ۱۵-۱۰۸ و ۱۵-۲۲)
       const gap = Math.max(0.012, tgM + 0.002);
-      const legZ = Math.max(0.045, bfBr * 0.42);
+      const legZ = Math.max(0.052, bfBr * 0.42);
       for (const sgn of [-1, 1]) {
         const zWeb = sgn * (gap / 2 + twBr / 2);
         _box(g, len, dBr, twBr, mat, [xc, 0, zWeb]);
@@ -208,9 +227,25 @@ window.Bracing3D = (() => {
       }
     } else {
       const hw = Math.max(0.02, dBr - 2 * tfBr);
-      _box(g, len, tfBr, bfBr, mat, [xc, dBr / 2 - tfBr / 2, 0]);
-      _box(g, len, tfBr, bfBr, mat, [xc, -dBr / 2 + tfBr / 2, 0]);
-      _box(g, len, hw, twBr, mat, [xc, 0, 0]);
+      if (sl > 0.04) {
+        // مقطع I/H جوشی واقعی: بال‌ها در ناحیه [xStart, xStart+sl] شکاف خورده‌اند و جان از xStart+sl+0.02 شروع می‌شود (صفر تداخل با گاست!)
+        const stripW = Math.max(0.016, (bfBr - 2 * slotHalf) * 0.5);
+        const zStrip = slotHalf + stripW * 0.5;
+        const remL = Math.max(0.05, len - sl);
+        for (const sy of [-1, 1]) {
+          const yf = sy * (dBr / 2 - tfBr / 2);
+          _box(g, sl, tfBr, stripW, mat, [xStart + sl * 0.5, yf, zStrip]);
+          _box(g, sl, tfBr, stripW, mat, [xStart + sl * 0.5, yf, -zStrip]);
+          _box(g, remL, tfBr, bfBr, mat, [xStart + sl + remL * 0.5, yf, 0]);
+        }
+        const webCut = sl + 0.020;
+        const webRem = Math.max(0.05, len - webCut);
+        _box(g, webRem, hw, twBr, mat, [xStart + webCut + webRem * 0.5, 0, 0]);
+      } else {
+        _box(g, len, tfBr, bfBr, mat, [xc, dBr / 2 - tfBr / 2, 0]);
+        _box(g, len, tfBr, bfBr, mat, [xc, -dBr / 2 + tfBr / 2, 0]);
+        _box(g, len, hw, twBr, mat, [xc, 0, 0]);
+      }
     }
     parent.add(g);
     return g;
@@ -271,6 +306,7 @@ window.Bracing3D = (() => {
     const isColWeb113 = (style === 'COL_WEB_15_113');
     const isColOnly112 = (topo === 'COL_ONLY' || style === 'COL_ONLY_15_112');
     const isChevron = (topo === 'CHEVRON' || style === 'CHEVRON');
+    const isForce2Unp = (style === 'DOUBLE_2UNP');
 
     const tg = Math.max(0.010, (g.gusset_thickness_mm || 20) / 1000);
     const Lb = Math.max(0.34, (g.L_beam_mm || 620) / 1000);
@@ -280,6 +316,7 @@ window.Bracing3D = (() => {
     const thDeg = Math.max(22, Math.min(68, Number(g.theta_from_vert_deg || 45)));
     const thRad = thDeg * Math.PI / 180;
     const bg = _guessBraceGeom(g);
+    if (isForce2Unp) { bg.isBox = false; bg.isDouble = true; }
 
     const dc = Math.max(0.30, Math.min(0.75, ((ufm.ec_mm || 180) * 2) / 1000));
     const db = Math.max(0.28, Math.min(0.70, ((ufm.eb_mm || 200) * 2) / 1000));
@@ -379,11 +416,18 @@ window.Bracing3D = (() => {
       _box(gCol, dc, colH, tfc, M.colSteel, [0, yColMid, bfc / 2 - tfc / 2]);
       _box(gCol, dc, colH, tfc, M.colSteel, [0, yColMid, -bfc / 2 + tfc / 2]);
       _box(gCol, twc, colH, bfc - 2 * tfc, M.colSteel, [0, yColMid, 0]);
-      // ۳ سخت کننده عرضی کاملاً داخل ارتفاع ستون (بالای تیر، پایین تیر، تراز پایین گاست — شکل ۱۵-۱۱۳)
-      for (const ySt of [db / 2, -db / 2, -db / 2 - Lc]) {
-        _box(gCol, dc - 0.012, 0.016, bfc - 2 * tfc, M.stiffCyan, [0, ySt, 0]);
+      // ۳ سخت‌کننده عرضی دوقسمتی دوطرف جان ستون (تراز بالای تیر، تراز بالای گاست و کاملاً زیر لبه پایینی گاست — بدون هیچ برخوردی با ورق گاست!)
+      const stW = Math.max(0.05, (dc - twc) * 0.5 - 0.008);
+      const stD = Math.max(0.06, bfc - 2 * tfc - 0.004);
+      const tSt = 0.014;
+      const yStLevels = [db / 2 - tSt * 0.5, -db / 2 + tSt * 0.5, -db / 2 - Lc - tSt * 0.5 - 0.002];
+      for (const ySt of yStLevels) {
+        for (const sx of [-1, 1]) {
+          const stM = _box(gCol, stW, tSt, stD, M.stiffCyan, [sx * (twc * 0.5 + stW * 0.5), ySt, 0]);
+          _tag(stM, 'سخت‌کننده عرضی داخل جان ستون (شکل ۱۵-۱۱۳)', 'متصل به جان و هر دو بال ستون بدون تداخل با ورق گاست', '#0891b2');
+        }
       }
-      _tag(gCol, 'ستون (اتصال به جان — شکل ۱۵-۱۱۳)', 'دارای ۳ سخت‌کننده عرضی متصل به جان و بال ستون', '#94a3b8');
+      _tag(gCol, 'ستون (اتصال به جان — شکل ۱۵-۱۱۳)', 'دارای سخت‌کننده‌های عرضی متصل به جان و بال ستون', '#94a3b8');
       root.add(gCol);
     } else {
       _buildISection(root, colH, dc, bfc, tfc, twc, M.colSteel, 'y', [0, yColMid, 0],
@@ -408,17 +452,19 @@ window.Bracing3D = (() => {
         }
       }
     } else if (!isColOnly112) {
-      _buildISection(root, beamL, db, bfb, tfb, twb, M.beamSteel, 'x', [xColFace + 0.015 + beamL / 2, 0, 0],
+      const xBmFace = isColWeb113 ? (twc * 0.5) : xColFace;
+      const tSupp = isColWeb113 ? twc : tfc;
+      _buildISection(root, beamL, db, bfb, tfb, twb, M.beamSteel, 'x', [xBmFace + 0.015 + beamL / 2, 0, 0],
         'تیر قاب مهاربندی', `d=${Math.round(db * 1000)}mm | Hub=${ufm.Hub_kN || 0}, Vub=${ufm.Vub_kN || 0} kN`, '#38bdf8');
       const hClip = Math.max(0.18, db * 0.72);
       for (const sz of [-1, 1]) {
-        _box(root, 0.12, hClip, 0.014, M.angleOrange, [xColFace + 0.06, 0, sz * (twb / 2 + 0.008)]);
-        _box(root, 0.014, hClip, 0.092, M.angleOrange, [xColFace + 0.008, 0, sz * (twb / 2 + 0.050)]);
+        _box(root, 0.12, hClip, 0.014, M.angleOrange, [xBmFace + 0.06, 0, sz * (twb / 2 + 0.008)]);
+        _box(root, 0.014, hClip, 0.092, M.angleOrange, [xBmFace + 0.008, 0, sz * (twb / 2 + 0.050)]);
       }
       for (let r = 0; r < 5; r++) {
         const yB = (r - 2) * (hClip / 5.2);
         for (const sz of [-1, 1]) {
-          _bolt(root, [xColFace - (tfc - 0.014) * 0.5, yB, sz * (twb / 2 + 0.060)], 'x', dBolt, tfc + 0.016, M,
+          _bolt(root, [xBmFace - (tSupp - 0.014) * 0.5, yB, sz * (twb / 2 + 0.060)], 'x', dBolt, tSupp + 0.016, M,
             'پیچ اتصال تیر به ستون', `R'u=${ufm.R_beam_col_kN || 0} kN, N'u=${ufm.N_beam_col_kN || 0} kN`);
         }
       }
@@ -582,37 +628,49 @@ window.Bracing3D = (() => {
         }
       }
     } else if (!isBolted) {
-      // اتصال جوشی استاندارد (شکل ۱۵-۱۰۸ / ۱۵-۱۰۹): مهاربند از x=0 (دقیقاً پس از فاصله 2t) روی گاست می‌نشیند
-      _buildBraceSegment(grpBrace, 0, Lconn + brExtra, M.braceSteel, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg);
-      for (const sy of [-bg.d * 0.45, bg.d * 0.45]) {
+      // اتصال جوشی واقعی و شفاف (صفر تداخل!):
+      //   • باکس (BOX): شکاف واقعی در وجوه بالا و پایین به طول Lconn + ۴ خط جوش بیرونی روی لبه‌های شکاف (شکل ۱۵-۲۱ مقطع A-A)
+      //   • دوبل ناودانی (2UNP): دو ناودانی پشت‌به‌پشت دوطرف گاست + ۴ خط جوش طولی روی بال‌ها (شکل ۱۵-۱۰۸ / ۱۵-۲۲)
+      //   • مقطع I / H: بال‌های بالا و پایین شکاف‌خورده روی گاست + ۴ خط جوش روی شکاف بال‌ها + قطع جان و ۲ ورق وصله جان (2×PL) با جوش کامل!
+      const useSlot = (bg.isBox || !bg.isDouble) ? Lconn : 0;
+      _buildBraceSegment(grpBrace, 0, Lconn + brExtra, M.braceSteel, bg.isBox, bg.isDouble, bg.d, bg.bf, bg.tf, bg.tw, tg, useSlot);
+
+      // ۴ خط جوش طولی کاملاً نمایان روی سطح بیرونی محل تلاقی مهاربند و ورق گاست
+      const yWeld = bg.isDouble ? (bg.d * 0.5 - 0.004) : (bg.d * 0.5 + 0.003);
+      for (const sy of [-yWeld, yWeld]) {
         for (const sz of [-1, 1]) {
-          _weldBead(grpBrace, [0.008, sy, sz * (tg / 2 + 0.004)], [Lconn, sy, sz * (tg / 2 + 0.004)], awBr, M.weldRed,
-            'جوش طولی مهاربند به گاست', `4×L=${Math.round(Lconn * 1000)}mm, aw=${awBr}mm`);
+          _weldBead(grpBrace, [0.008, sy, sz * (tg * 0.5 + 0.005)], [Lconn, sy, sz * (tg * 0.5 + 0.005)], awBr, M.weldRed,
+            'جوش طولی مهاربند به گاست', `4×L=${Math.round(Lconn * 1000)}mm, aw=${awBr}mm (${g.electrode_grade || 'E70'})`);
         }
       }
-      // ورق تقویتی مقطع خالص SCBF (بند ۱۰-۳-۴-۲-۵-۲-پ) — کاملاً مماس روی مقطع، هرگز در هوا!
-      if (g.needs_net_section_reinf) {
-        const tRf = 0.010;
-        const lRf = Lconn + 0.08;
-        if (bg.isBox) {
-          // روی دو وجه کناری سالم باکس (مماس به دیواره z = ±bf/2) + جوش گوشه بالا/پایین
-          const hRf = bg.d * 0.66;
-          for (const sz of [-1, 1]) {
-            const plRf = _box(grpBrace, lRf, hRf, tRf, M.reinfSteel, [lRf * 0.5, 0, sz * (bg.bf * 0.5 + tRf * 0.5)]);
-            _tag(plRf, 'ورق تقویتی مقطع خالص SCBF (شرط Ae ≥ Ag)', `${g.reinf_plate_spec || '2×PL'} — جبران کاهش سطح شکاف انتهای باکس (بند ۱۰-۳-۴-۲-۵-۲-پ)`, '#0d9488');
-            for (const sy of [-hRf * 0.5, hRf * 0.5]) {
-              _weldBead(grpBrace, [0.006, sy, sz * (bg.bf * 0.5 + tRf * 0.5)], [lRf - 0.006, sy, sz * (bg.bf * 0.5 + tRf * 0.5)], 6, M.weldRed);
-            }
+
+      if (!bg.isBox && !bg.isDouble) {
+        // مقطع I/H جوشی: ۲ ورق وصله جان (2×PL) پل‌زده از گاست به جان مقطع I/H در انتهای شکاف + جوش پیرامونی قرمز
+        const hWsp = Math.max(0.10, bg.d - 2 * bg.tf - 0.025);
+        const tWsp = 0.010;
+        const lWsp = Math.min(0.32, Lconn * 0.72);
+        const xWspMid = Lconn + 0.010;
+        for (const sz of [-1, 1]) {
+          const zW = sz * (tg * 0.5 + tWsp * 0.5);
+          const plW = _box(grpBrace, lWsp, hWsp, tWsp, M.angleOrange, [xWspMid, 0, zW]);
+          _tag(plW, 'ورق وصله جوشی جان مهاربند I/H (2×PL)', `انتقال مستقیم تنش جان به ورق گاست (L=${Math.round(lWsp * 1000)}mm)`, '#ea580c');
+          for (const sy of [-hWsp * 0.5, hWsp * 0.5]) {
+            _weldBead(grpBrace, [xWspMid - lWsp * 0.48, sy, zW + sz * tWsp * 0.5], [xWspMid + lWsp * 0.48, sy, zW + sz * tWsp * 0.5], 6, M.weldRed);
           }
-        } else if (!bg.isDouble) {
-          // روی سطح بیرونی بال بالا و پایین مقطع I/H (مماس به y = ±d/2، هرگز معلق نیست!)
-          const bRf = bg.bf * 0.78;
-          for (const sy of [-1, 1]) {
-            const plRf = _box(grpBrace, lRf, tRf, bRf, M.reinfSteel, [lRf * 0.5, sy * (bg.d * 0.5 + tRf * 0.5), 0]);
-            _tag(plRf, 'ورق تقویتی بال مهاربند SCBF (شرط Ae ≥ Ag)', `${g.reinf_plate_spec || '2×PL'} — جوش‌شده مماس روی بال‌های مقطع I/H`, '#0d9488');
-            for (const sz of [-bRf * 0.5, bRf * 0.5]) {
-              _weldBead(grpBrace, [0.006, sy * (bg.d * 0.5 + tRf * 0.5), sz], [lRf - 0.006, sy * (bg.d * 0.5 + tRf * 0.5), sz], 6, M.weldRed);
-            }
+          _weldBead(grpBrace, [xWspMid + lWsp * 0.5, -hWsp * 0.48, zW], [xWspMid + lWsp * 0.5, hWsp * 0.48, zW], 6, M.weldRed);
+        }
+      }
+
+      // ورق تقویتی مقطع خالص SCBF (بند ۱۰-۳-۴-۲-۵-۲-پ) — فقط روی وجوه سالم و کاملاً مماس
+      if (g.needs_net_section_reinf && bg.isBox) {
+        const tRf = 0.008;
+        const lRf = Lconn + 0.06;
+        const hRf = bg.d * 0.54;
+        for (const sz of [-1, 1]) {
+          const plRf = _box(grpBrace, lRf, hRf, tRf, M.reinfSteel, [lRf * 0.5, 0, sz * (bg.bf * 0.5 + tRf * 0.5)]);
+          _tag(plRf, 'ورق تقویتی مقطع خالص SCBF (شرط Ae ≥ Ag)', `${g.reinf_plate_spec || '2×PL'} — جبران کاهش سطح شکاف انتهای باکس (بند ۱۰-۳-۴-۲-۵-۲-پ)`, '#0d9488');
+          for (const sy of [-hRf * 0.5, hRf * 0.5]) {
+            _weldBead(grpBrace, [0.008, sy, sz * (bg.bf * 0.5 + tRf * 0.5)], [lRf - 0.008, sy, sz * (bg.bf * 0.5 + tRf * 0.5)], 5, M.weldRed);
           }
         }
       }

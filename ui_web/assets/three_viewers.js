@@ -1264,22 +1264,23 @@ function _buildFlyBrace3D(item) {
     const rowsHtml = fields.map(([lbl, key, val]) => `
       <div class="edit-row">
         <label>${lbl}</label>
-        <input type="text" class="ltr" data-param="${key}" value="${val ?? '-'}" disabled title="در فاز بعدی (حالت کنترلر/ویرایش دستی) فعال می‌شود" />
+        <input type="text" class="ltr vp-ed-inp" data-param="${key}" value="${val ?? ''}" />
       </div>
     `).join('');
 
     return `
       <div class="edit-drawer-head">
-        <span>🔒 ویرایش دستی ابعاد اتصال</span>
-        <span class="pill warn" style="font-size:10px;">به‌زودی</span>
+        <span>✏️ ویرایش دستی ابعاد اتصال</span>
+        <span class="pill ok vp-ed-status" style="font-size:10px;">فعال (فاز ۹-۲)</span>
       </div>
-      <div class="edit-drawer-note">
-        در فاز بعدی می‌توانید ابعاد ورق، پیچ و جوش را مستقیم روی این نما تغییر دهید و با دکمه «کنترل مجدد» نسبت تنش (D/C) را لحظه‌ای بررسی کنید.
+      <div class="edit-drawer-note" style="color:var(--text);background:rgba(14,165,233,0.10);border-color:rgba(14,165,233,0.35);">
+        تغییر هر عدد بلافاصله روی مدل ۳بعدی اعمال می‌شود؛ برای کنترل آیین‌نامه‌ای روی «کنترل مجدد» بزنید.
       </div>
       <div class="edit-drawer-fields">${rowsHtml}</div>
-      <div class="edit-drawer-actions">
-        <button class="btn btn-success btn-sm" disabled title="به‌زودی فعال می‌شود" style="flex:1;justify-content:center;">▶ کنترل مجدد (Check)</button>
-        <button class="btn btn-sm" disabled title="به‌زودی فعال می‌شود">↺ بازگشت</button>
+      <div class="vp-ed-result" style="font-size:10.5px;line-height:1.55;display:none;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:rgba(15,23,42,0.55);"></div>
+      <div class="edit-drawer-actions" style="display:flex;gap:6px;margin-top:4px;">
+        <button class="btn btn-success btn-sm vp-ed-check" style="flex:1;justify-content:center;">▶ کنترل مجدد (Check)</button>
+        <button class="btn btn-sm btn-outline vp-ed-reset">↺ بازگشت</button>
       </div>
     `;
   }
@@ -1350,7 +1351,7 @@ function _buildFlyBrace3D(item) {
             ` : ''}
             ${this.enableEditDrawer ? `
               <span class="vp-sep"></span>
-              <button class="vp-btn vp-edit-toggle" title="ویرایش ابعاد اتصال و کنترل دستی (در فاز بعدی فعال می‌شود)">🔒 ویرایش ابعاد (به‌زودی)</button>
+              <button class="vp-btn vp-edit-toggle" title="بازکردن پنل ویرایش دستی ابعاد اتصال و کنترل مجدد لحظه‌ای D/C">✏️ ویرایش ابعاد</button>
             ` : ''}
             <span class="vp-sep"></span>
             <button class="vp-btn vp-fs" title="حالت تمام‌صفحه (Fullscreen / ESC)">⛶ تمام‌صفحه</button>
@@ -1637,7 +1638,9 @@ function _buildFlyBrace3D(item) {
       this._onBind2D = onBind2D || null;
 
       if (this.enableEditDrawer && this.editDrawer && data) {
+        this._origDrawerData = JSON.parse(JSON.stringify(data));
         this.editDrawer.innerHTML = _buildEditDrawerHTML(data);
+        this._bindEditDrawerEvents();
       }
 
       if (this.supports3D && this.mode === '3d' && this._threeBuilder && typeof window.THREE !== 'undefined') {
@@ -1848,6 +1851,138 @@ function _buildFlyBrace3D(item) {
       }
     }
 
+    _applyDrawerOverridesToData(ov) {
+      if (!this._origDrawerData) return null;
+      const clone = JSON.parse(JSON.stringify(this._origDrawerData));
+      const r = clone.design || (clone.design = {});
+      const fl = r.flange_connection || (r.flange_connection = {});
+      const wb = r.web_connection || (r.web_connection = {});
+      const gm = r.geometry || (r.geometry = {});
+      const ct = String(r.conn_type || 'WFP').toUpperCase();
+      const nf = (k, def) => { const v = parseFloat(ov[k]); return Number.isFinite(v) ? v : def; };
+      if (ct === 'RBS') {
+        gm.a_mm = nf('a_mm', gm.a_mm);
+        gm.b_mm = nf('b_mm', gm.b_mm);
+        gm.c_mm = nf('c_mm', gm.c_mm);
+        wb.plate_thickness_mm = nf('web_t_mm', wb.plate_thickness_mm);
+        if (ov.web_bolt) wb.bolt_type = String(ov.web_bolt).trim();
+        wb.bolt_count = Math.max(2, Math.round(nf('web_n', wb.bolt_count || 4)));
+        wb.bolt_rows = wb.bolt_count;
+      } else if (ct === 'TREE_SPLICE') {
+        fl.stub_length_cm = nf('stub_cm', fl.stub_length_cm);
+        fl.stub_length_mm = fl.stub_length_cm * 10;
+        fl.tp_top_mm = nf('tp_top_mm', fl.tp_top_mm);
+        fl.tp_bottom_mm = nf('tp_bot_mm', fl.tp_bottom_mm);
+        fl.plate_total_length_mm = nf('l_splice_mm', fl.plate_total_length_mm);
+        if (ov.fl_bolt) fl.bolt_type = String(ov.fl_bolt).trim();
+        fl.n_bolts_per_side = Math.max(4, Math.round(nf('fl_n', fl.n_bolts_per_side || 8)));
+        wb.splice_plate_thickness_mm = nf('web_t_mm', wb.splice_plate_thickness_mm);
+      } else if (ct === 'BFP') {
+        fl.plate_thickness_mm = nf('tp_mm', fl.plate_thickness_mm);
+        fl.plate_length_mm = nf('lp_mm', fl.plate_length_mm);
+        if (ov.fl_bolt) fl.bolt_type = String(ov.fl_bolt).trim();
+        fl.total_bolt_count = Math.max(4, Math.round(nf('fl_n', fl.total_bolt_count || 8)));
+        wb.plate_thickness_mm = nf('web_t_mm', wb.plate_thickness_mm);
+      } else {
+        const pt = fl.plate_top || (fl.plate_top = {});
+        const pb = fl.plate_bottom || (fl.plate_bottom = {});
+        pt.t_mm = nf('ta_mm', pt.t_mm);
+        pb.t_mm = nf('tb_mm', pb.t_mm);
+        const lf = nf('l_final_mm', pt.L_final_mm);
+        pt.L_final_mm = lf; pb.L_final_mm = lf;
+        pt.weld_aw_mm = nf('aw_top_mm', pt.weld_aw_mm);
+        pb.weld_aw_mm = nf('aw_bot_mm', pb.weld_aw_mm);
+        if (ov.web_ang) wb.selected_profile = String(ov.web_ang).trim();
+      }
+      return clone;
+    }
+
+    _bindEditDrawerEvents() {
+      if (!this.editDrawer) return;
+      const readOv = () => {
+        const ov = {};
+        this.editDrawer.querySelectorAll('.vp-ed-inp').forEach((inp) => {
+          ov[inp.dataset.param] = inp.value;
+        });
+        return ov;
+      };
+      const applyLive3D = () => {
+        const updated = this._applyDrawerOverridesToData(readOv());
+        if (!updated) return;
+        this._currentData = updated;
+        if (this.mode === '3d') this._render3DScene();
+        else {
+          this._svgHtml = SVGDrawers.drawConnection(updated);
+          this._render2DSvg();
+        }
+      };
+      this.editDrawer.querySelectorAll('.vp-ed-inp').forEach((inp) => {
+        inp.addEventListener('change', applyLive3D);
+      });
+      const btnChk = this.editDrawer.querySelector('.vp-ed-check');
+      const btnRst = this.editDrawer.querySelector('.vp-ed-reset');
+      const resBox = this.editDrawer.querySelector('.vp-ed-result');
+      const stPill = this.editDrawer.querySelector('.vp-ed-status');
+
+      if (btnChk) {
+        btnChk.onclick = async () => {
+          const ov = readOv();
+          applyLive3D();
+          const tid = this._origDrawerData && this._origDrawerData.type_id;
+          if (!tid || !window.pywebview || !window.pywebview.api || !window.pywebview.api.recheck_rigid_connection_manual) {
+            if (resBox) { resBox.style.display = 'block'; resBox.textContent = 'نمای ۳بعدی با ابعاد جدید به‌روزرسانی شد.'; }
+            return;
+          }
+          btnChk.disabled = true;
+          btnChk.textContent = '⏳ در حال کنترل...';
+          try {
+            const resp = await window.pywebview.api.recheck_rigid_connection_manual(tid, ov);
+            if (!resp || !resp.ok) {
+              if (resBox) { resBox.style.display = 'block'; resBox.innerHTML = `<span style="color:#f87171;">✖ ${(resp && resp.error) || 'خطا در کنترل مجدد'}</span>`; }
+            } else {
+              const d = resp.data;
+              if (stPill) {
+                stPill.className = 'pill ' + (d.is_ok ? 'ok' : 'bad') + ' vp-ed-status';
+                stPill.textContent = `${d.is_ok ? '✔ OK' : '✖ NG'} | D/C=${d.max_dcr}`;
+              }
+              if (resBox) {
+                resBox.style.display = 'block';
+                resBox.innerHTML = `<strong style="color:${d.is_ok ? '#4ade80' : '#f87171'};">${d.is_ok ? '✔ کنترل آیین‌نامه‌ای قبول شد' : '✖ نیازمند اصلاح'} — Max D/C = ${d.max_dcr}</strong><br/><span style="color:#cbd5e1;">حاکم: ${d.governing_check || '-'}</span>`;
+              }
+              // همگام‌سازی جدول کنترل‌های صفحه اصلی منوی اتصالات (اگر باز باشد)
+              const tbl = document.getElementById('tblChecksBody');
+              if (tbl && Array.isArray(d.checks)) {
+                tbl.innerHTML = d.checks.map((c) => `<tr>
+                  <td>${c.name}</td><td class="ltr">${c.clause}</td>
+                  <td class="num">${c.demand}</td><td class="num">${c.capacity} ${c.unit}</td>
+                  <td class="num">${c.dcr}</td>
+                  <td>${c.is_ok ? '<span class="pill ok">OK</span>' : '<span class="pill bad">NG</span>'}</td>
+                </tr>`).join('');
+              }
+            }
+          } catch (err) {
+            if (resBox) { resBox.style.display = 'block'; resBox.innerHTML = `<span style="color:#f87171;">✖ ${err}</span>`; }
+          } finally {
+            btnChk.disabled = false;
+            btnChk.textContent = '▶ کنترل مجدد (Check)';
+          }
+        };
+      }
+      if (btnRst) {
+        btnRst.onclick = () => {
+          if (!this._origDrawerData) return;
+          this._currentData = JSON.parse(JSON.stringify(this._origDrawerData));
+          this.editDrawer.innerHTML = _buildEditDrawerHTML(this._currentData);
+          this._bindEditDrawerEvents();
+          if (this.mode === '3d') this._render3DScene();
+          else {
+            this._svgHtml = SVGDrawers.drawConnection(this._currentData);
+            this._render2DSvg();
+          }
+        };
+      }
+    }
+
     _resetView() {
       if (this.mode === '3d' && this.orbit) {
         this.orbit.reset(false);
@@ -1873,6 +2008,16 @@ function _buildFlyBrace3D(item) {
   }
 
   function _getOrCreate(hostId, opts) {
+    const curEl = document.getElementById(hostId);
+    const prev = instances.get(hostId);
+    if (prev && curEl && prev.host !== curEl) {
+      try {
+        if (prev.rafId) cancelAnimationFrame(prev.rafId);
+        if (prev.resizeObs) prev.resizeObs.disconnect();
+        if (prev.renderer) prev.renderer.dispose();
+      } catch (_e) {}
+      instances.delete(hostId);
+    }
     if (!instances.has(hostId)) instances.set(hostId, new UnifiedViewport(hostId, opts));
     return instances.get(hostId);
   }
@@ -1887,7 +2032,7 @@ function _buildFlyBrace3D(item) {
 
   return {
     showConnection(hostId, grp) {
-      const vp = _getOrCreate(hostId, { supports3D: true, enableEditDrawer: hostId !== 'st3dHost' });
+      const vp = _getOrCreate(hostId, { supports3D: true, enableEditDrawer: hostId !== 'st3dHost' && !String(hostId || '').startsWith('ct') });
       vp.render({ svgHtml: SVGDrawers.drawConnection(grp), threeBuilder: _buildConnection3D, data: grp });
     },
     showPanelZone(hostId, row) {

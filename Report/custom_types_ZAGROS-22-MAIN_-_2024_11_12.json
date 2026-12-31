@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "project_name": "Untitled_Steel_Project",
   "model_filename": "D:\\work\\zagros\\saze\\ZAGROS-22-MAIN - 2024.11.12.EDB",
-  "saved_at": "2026-12-29 02:19:07",
+  "saved_at": "2026-12-31 19:43:40",
   "types": [
     {
       "type_id": "BP-T1",
@@ -11,80 +11,281 @@
       "mode": "CHECK",
       "color": "#0284c7",
       "member_ids": [
-        "9831",
-        "9886",
-        "10485",
-        "10515"
-      ],
-      "member_count": 4,
-      "spec": {},
-      "notes": "",
-      "audit_summary": {},
-      "updated_at": "2026-12-29 02:15:53"
-    },
-    {
-      "type_id": "MR-T1",
-      "category": "RIGID_MOMENT",
-      "sub_type": "WFP",
-      "mode": "AS_SPECIFIED",
-      "color": "#0284c7",
-      "member_ids": [
-        "13979",
-        "13997",
-        "13967"
+        "49",
+        "50",
+        "51"
       ],
       "member_count": 3,
-      "spec": {},
+      "spec": {
+        "B_mm": 1050.0,
+        "D_mm": 1050.0,
+        "tp_mm": 25.0,
+        "grout_mm": 65.0,
+        "fc_mpa": 25.0,
+        "plate_steel": "ST52",
+        "override_is_cft": "AUTO",
+        "air_vent_hole_mm": 120.0,
+        "anchor_grade": "ST37",
+        "anchor_diam_mm": 48.0,
+        "anchor_embed_mm": 650.0,
+        "anchor_end_type": "HOOK_90",
+        "anchors": [
+          [
+            -460.0,
+            -460.0
+          ],
+          [
+            -460.0,
+            -230.0
+          ],
+          [
+            -460.0,
+            0.0
+          ],
+          [
+            -460.0,
+            230.0
+          ],
+          [
+            -460.0,
+            460.0
+          ],
+          [
+            -230.0,
+            -460.0
+          ],
+          [
+            -230.0,
+            460.0
+          ],
+          [
+            0.0,
+            -460.0
+          ],
+          [
+            0.0,
+            460.0
+          ],
+          [
+            230.0,
+            -460.0
+          ],
+          [
+            230.0,
+            460.0
+          ],
+          [
+            460.0,
+            -460.0
+          ],
+          [
+            460.0,
+            -230.0
+          ],
+          [
+            460.0,
+            0.0
+          ],
+          [
+            460.0,
+            230.0
+          ],
+          [
+            460.0,
+            460.0
+          ]
+        ],
+        "stiffeners": [
+          {
+            "x1": -350.0,
+            "y1": -342.5,
+            "x2": -500.0,
+            "y2": -342.5,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": 350.0,
+            "y1": -342.5,
+            "x2": 500.0,
+            "y2": -342.5,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": -350.0,
+            "y1": 342.5,
+            "x2": -500.0,
+            "y2": 342.5,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": 350.0,
+            "y1": 342.5,
+            "x2": 500.0,
+            "y2": 342.5,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": -342.5,
+            "y1": -350.0,
+            "x2": -342.5,
+            "y2": -500.0,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": -342.5,
+            "y1": 350.0,
+            "x2": -342.5,
+            "y2": 500.0,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": 342.5,
+            "y1": -350.0,
+            "x2": 342.5,
+            "y2": -500.0,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          },
+          {
+            "x1": 342.5,
+            "y1": 350.0,
+            "x2": 342.5,
+            "y2": 500.0,
+            "t_mm": 22.0,
+            "h_mm": 350.0,
+            "aw_mm": 8.0
+          }
+        ],
+        "has_shear_key": true,
+        "shear_key_profile": "HEB200",
+        "shear_key_length_mm": 300.0,
+        "weld_col_to_plate_mm": 10.0
+      },
       "notes": "",
-      "audit_summary": {},
-      "updated_at": "2026-12-29 00:22:12"
+      "audit_summary": {
+        "checked_count": 3,
+        "ok_count": 0,
+        "ng_count": 3,
+        "max_dcr": 1.176,
+        "is_ok": false,
+        "governing_col": "49",
+        "governing_label": "C244",
+        "governing_check": "کشش بحرانی میل‌مهار روی مختصات دستی (16Ø48)"
+      },
+      "updated_at": "2026-12-31 19:43:37"
     },
     {
-      "type_id": "MR-T3",
-      "category": "RIGID_MOMENT",
-      "sub_type": "WFP",
+      "type_id": "SW-T1",
+      "category": "SIMPLE_WELDED",
+      "sub_type": "SIMPLE_2L",
       "mode": "CHECK",
-      "color": "#059669",
+      "color": "#0284c7",
       "member_ids": [
-        "13977",
-        "13995",
-        "13971",
-        "14147",
-        "11909",
-        "4839",
-        "11977"
+        "12218",
+        "12219",
+        "12225",
+        "12227",
+        "12236",
+        "12240"
       ],
-      "member_count": 7,
-      "spec": {},
+      "member_count": 6,
+      "spec": {
+        "sub_type": "SIMPLE_2L",
+        "steel_grade": "ST37",
+        "electrode": "E80",
+        "gap_mm": 14.0,
+        "apply_ends": "BOTH",
+        "demand_mode": "ETABS",
+        "direct_Vu_kN": 76.7,
+        "leg_mm": 80.0,
+        "t_mm": 6.0,
+        "L_mm": 180.0,
+        "b_hor_mm": 68.0,
+        "awA_mm": 4.0,
+        "awB_mm": 5.0,
+        "return_c_mm": 12.0
+      },
       "notes": "",
-      "audit_summary": {},
-      "updated_at": "2026-12-29 00:21:58"
+      "audit_summary": {
+        "checked_count": 12,
+        "ok_count": 6,
+        "ng_count": 6,
+        "max_dcr": 2.0,
+        "is_ok": false,
+        "governing_end": "12219@I",
+        "governing_label": "B447(I)",
+        "governing_check": "جا شدن طول نبشی روی فضای آزاد جان تیر"
+      },
+      "updated_at": "2026-12-31 19:43:37"
     },
     {
-      "type_id": "CS-T1",
-      "category": "COLUMN_SPLICE",
-      "sub_type": "INDIRECT_WELDED",
+      "type_id": "BR-T1",
+      "category": "BRACING_GUSSET",
+      "sub_type": "SCBF_WELDED",
       "mode": "CHECK",
       "color": "#0284c7",
-      "member_ids": [],
-      "member_count": 0,
-      "spec": {},
+      "member_ids": [
+        "2888",
+        "2889",
+        "2892",
+        "2895"
+      ],
+      "member_count": 4,
+      "spec": {
+        "seismic_system": "SCBF",
+        "conn_method": "WELDED",
+        "gusset_to_col_method": "WELDED",
+        "topology_kind": "AUTO",
+        "plate_steel": "ST52",
+        "electrode_grade": "E80",
+        "t_gusset_mm": 35.0,
+        "L_beam_mm": 500.0,
+        "L_col_mm": 350,
+        "aw_brace_mm": 16.0,
+        "L_weld_brace_mm": 360.0,
+        "aw_beam_mm": 18.0,
+        "aw_col_mm": 18.0,
+        "bolt_grade": "10.9",
+        "bolt_name": "M22",
+        "bolt_mode": "BEARING_N",
+        "bolt_rows_flange": 5,
+        "bolt_rows_web": 2,
+        "col_bolt_rows": 6,
+        "omega_0": 2.0,
+        "enforce_2t_clearance": true,
+        "apply_richard_1_4": true,
+        "auto_upgrade_st52": false,
+        "detail_style": "AUTO",
+        "enable_fly_brace": true,
+        "enable_web_stiffener": true
+      },
       "notes": "",
-      "audit_summary": {},
-      "updated_at": "2026-12-29 02:18:43"
-    },
-    {
-      "type_id": "SB-T1",
-      "category": "SIMPLE_BOLTED",
-      "sub_type": "BOLT_1L",
-      "mode": "CHECK",
-      "color": "#0284c7",
-      "member_ids": [],
-      "member_count": 0,
-      "spec": {},
-      "notes": "",
-      "audit_summary": {},
-      "updated_at": "2026-12-29 02:19:07"
+      "audit_summary": {
+        "checked_count": 4,
+        "ok_count": 0,
+        "ng_count": 4,
+        "max_dcr": 1.665,
+        "is_ok": false,
+        "real_is_ok": false,
+        "mode": "CHECK",
+        "governing_check": "جوش ورق گاست به ستون (UFM)",
+        "weight_kg_avg": 67.7,
+        "weight_kg_total": 271.0
+      },
+      "updated_at": "2026-12-31 19:43:37"
     }
   ]
 }

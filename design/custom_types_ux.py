@@ -95,7 +95,9 @@ def copy_story_assignments(
     """
     cat = _norm_category(category)
     meta = CUSTOM_TYPE_CATEGORIES[cat]
-    is_col = (meta["entity_kind"] == "COLUMN")
+    ek = meta["entity_kind"]
+    is_col = (ek == "COLUMN")
+    is_brace = (ek == "BRACE")
     src_st = str(source_story or "").strip()
     targets = [str(s).strip() for s in (target_stories or []) if str(s).strip() and str(s).strip() != src_st]
     if not src_st:
@@ -141,6 +143,49 @@ def copy_story_assignments(
                         best_tid = tid
                 if best_tid:
                     to_assign_by_tid.setdefault(best_tid, []).append(c.name)
+            for tid, ids in to_assign_by_tid.items():
+                r = registry.assign_members(tid, ids, exclusive_in_category=True)
+                cnt += len(ids)
+                assigned_total += r["added"] + r["moved_from_other_types"]
+                affected_types.add(tid)
+            matched_by_story[tst] = cnt
+    elif is_brace:
+        src_brs: List[Tuple[float, float, float, float, str]] = []
+        for br in snap.braces.values():
+            if (br.story or "") != src_st:
+                continue
+            ct = mem_to_type.get(br.name)
+            if ct is None:
+                continue
+            mx = 0.5 * (float(br.coord_i[0]) + float(br.coord_j[0]))
+            my = 0.5 * (float(br.coord_i[1]) + float(br.coord_j[1]))
+            dx = abs(float(br.coord_j[0]) - float(br.coord_i[0]))
+            dy = abs(float(br.coord_j[1]) - float(br.coord_i[1]))
+            src_brs.append((mx, my, dx, dy, ct.type_id))
+        if not src_brs:
+            raise ValueError(f"در طبقه «{src_st}» هیچ مهاربند تیپ‌بندی‌شده‌ای یافت نشد.")
+
+        for tst in targets:
+            cnt = 0
+            to_assign_by_tid: Dict[str, List[str]] = {}
+            for br in snap.braces.values():
+                if (br.story or "") != tst:
+                    continue
+                if (not overwrite) and (br.name in mem_to_type):
+                    continue
+                mx = 0.5 * (float(br.coord_i[0]) + float(br.coord_j[0]))
+                my = 0.5 * (float(br.coord_i[1]) + float(br.coord_j[1]))
+                dx = abs(float(br.coord_j[0]) - float(br.coord_i[0]))
+                dy = abs(float(br.coord_j[1]) - float(br.coord_i[1]))
+                best_tid = ""
+                best_d2 = tol2
+                for smx, smy, sdx, sdy, tid in src_brs:
+                    d2 = (mx - smx) ** 2 + (my - smy) ** 2
+                    if d2 <= best_d2 and abs(dx - sdx) <= float(tol_m) and abs(dy - sdy) <= float(tol_m):
+                        best_d2 = d2
+                        best_tid = tid
+                if best_tid:
+                    to_assign_by_tid.setdefault(best_tid, []).append(br.name)
             for tid, ids in to_assign_by_tid.items():
                 r = registry.assign_members(tid, ids, exclusive_in_category=True)
                 cnt += len(ids)
@@ -397,6 +442,53 @@ def import_auto_design_to_custom_types(
             ct = registry.create_or_update(cat, tid, sub, mode="CHECK", notes=f"ایمپورت خودکار (db={tdb_x:.0f}/{tdb_y:.0f}, cp={tcp:.0f})", spec=sp)
             registry.assign_members(ct.type_id, list(dict.fromkeys(cids)), exclusive_in_category=True)
             imported.append({"type_id": ct.type_id, "sub_type": sub, "members": len(set(cids))})
+
+    elif cat == "BRACING_GUSSET":
+        br_s = existing_summaries.get("bracing_summary")
+        if br_s is None or not getattr(br_s, "types", None):
+            raise ValueError("ابتدا در منوی ۷ (مهاربندها)، طراحی و تیپ‌بندی لرزه‌ای مهاربندها را اجرا کنید.")
+        from design.custom_bracing import default_bracing_spec
+        for g in br_s.types:
+            r = g.design_result
+            if r is None:
+                skipped += 1
+                continue
+            mids = list(dict.fromkeys(
+                str(m.get("brace_name", "")) for m in (g.member_records or [])
+                if m.get("brace_name") in snap.braces
+            ))
+            if not mids:
+                skipped += 1
+                continue
+            tid = _safe_tid(g.type_id)
+            sub = f"{r.seismic_system}_{'BOLTED' if r.conn_method != 'WELDED' else 'WELDED'}"
+            valid_subs = {x[0] for x in CUSTOM_TYPE_CATEGORIES["BRACING_GUSSET"]["sub_types"]}
+            if sub not in valid_subs:
+                sub = "SCBF_WELDED"
+            sp = default_bracing_spec(sub)
+            sp.update({
+                "seismic_system": r.seismic_system,
+                "conn_method": r.conn_method,
+                "gusset_to_col_method": r.gusset_to_col_method,
+                "topology_kind": g.topology_kind,
+                "plate_steel": r.plate_steel,
+                "electrode_grade": r.electrode_grade,
+                "t_gusset_mm": round(float(r.gusset_thickness_mm), 1),
+                "L_beam_mm": round(float(r.L_beam_mm), 1),
+                "L_col_mm": round(float(r.L_col_mm), 1),
+                "aw_brace_mm": round(float(r.weld_aw_mm or 8.0), 1),
+                "L_weld_brace_mm": round(float(r.weld_length_mm or 360.0), 1),
+                "aw_beam_mm": round(float(r.aw_beam_mm or 10.0), 1),
+                "aw_col_mm": round(float(r.aw_col_mm or 8.0), 1),
+                "bolt_grade": r.bolt_grade or "10.9",
+                "bolt_name": r.bolt_name or "M22",
+                "bolt_rows_flange": int(r.flange_bolt_rows or 5),
+                "bolt_rows_web": int(r.web_bolt_rows or 2),
+                "col_bolt_rows": int(r.col_bolt_rows or 6),
+            })
+            ct = registry.create_or_update(cat, tid, sub, mode="CHECK", notes=f"ایمپورت خودکار ({g.brace_section} | PL{r.gusset_thickness_mm:.0f})", spec=sp)
+            registry.assign_members(ct.type_id, mids, exclusive_in_category=True)
+            imported.append({"type_id": ct.type_id, "sub_type": sub, "members": len(mids)})
 
     else:  # CONTINUOUS_BEAM
         cb_s = existing_summaries.get("continuous_summary")

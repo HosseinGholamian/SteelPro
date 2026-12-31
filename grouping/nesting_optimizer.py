@@ -480,6 +480,7 @@ class NestingOptimizer:
         base_plate_summary: Optional[Any] = None,
         column_splice_summary: Optional[Any] = None,
         gusset_results: Optional[List[Any]] = None,
+        bracing_summary: Optional[Any] = None,
         beam_bracing_results: Optional[List[Any]] = None,
     ) -> Tuple[List[PlatePiece], List[AnglePiece], Dict[str, int]]:
         """استخراج تمام ورق‌ها، نبشی‌ها و پیچ‌های پروژه با ضریب تکرار دقیق."""
@@ -744,12 +745,49 @@ class NestingOptimizer:
                         bk = f"{r.bolt_name}-{r.bolt_grade}"
                         bolts[bk] = bolts.get(bk, 0) + qty_s * int(r.total_bolts_per_splice)
 
-        # ۸) ورق‌های گاست مهاربند و مهار جانبی (Fly-Brace)
-        if gusset_results:
+        # ۸) ورق‌های گاست مهاربند، ورق سپری، تقویتی Ae، وصله X و پیچ‌های مهاربند (فاز ۸-۴)
+        if bracing_summary is not None and getattr(bracing_summary, "types", None):
+            for bg in bracing_summary.types:
+                r = getattr(bg, "design_result", None)
+                qty_b = int(getattr(bg, "member_count", 0) or 0)
+                if r is None or qty_b <= 0:
+                    continue
+                tid = str(getattr(bg, "type_id", "BR"))
+                tg = float(getattr(r, "gusset_thickness_mm", 0.0) or 0.0)
+                lg = float(getattr(r, "gusset_length_approx_mm", 0.0) or getattr(r, "L_beam_mm", 0.0) or 0.0)
+                wg = float(getattr(r, "gusset_width_approx_mm", 0.0) or getattr(r, "L_col_mm", 0.0) or 0.0)
+                if tg > 0 and lg > 40 and wg > 40:
+                    plates.append(PlatePiece(f"{tid}:GUSSET", tid, "BRACE_GUSSET", tg, max(lg, wg), min(lg, wg), qty_b))
+                # ورق سپری اتصال به ستون (T-Plate)
+                t_tp = float(getattr(r, "col_t_plate_mm", 0.0) or 0.0)
+                l_col = float(getattr(r, "L_col_mm", 0.0) or 0.0)
+                if t_tp >= 8.0 and l_col > 100.0 and str(getattr(r, "gusset_to_col_method", "")).upper() == "BOLTED_T_PLATE":
+                    plates.append(PlatePiece(f"{tid}:COL_TPLATE", tid, "BRACE_TPLATE", t_tp, max(l_col, 260.0), min(l_col, 260.0), qty_b))
+                # ورق‌های تقویتی مقطع خالص SCBF (شرط Ae >= Ag)
+                if getattr(r, "needs_net_section_reinf", False):
+                    l_rf = max(200.0, float(getattr(r, "weld_length_mm", 300.0) or 300.0) + 120.0)
+                    plates.append(PlatePiece(f"{tid}:NET_REINF", tid, "BRACE_REINF", max(8.0, min(15.0, tg * 0.6)), l_rf, 140.0, qty_b * 2))
+                # پیچ‌های مهاربند
+                nb_c = int(getattr(r, "total_bolts_per_conn", 0) or 0)
+                if nb_c > 0:
+                    _add_bolt(str(getattr(r, "bolt_name", "M22") or "M22"), str(getattr(r, "bolt_grade", "10.9") or "10.9"), qty_b * nb_c)
+                # نبشی‌های دوبل بال (4L) در مهاربند I/H پیچی
+                fl_spec = str(getattr(r, "flange_angle_spec", "") or "")
+                if fl_spec.startswith("4×L"):
+                    l_ang = max(350.0, float(getattr(r, "weld_length_mm", 350.0) or 350.0) * 2.0 + 180.0)
+                    angles.append(AnglePiece(tid, fl_spec.replace("4×", ""), l_ang, 12.0, 120.0, qty_b * 4))
+            # ورق‌های وصله وسط ضربدری X (شکل ۱۵-۱۱۱ اصغری)
+            for xi_idx, xs in enumerate(getattr(bracing_summary, "x_splices", None) or [], start=1):
+                tc_x = float(getattr(xs, "cover_plate_t_mm", 0.0) or 0.0)
+                bc_x = float(getattr(xs, "cover_plate_b_mm", 0.0) or 0.0)
+                lc_x = float(getattr(xs, "cover_plate_L_mm", 0.0) or 0.0)
+                if tc_x >= 8.0 and bc_x > 40.0 and lc_x > 100.0:
+                    plates.append(PlatePiece(f"XS-{xi_idx}:COVER", f"XS-{xi_idx}", "BRACE_XSPLICE", tc_x, max(lc_x, bc_x), min(lc_x, bc_x), 2))
+        elif gusset_results:
             for gs in gusset_results:
-                tg = float(getattr(gs, "t_gusset_mm", 0.0) or 0.0)
-                lg = float(getattr(gs, "l_gusset_mm", 0.0) or 0.0)
-                wg = float(getattr(gs, "w_gusset_mm", 0.0) or 0.0)
+                tg = float(getattr(gs, "gusset_thickness_mm", 0.0) or getattr(gs, "t_gusset_mm", 0.0) or 0.0)
+                lg = float(getattr(gs, "gusset_length_approx_mm", 0.0) or getattr(gs, "l_gusset_mm", 0.0) or 0.0)
+                wg = float(getattr(gs, "gusset_width_approx_mm", 0.0) or getattr(gs, "w_gusset_mm", 0.0) or 0.0)
                 if tg > 0 and lg > 40 and wg > 40:
                     nm = str(getattr(gs, "brace_name", "BR"))
                     plates.append(PlatePiece(f"GUS:{nm}", nm, "BRACE_GUSSET", tg, max(lg, wg), min(lg, wg), 2))
@@ -851,6 +889,7 @@ class NestingOptimizer:
         base_plate_summary: Optional[Any] = None,
         column_splice_summary: Optional[Any] = None,
         gusset_results: Optional[List[Any]] = None,
+        bracing_summary: Optional[Any] = None,
         beam_bracing_results: Optional[List[Any]] = None,
     ) -> ProjectBOMReport:
         """اجرای کامل BOM، چیدمان ۲بعدی شیت‌ها، چیدمان نبشی و بهینه‌سازی تجمیع ضخامت‌ها برای تمام ماژول‌ها."""
@@ -863,6 +902,7 @@ class NestingOptimizer:
                 base_plate_summary=base_plate_summary,
                 column_splice_summary=column_splice_summary,
                 gusset_results=gusset_results,
+                bracing_summary=bracing_summary,
                 beam_bracing_results=beam_bracing_results,
             )
 

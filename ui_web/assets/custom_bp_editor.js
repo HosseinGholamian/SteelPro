@@ -8,6 +8,7 @@ window.CustomBPEditor = (() => {
   let _colDims = { d_mm: 400, bf_mm: 400, family: 'BOX', section: '' };
   let _lastCheck = null;
   let _canvasScale = 0.25;
+  let _previewMode = '2d';
 
   function _toast(msg, kind = 'ok') {
     if (window.App && typeof window.App.toast === 'function') {
@@ -206,14 +207,20 @@ window.CustomBPEditor = (() => {
           <div class="field"><label>طول کلید:</label><input type="number" id="ctbpSkLen" value="${sp.shear_key_length_mm || 250}" step="20" class="ltr" style="width:56px;" oninput="CustomBPEditor.onMainFieldChange()"/></div>
         </div>
 
-        <!-- ۲. پیش‌نمایش زنده دستگاه مختصات (0,0) در مرکز ستون -->
+        <!-- ۲. پیش‌نمایش زنده 2D مختصات (0,0) + سوییچ 3D تعاملی (فاز ۹-۲) -->
         <div class="ctbp-preview-wrap">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:4px;flex-wrap:wrap;gap:4px;">
-            <span style="color:var(--accent);font-weight:700;">🎯 مبدأ (0,0) = مرکز ستون | کلیک روی تصویر = افزودن میل‌مهار (رُند ۵mm)</span>
-            <label class="chk" style="font-size:11px;"><input type="checkbox" id="ctbpClickMirror" checked/> قرینه ۴ربعی (±x, ±y) هنگام کلیک</label>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:5px;flex-wrap:wrap;gap:4px;">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm ${_previewMode === '2d' ? 'btn-primary' : 'btn-outline'}" id="ctbpBtn2D" onclick="CustomBPEditor.setPreviewMode('2d')">📐 2D مختصات (0,0)</button>
+              <button class="btn btn-sm ${_previewMode === '3d' ? 'btn-primary' : 'btn-outline'}" id="ctbpBtn3D" onclick="CustomBPEditor.setPreviewMode('3d')">🧊 3D تعاملی</button>
+            </div>
+            <label class="chk" id="ctbpMirrorWrap" style="font-size:10.5px;display:${_previewMode === '2d' ? 'inline-flex' : 'none'};"><input type="checkbox" id="ctbpClickMirror" checked/> قرینه ۴ربعی (±x, ±y)</label>
           </div>
-          <canvas id="ctbpCanvas" width="380" height="240" style="width:100%;height:230px;display:block;border-radius:6px;border:1px solid var(--border);cursor:crosshair;"></canvas>
-          <div id="ctbpHoverCoord" class="ltr" style="font-size:10.5px;color:var(--muted);text-align:center;margin-top:3px;">(x = 0, y = 0) mm</div>
+          <div id="ctbp2DWrap" style="display:${_previewMode === '2d' ? 'block' : 'none'};">
+            <canvas id="ctbpCanvas" width="380" height="240" style="width:100%;height:230px;display:block;border-radius:6px;border:1px solid var(--border);cursor:crosshair;"></canvas>
+            <div id="ctbpHoverCoord" class="ltr" style="font-size:10.5px;color:var(--muted);text-align:center;margin-top:3px;">کلیک روی تصویر = افزودن میل‌مهار (رُند ۵mm) | (x = 0, y = 0) mm</div>
+          </div>
+          <div id="ctbp3DHost" class="svg-box" style="display:${_previewMode === '3d' ? 'block' : 'none'};height:245px;min-height:230px;"></div>
         </div>
 
         <!-- ۳. جدول مختصات (x, y) میل‌مهارها -->
@@ -449,7 +456,55 @@ window.CustomBPEditor = (() => {
     });
   }
 
+  function _render3D() {
+    if (!window.BasePlate3D || !$('ctbp3DHost') || !_spec) return;
+    const sp = _spec;
+    const stfs = sp.stiffeners || [];
+    const ancs = sp.anchors || [];
+    const hs = stfs.length ? Number(stfs[0].h_mm || 250) : 0;
+    const ts = stfs.length ? Number(stfs[0].t_mm || 15) : 0;
+    const isCft = String(sp.override_is_cft || 'AUTO').toUpperCase() === 'FORCE_CFT'
+      || (String(sp.override_is_cft || 'AUTO').toUpperCase() === 'AUTO' && String(_colDims.section || '').toUpperCase().includes('CFT'));
+    const rObj = {
+      B_mm: Number(sp.B_mm || 700),
+      D_mm: Number(sp.D_mm || 700),
+      tp_mm: Number(sp.tp_mm || 35),
+      grout_mm: Number(sp.grout_mm || 50),
+      col_d_mm: Number(_colDims.d_mm || 400),
+      col_bf_mm: Number(_colDims.bf_mm || 400),
+      col_tf_mm: 20, col_tw_mm: 16,
+      shape_family: _colDims.family || 'BOX',
+      is_cft: isCft,
+      edge_dist_mm: 65,
+      has_stiffeners: stfs.length > 0,
+      stiffener_height_mm: hs,
+      stiffener_thk_mm: ts,
+      stiffener_count_total: stfs.length,
+      n_anchors_total: ancs.length || 8,
+      anchor_diam_draw_mm: Number(sp.anchor_diam_mm || 28),
+      anchor_grade: sp.anchor_grade || 'CK45',
+      anchor_embed_mm: Number(sp.anchor_embed_mm || 600),
+      has_shear_key: Boolean(sp.has_shear_key),
+      shear_key_profile: sp.shear_key_profile || 'IPE200',
+      shear_key_length_mm: Number(sp.shear_key_length_mm || 250),
+      air_vent_hole_mm: Number(sp.air_vent_hole_mm || 0),
+    };
+    BasePlate3D.show('ctbp3DHost', '', rObj);
+  }
+
+  function setPreviewMode(m) {
+    _previewMode = (m === '3d') ? '3d' : '2d';
+    if ($('ctbp2DWrap')) $('ctbp2DWrap').style.display = _previewMode === '2d' ? 'block' : 'none';
+    if ($('ctbpMirrorWrap')) $('ctbpMirrorWrap').style.display = _previewMode === '2d' ? 'inline-flex' : 'none';
+    if ($('ctbp3DHost')) $('ctbp3DHost').style.display = _previewMode === '3d' ? 'block' : 'none';
+    if ($('ctbpBtn2D')) $('ctbpBtn2D').className = 'btn btn-sm ' + (_previewMode === '2d' ? 'btn-primary' : 'btn-outline');
+    if ($('ctbpBtn3D')) $('ctbpBtn3D').className = 'btn btn-sm ' + (_previewMode === '3d' ? 'btn-primary' : 'btn-outline');
+    if (_previewMode === '3d') setTimeout(_render3D, 15);
+    else drawPreview();
+  }
+
   function drawPreview() {
+    if (_previewMode === '3d') { _render3D(); return; }
     const cv = $('ctbpCanvas');
     if (!cv || !_spec) return;
     const dpr = window.devicePixelRatio || 1;
@@ -647,7 +702,7 @@ window.CustomBPEditor = (() => {
   }
 
   return {
-    render, onMainFieldChange, drawPreview,
+    render, onMainFieldChange, drawPreview, setPreviewMode,
     editAnchor, removeAnchor, addAnchorRow, mirrorAnchors4Q, clearAnchors, applyAnchorPreset,
     editStiff, removeStiff, addStiffRow, clearStiffeners, applyStiffPreset,
     saveSpec, seedFromAutoDesign, runBatchCheck, applyAllToProject,

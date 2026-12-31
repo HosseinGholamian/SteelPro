@@ -1329,6 +1329,7 @@
                     <button class="btn btn-sm btn-outline br-style-chip" data-style="END_PLATE_16_57" onclick="BracingUI.setDetailStyle('END_PLATE_16_57')">فلنجی (۱۶-۵۷)</button>
                     <button class="btn btn-sm btn-outline br-style-chip" data-style="BASE_PLATE_15_109B" onclick="BracingUI.setDetailStyle('BASE_PLATE_15_109B')">پای ستون (۱۵-۱۰۹ب)</button>
                     <button class="btn btn-sm btn-outline br-style-chip" data-style="COL_WEB_15_113" onclick="BracingUI.setDetailStyle('COL_WEB_15_113')">جان ستون (۱۵-۱۱۳)</button>
+                    <button class="btn btn-sm btn-outline br-style-chip" data-style="DOUBLE_2UNP" onclick="BracingUI.setDetailStyle('DOUBLE_2UNP')" title="نمایش مقطع به‌صورت دوبل ناودانی پشت‌به‌پشت (شکل ۱۵-۱۰۸ / ۱۵-۲۲)">دوبل ناودانی (2UNP)</button>
                   </div>
                 </div>
                 <div class="toolbar" style="gap:10px;margin-bottom:6px;font-size:11.5px;">
@@ -2714,14 +2715,21 @@
           <div id="ctBatchBar" class="ct-batch-bar">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-sm btn-warn" onclick="CustomTypesUI.checkAllTypes('ALL')">🔍 کنترل یکجای کل تیپ‌های دستی</button>
-              <button class="btn btn-sm btn-success" onclick="CustomTypesUI.applyAllCategoriesToProject()">🚀 اعمال یکجای کل ۷ خانواده روی پروژه (DXF و Tekla)</button>
+              <button class="btn btn-sm btn-primary" style="background:linear-gradient(135deg,#f59e0b,#d97706);border-color:#d97706;color:#fff;" onclick="CustomTypesUI.autoFixAllNG('ALL')" title="اصلاح حداقلی پارامتر بحرانی تمام تیپ‌های NG بدون دست‌کاری سایر ابعاد مصوب">⚡ Auto-Fix تیپ‌های NG</button>
+              <button class="btn btn-sm btn-success" onclick="CustomTypesUI.applyAllCategoriesToProject()">🚀 اعمال یکجای کل ۸ خانواده روی پروژه (DXF و Tekla)</button>
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.importFromAutoDesign()" title="وارد کردن تیپ‌های ساخته‌شده توسط طراح خودکار همین خانواده به پلان">📥 ایمپورت از طراحی خودکار</button>
+              <button class="btn btn-sm btn-primary" onclick="CustomTypesUI.exportCurrentCategoryDXF()" title="اعمال تیپ‌های همین خانواده و تولید مستقیم شیت اتوکد DXF آن">📐 تولید DXF همین خانواده</button>
               <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.exportAuditWord()">📄 گزارش Word</button>
               <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.exportAuditExcel()">📊 گزارش Excel</button>
-              <button class="btn btn-sm btn-primary" onclick="CustomTypesUI.openTeklaPanel()" title="انتقال مستقیم به صفحه لینک بومی Tekla Structures">🏗 پنل Tekla</button>
+              <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.openTeklaPanel()" title="انتقال مستقیم به صفحه لینک بومی Tekla Structures">🏗 پنل Tekla</button>
             </div>
+          </div>
+          <div id="ctBeamAuxBar" style="display:none;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 10px;margin-bottom:8px;border:1px solid var(--border);border-radius:6px;background:rgba(56,189,248,0.06);font-size:11.5px;">
+            <strong style="color:var(--accent);">تنظیمات تکمیلی تیرهای تیپ فعال:</strong>
+            <label class="chk"><input type="checkbox" id="ctAuxFlyBrace" checked onchange="CustomTypesUI.saveBeamAuxToggles()"/> مهار جانبی بال پایینی (Fly-Brace)</label>
+            <label class="chk"><input type="checkbox" id="ctAuxWebStiff" checked onchange="CustomTypesUI.saveBeamAuxToggles()"/> سخت‌کننده عرضی / اتکایی جان تیر (Web Stiffener)</label>
           </div>
 
           <div id="ctBatchReportPanel" class="ct-batch-panel" style="display:none;"></div>
@@ -2779,8 +2787,11 @@
             <!-- ستون راست: مدیریت تیپ‌ها و پنل مشخصات اجرایی -->
             <div>
               <div class="card" style="margin:0;padding:10px 12px;">
-                <div class="card-title" style="margin-bottom:6px;">
-                  <span>مدیریت تیپ‌های این خانواده</span>
+                <div class="card-title" style="margin-bottom:6px;flex-wrap:wrap;gap:4px;">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span>مدیریت تیپ‌های این خانواده</span>
+                    <span id="ctCatWeightBadge" class="pill info ltr" style="font-size:10px;">⚖️ وزن: 0 kg</span>
+                  </div>
                   <div style="display:flex;gap:4px;">
                     <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.toggleTypeFormPanel()" title="باز یا بسته کردن فرم ویرایش نام/زیرتیپ/رنگ">✏️ ویرایش فرم</button>
                     <button class="btn btn-sm btn-primary" onclick="CustomTypesUI.prepareNewType(true)">➕ تیپ جدید</button>
@@ -3011,6 +3022,7 @@
 <script src="cad_workbench.js"></script>
 <script src="bracing_3d.js"></script>
 <script src="bracing_ui.js"></script>
+<script src="custom_bracing_editor.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

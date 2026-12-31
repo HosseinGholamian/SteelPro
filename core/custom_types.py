@@ -126,6 +126,19 @@ CUSTOM_TYPE_CATEGORIES: Dict[str, Dict[str, Any]] = {
             ("ALT2", "تیرهای هم‌ارتفاع (Alt 2)"),
         ],
     },
+    "BRACING_GUSSET": {
+        "title_fa": "مهاربند و گاست (Bracing)",
+        "prefix": "BR-T",
+        "entity_kind": "BRACE",
+        "default_base_only": False,
+        "sub_types": [
+            ("SCBF_WELDED", "SCBF جوشی (همگرای ویژه)"),
+            ("SCBF_BOLTED", "SCBF پیچی (همگرای ویژه)"),
+            ("OCBF_WELDED", "OCBF جوشی (همگرای معمولی)"),
+            ("OCBF_BOLTED", "OCBF پیچی (همگرای معمولی)"),
+            ("EBF_WELDED", "EBF جوشی (واگرا)"),
+        ],
+    },
 }
 
 
@@ -522,6 +535,13 @@ def build_plan_view_data(
             }
             first_bm_st = next((s for s in stories_list if s in steel_bm_stories), None)
             target_story = first_bm_st or (stories_list[0] if stories_list else "STORY1")
+        elif entity_kind == "BRACE":
+            br_stories = {
+                br.story or "STORY1" for br in snap.braces.values()
+                if br.section is not None and float(br.section.area or 0.0) > 0.0
+            }
+            first_br_st = next((s for s in stories_list if s in br_stories), None)
+            target_story = first_br_st or (stories_list[0] if stories_list else "STORY1")
         else:
             target_story = stories_list[0] if stories_list else "STORY1"
 
@@ -625,14 +645,41 @@ def build_plan_view_data(
         })
 
     braces_out: List[Dict[str, Any]] = []
+    n_valid_braces_all = 0
     for br in snap.braces.values():
+        sbr = br.section
+        is_valid_br = bool(sbr is not None and float(sbr.area or 0.0) > 0.0)
+        if is_valid_br:
+            n_valid_braces_all += 1
+            if entity_kind == "BRACE" and br.section_name:
+                sec_all_set.add(br.section_name)
         if (br.story or "STORY1") != target_story:
             continue
+        if entity_kind == "BRACE" and is_valid_br and br.section_name:
+            sec_story_set.add(br.section_name)
+        x1, y1, z1 = float(br.coord_i[0]), float(br.coord_i[1]), float(br.coord_i[2])
+        x2, y2, z2 = float(br.coord_j[0]), float(br.coord_j[1]), float(br.coord_j[2])
+        xs.extend([x1, x2]); ys.extend([y1, y2])
+        t_spec_br = assigned_map.get(br.name) if entity_kind == "BRACE" else None
+        audit_ok_br = None
+        if t_spec_br and t_spec_br.audit_summary:
+            audit_ok_br = t_spec_br.audit_summary.get("is_ok")
         braces_out.append({
             "id": br.name,
             "label": br.label or br.name,
-            "x1": round(float(br.coord_i[0]), 3), "y1": round(float(br.coord_i[1]), 3),
-            "x2": round(float(br.coord_j[0]), 3), "y2": round(float(br.coord_j[1]), 3),
+            "story": br.story or target_story,
+            "x1": round(x1, 3), "y1": round(y1, 3), "z1": round(z1, 3),
+            "x2": round(x2, 3), "y2": round(y2, 3), "z2": round(z2, 3),
+            "section": br.section_name or "-",
+            "is_valid": is_valid_br,
+            "d_mm": round(float(sbr.d or 0.0) * 1000.0, 1) if sbr else 0.0,
+            "bf_mm": round(float(sbr.bf or 0.0) * 1000.0, 1) if sbr else 0.0,
+            "length_m": round(float(br.length_geom or 0.0), 2),
+            "angle_deg": round(float(br.angle_deg_vertical or 45.0), 1),
+            "type_id": t_spec_br.type_id if t_spec_br else "",
+            "type_color": t_spec_br.color if t_spec_br else "",
+            "type_mode": t_spec_br.mode if t_spec_br else "",
+            "audit_ok": audit_ok_br,
         })
 
     bounds = {
@@ -645,6 +692,8 @@ def build_plan_view_data(
     # آمار پوشش کل ساختمان برای خانواده فعلی
     if entity_kind == "COLUMN":
         total_universe = len(base_col_ids) if cat == "BASE_PLATE" else len(snap.columns)
+    elif entity_kind == "BRACE":
+        total_universe = n_valid_braces_all
     else:
         total_universe = n_steel_beams_all
     assigned_total = len(assigned_map)
@@ -667,7 +716,8 @@ def build_plan_view_data(
         "bounds": bounds,
         "sections_story": sorted(sec_story_set),
         "sections_all": sorted(sec_all_set),
-        "types": registry.list_types(cat),
+        "types": _enrich_types_with_weights(registry, cat, snap),
+        "category_weight_summary": _calc_category_weight_summary(registry, cat, snap),
         "all_types_count": len(registry.types),
         "coverage": {
             "assigned": assigned_total,
@@ -709,6 +759,24 @@ def select_members_by_filter(
             if unassigned_only and col.name in assigned_ids:
                 continue
             matched.append(col.name)
+    elif entity_kind == "BRACE":
+        for br in snap.braces.values():
+            if br.section is None or float(br.section.area or 0.0) <= 0.0:
+                continue
+            if st_f.upper() != "ALL" and (br.story or "STORY1") != st_f:
+                continue
+            if sec_f.upper() != "ALL" and (br.section_name or "") != sec_f:
+                continue
+            if dir_f in ("X", "Y"):
+                dx_b = abs(float(br.coord_j[0]) - float(br.coord_i[0]))
+                dy_b = abs(float(br.coord_j[1]) - float(br.coord_i[1]))
+                if dir_f == "X" and dx_b < dy_b:
+                    continue
+                if dir_f == "Y" and dy_b < dx_b:
+                    continue
+            if unassigned_only and br.name in assigned_ids:
+                continue
+            matched.append(br.name)
     else:
         for bm in snap.beams.values():
             sb = bm.section
@@ -729,3 +797,46 @@ def select_members_by_filter(
                 continue
             matched.append(bm.name)
     return matched
+
+def _enrich_types_with_weights(
+    registry: CustomTypeRegistry,
+    category: str,
+    snap: Optional[StructuralModelSnapshot],
+) -> List[Dict[str, Any]]:
+    """افزودن برآورد وزن واحد و وزن کل (kg) به هر تیپ در پاسخ پلان برای نمایش بج اقتصادی در سایدبار."""
+    out = registry.list_types(category)
+    try:
+        from design.custom_types_optimizer import estimate_custom_type_weight
+        for item in out:
+            ct = registry.types.get(item.get("type_id", ""))
+            if ct is not None:
+                item["weight_info"] = estimate_custom_type_weight(ct, snap)
+    except Exception:
+        pass
+    return out
+
+
+def _calc_category_weight_summary(
+    registry: CustomTypeRegistry,
+    category: str,
+    snap: Optional[StructuralModelSnapshot],
+) -> Dict[str, Any]:
+    """جمع کل وزن فولاد و تعداد پیچ‌های تیپ‌بندی‌شده در خانواده فعلی و کل پروژه."""
+    cat_kg = 0.0
+    cat_bolts = 0
+    all_kg = 0.0
+    try:
+        from design.custom_types_optimizer import estimate_custom_type_weight
+        for ct in registry.types.values():
+            w = estimate_custom_type_weight(ct, snap)
+            all_kg += float(w.get("total_weight_kg", 0.0) or 0.0)
+            if ct.category == category:
+                cat_kg += float(w.get("total_weight_kg", 0.0) or 0.0)
+                cat_bolts += int(w.get("unit_bolt_count", 0) or 0) * int(w.get("multiplier", 0) or 0)
+    except Exception:
+        pass
+    return {
+        "category_total_weight_kg": round(cat_kg, 1),
+        "category_total_bolts": int(cat_bolts),
+        "all_categories_weight_kg": round(all_kg, 1),
+    }

@@ -10,6 +10,7 @@ window.CustomTypesUI = (() => {
     { id: 'COLUMN_SPLICE',   label: '۵. وصله ستون' },
     { id: 'PANEL_ZONE',      label: '۶. چشمه اتصال' },
     { id: 'CONTINUOUS_BEAM', label: '۷. پیوسته تیر' },
+    { id: 'BRACING_GUSSET',  label: '۸. مهاربند و گاست' },
   ];
 
   let _cat = 'BASE_PLATE';
@@ -126,7 +127,9 @@ window.CustomTypesUI = (() => {
     }
 
     // تنظیم فیلتر مقاطع و نمایش/مخفی کردن فیلترهای وابسته به تیر/ستون
-    const isCol = d.category_meta && d.category_meta.entity_kind === 'COLUMN';
+    const ek = (d.category_meta && d.category_meta.entity_kind) || 'COLUMN';
+    const isCol = (ek === 'COLUMN');
+    const isBrace = (ek === 'BRACE');
     const secSel = $('ctFilterSection');
     if (secSel) {
       const prevSec = secSel.value || 'ALL';
@@ -135,8 +138,9 @@ window.CustomTypesUI = (() => {
         secs.map((s) => `<option value="${s}">${s}</option>`).join('');
       if ([...secSel.options].some((o) => o.value === prevSec)) secSel.value = prevSec;
     }
-    if ($('ctFilterPinWrap')) $('ctFilterPinWrap').style.display = isCol ? 'none' : '';
+    if ($('ctFilterPinWrap')) $('ctFilterPinWrap').style.display = (isCol || isBrace) ? 'none' : '';
     if ($('ctFilterBaseWrap')) $('ctFilterBaseWrap').style.display = isCol ? '' : 'none';
+    _syncBeamAuxBar();
     if ($('ctFilterBaseOnly') && !d._keepBaseFlag) {
       $('ctFilterBaseOnly').checked = Boolean(d.category_meta && d.category_meta.default_base_only);
     }
@@ -383,13 +387,31 @@ window.CustomTypesUI = (() => {
       </div>`;
       return;
     }
+    const catW = (_data.category_weight_summary || {});
+    if ($('ctCatWeightBadge')) {
+      const cKg = Number(catW.category_total_weight_kg || 0);
+      const aKg = Number(catW.all_categories_weight_kg || 0);
+      $('ctCatWeightBadge').textContent = cKg >= 1000
+        ? `⚖️ وزن خانواده: ${(cKg / 1000).toFixed(2)} تن (کل: ${(aKg / 1000).toFixed(2)} تن)`
+        : `⚖️ وزن خانواده: ${cKg.toFixed(0)} kg (کل: ${(aKg / 1000).toFixed(2)} تن)`;
+    }
+    const _fmtW = (kg) => (kg >= 1000 ? `${(kg / 1000).toFixed(2)}t` : `${Number(kg || 0).toFixed(0)}kg`);
     host.innerHTML = list.map((t) => {
       const active = (t.type_id === _activeTypeId);
       const isLock = (t.mode === 'AS_SPECIFIED');
-      const specKeys = Object.keys(t.spec || {}).length;
       const aud = t.audit_summary || {};
+      const isNG = Boolean(aud.checked_count && !aud.is_ok);
+      const wi = t.weight_info || {};
+      const uKg = Number(wi.unit_weight_kg || 0);
+      const totKg = Number(wi.total_weight_kg || 0);
       const audPill = aud.checked_count
         ? `<span class="pill ${aud.is_ok ? 'ok' : 'bad'}" style="font-size:10px;">${aud.is_ok ? '✔' : '✖'} ${aud.max_dcr}</span>`
+        : '';
+      const wtBadge = uKg > 0
+        ? `<span class="pill info ltr" style="font-size:9.8px;background:rgba(14,165,233,0.12);color:#38bdf8;" title="وزن تقریبی هر اتصال: ${uKg} kg | وزن کل تیپ (${wi.multiplier || 0} اتصال): ${totKg} kg">⚖️ ${uKg.toFixed(1)}kg/u · ${_fmtW(totKg)}</span>`
+        : '';
+      const fixBtn = (isNG && !isLock)
+        ? `<button class="btn btn-sm btn-warn" style="padding:2px 6px;font-size:10.5px;" onclick="event.stopPropagation();CustomTypesUI.autoFixType('${t.type_id}')" title="اصلاح حداقلی پارامتر بحرانی این تیپ بدون دست‌کاری سایر ابعاد مصوب">⚡ Auto-Fix</button>`
         : '';
       return `<div class="ct-type-item ${active ? 'active' : ''}" onclick="CustomTypesUI.selectType('${t.type_id}', false)">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
@@ -401,9 +423,12 @@ window.CustomTypesUI = (() => {
           <div style="display:flex;align-items:center;gap:4px;">${audPill}<span class="pill info">${t.member_count || 0} عضو</span></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;margin-top:5px;flex-wrap:wrap;">
-          <button class="btn btn-sm ${isLock ? 'btn-warn' : 'btn-outline'}" onclick="event.stopPropagation();CustomTypesUI.toggleTypeMode('${t.type_id}')" title="تغییر بین حالت کنترل ناظر (CHECK) و قفل ابعاد مصوب (AS_SPECIFIED)">
-            ${isLock ? '🔒 مصوب CAD/Tekla' : '🔍 کنترل ETABS'}
-          </button>
+          <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${isLock ? 'btn-warn' : 'btn-outline'}" onclick="event.stopPropagation();CustomTypesUI.toggleTypeMode('${t.type_id}')" title="تغییر بین حالت کنترل ناظر (CHECK) و قفل ابعاد مصوب (AS_SPECIFIED)">
+              ${isLock ? '🔒 مصوب CAD/Tekla' : '🔍 کنترل ETABS'}
+            </button>
+            ${fixBtn}
+          </div>
           <div style="display:flex;gap:4px;">
             <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.selectType('${t.type_id}', true)" title="انتخاب اعضای این تیپ روی پلان">🎯</button>
             <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.editTypeMeta('${t.type_id}')" title="ویرایش نام، رنگ یا زیرتیپ">✏️</button>
@@ -411,7 +436,7 @@ window.CustomTypesUI = (() => {
             <button class="btn btn-sm btn-outline" onclick="event.stopPropagation();CustomTypesUI.deleteType('${t.type_id}')" title="حذف تیپ">🗑</button>
           </div>
         </div>
-        ${specKeys > 0 ? `<div style="font-size:10.5px;color:var(--muted);margin-top:3px;">پارامترهای فنی ثبت‌شده: ${specKeys} فیلد</div>` : ''}
+        ${wtBadge ? `<div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;gap:6px;">${wtBadge}<span style="font-size:10px;color:var(--muted);">${wi.steel_grade || ''}</span></div>` : ''}
       </div>`;
     }).join('');
   }
@@ -488,13 +513,22 @@ window.CustomTypesUI = (() => {
 
   function _hitTest(sx, sy, w, h) {
     if (!_data) return null;
-    const isCol = _data.category_meta && _data.category_meta.entity_kind === 'COLUMN';
-    if (isCol) {
+    const ek = (_data.category_meta && _data.category_meta.entity_kind) || 'COLUMN';
+    if (ek === 'COLUMN') {
       let best = null, bestD = 16;
       for (const c of (_data.columns || [])) {
         const [cx, cy] = _worldToScreen(c.x, c.y, w, h);
         const d = Math.hypot(sx - cx, sy - cy);
         if (d < bestD) { bestD = d; best = { kind: 'COLUMN', obj: c }; }
+      }
+      return best;
+    } else if (ek === 'BRACE') {
+      let best = null, bestD = 14;
+      for (const br of (_data.braces || [])) {
+        const [x1, y1] = _worldToScreen(br.x1, br.y1, w, h);
+        const [x2, y2] = _worldToScreen(br.x2, br.y2, w, h);
+        const d = _distPtSeg(sx, sy, x1, y1, x2, y2);
+        if (d < bestD) { bestD = d; best = { kind: 'BRACE', obj: br }; }
       }
       return best;
     } else {
@@ -513,12 +547,23 @@ window.CustomTypesUI = (() => {
     if (!_data) return [];
     const loX = Math.min(rx1, rx2), hiX = Math.max(rx1, rx2);
     const loY = Math.min(ry1, ry2), hiY = Math.max(ry1, ry2);
-    const isCol = _data.category_meta && _data.category_meta.entity_kind === 'COLUMN';
+    const ek = (_data.category_meta && _data.category_meta.entity_kind) || 'COLUMN';
     const hits = [];
-    if (isCol) {
+    if (ek === 'COLUMN') {
       for (const c of (_data.columns || [])) {
         const [cx, cy] = _worldToScreen(c.x, c.y, w, h);
         if (cx >= loX && cx <= hiX && cy >= loY && cy <= hiY) hits.push(c.id);
+      }
+    } else if (ek === 'BRACE') {
+      for (const br of (_data.braces || [])) {
+        if (br.is_valid === false) continue;
+        const [x1, y1] = _worldToScreen(br.x1, br.y1, w, h);
+        const [x2, y2] = _worldToScreen(br.x2, br.y2, w, h);
+        const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
+        if ((mx >= loX && mx <= hiX && my >= loY && my <= hiY) ||
+            (x1 >= loX && x1 <= hiX && y1 >= loY && y1 <= hiY && x2 >= loX && x2 <= hiX && y2 >= loY && y2 <= hiY)) {
+          hits.push(br.id);
+        }
       }
     } else {
       for (const b of (_data.beams || [])) {
@@ -583,9 +628,11 @@ window.CustomTypesUI = (() => {
             const o = hit.obj;
             tip.textContent = hit.kind === 'COLUMN'
               ? `ستون ${o.label} (${o.id}) | مقطع: ${o.section} | ${o.is_base ? '★ستون پایه' : o.story} | تیپ: ${o.type_id || 'تعیین‌نشده'}`
-              : (o.is_steel === false
-                  ? `تیر ${o.label} (${o.id}) | مقطع: ${o.section} | ⚠ بتنی/غیرفولادی (غیرقابل انتخاب برای اتصال فولادی)`
-                  : `تیر ${o.label} (${o.id}) | مقطع: ${o.section} (${o.d_mm}×${o.bf_mm}) | ${o.pin_status} | L=${o.length_m}m | تیپ: ${o.type_id || 'تعیین‌نشده'}`);
+              : (hit.kind === 'BRACE'
+                  ? `مهاربند ${o.label} (${o.id}) | مقطع: ${o.section} | L=${o.length_m}m | θ=${o.angle_deg}° | تیپ: ${o.type_id || 'تعیین‌نشده'}`
+                  : (o.is_steel === false
+                      ? `تیر ${o.label} (${o.id}) | مقطع: ${o.section} | ⚠ بتنی/غیرفولادی (غیرقابل انتخاب برای اتصال فولادی)`
+                      : `تیر ${o.label} (${o.id}) | مقطع: ${o.section} (${o.d_mm}×${o.bf_mm}) | ${o.pin_status} | L=${o.length_m}m | تیپ: ${o.type_id || 'تعیین‌نشده'}`));
           } else {
             tip.textContent = 'کلیک: انتخاب/لغو | درگ چپ: کادر انتخاب (Shift افزودن / Alt کم‌کردن) | درگ راست: جابه‌جایی | اسکرول: زوم';
           }
@@ -720,7 +767,9 @@ window.CustomTypesUI = (() => {
     ctx.fillStyle = isLight ? '#f8fafc' : '#0f172a';
     ctx.fillRect(0, 0, w, h);
 
-    const isColCat = _data.category_meta && _data.category_meta.entity_kind === 'COLUMN';
+    const ekDraw = (_data.category_meta && _data.category_meta.entity_kind) || 'COLUMN';
+    const isColCat = (ekDraw === 'COLUMN');
+    const isBraceCat = (ekDraw === 'BRACE');
 
     // 1. شبکه آکس‌بندی (Grid)
     ctx.save();
@@ -743,26 +792,13 @@ window.CustomTypesUI = (() => {
     }
     ctx.restore();
 
-    // 2. مهاربندها (خط‌چین پس‌زمینه)
-    if ((_data.braces || []).length) {
-      ctx.save();
-      ctx.strokeStyle = isLight ? 'rgba(148,163,184,0.55)' : 'rgba(148,163,184,0.30)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 3]);
-      for (const br of _data.braces) {
-        const [x1, y1] = _worldToScreen(br.x1, br.y1, w, h);
-        const [x2, y2] = _worldToScreen(br.x2, br.y2, w, h);
-        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // 3. تیرها
+    // 2. تیرها (در حالت مهاربند یا ستون، کمرنگ پس‌زمینه؛ در حالت تیر، فعال)
+    const isBeamCat = (!isColCat && !isBraceCat);
     for (const b of (_data.beams || [])) {
       const [x1, y1] = _worldToScreen(b.x1, b.y1, w, h);
       const [x2, y2] = _worldToScreen(b.x2, b.y2, w, h);
-      const isSel = !isColCat && _selected.has(b.id);
-      const isHov = _hoverObj && _hoverObj.kind === 'BEAM' && _hoverObj.obj.id === b.id;
+      const isSel = isBeamCat && _selected.has(b.id);
+      const isHov = isBeamCat && _hoverObj && _hoverObj.kind === 'BEAM' && _hoverObj.obj.id === b.id;
       const isFixed = (b.pin_status || 'Fixed') === 'Fixed';
 
       if (isSel) {
@@ -773,18 +809,18 @@ window.CustomTypesUI = (() => {
         ctx.globalAlpha = 1.0;
       }
 
-      const isConcB = (!isColCat && b.is_steel === false);
+      const isConcB = (isBeamCat && b.is_steel === false);
       ctx.save();
       if (isConcB) {
         ctx.setLineDash([4, 4]);
         ctx.strokeStyle = isLight ? '#cbd5e1' : '#334155';
         ctx.lineWidth = 1.4;
-      } else if (!isColCat && _heatmapMode) {
+      } else if (isBeamCat && _heatmapMode) {
         ctx.strokeStyle = !b.type_id
           ? (isLight ? '#94a3b8' : '#475569')
           : (b.audit_ok === true ? '#16a34a' : (b.audit_ok === false ? '#dc2626' : '#f59e0b'));
         ctx.lineWidth = b.type_id ? (isSel || isHov ? 5.0 : 3.8) : 1.8;
-      } else if (!isColCat && b.type_color) {
+      } else if (isBeamCat && b.type_color) {
         ctx.strokeStyle = b.type_color;
         ctx.lineWidth = isSel || isHov ? 4.8 : 3.6;
       } else if (isSel) {
@@ -794,22 +830,83 @@ window.CustomTypesUI = (() => {
         ctx.strokeStyle = isLight ? '#0284c7' : '#38bdf8';
         ctx.lineWidth = 3.6;
       } else {
-        ctx.strokeStyle = isColCat
+        ctx.strokeStyle = !isBeamCat
           ? (isLight ? '#cbd5e1' : '#334155')
           : (isFixed ? (isLight ? '#334155' : '#94a3b8') : (isLight ? '#94a3b8' : '#475569'));
-        ctx.lineWidth = isColCat ? 1.5 : (isFixed ? 2.4 : 1.6);
+        ctx.lineWidth = !isBeamCat ? 1.4 : (isFixed ? 2.4 : 1.6);
       }
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       ctx.restore();
 
-      // برچسب تیپ روی تیر (+ نشانگر ✔/✖ پس از کنترل)
-      if (!isColCat && b.type_id) {
+      if (isBeamCat && b.type_id) {
         const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
         const tagTxt = b.audit_ok === true ? `${b.type_id} ✔` : (b.audit_ok === false ? `${b.type_id} ✖` : b.type_id);
         const tagCol = _heatmapMode
           ? (b.audit_ok === true ? '#16a34a' : (b.audit_ok === false ? '#dc2626' : '#d97706'))
           : b.type_color;
         _drawTag(ctx, mx, my - 6, tagTxt, tagCol, isLight);
+      }
+    }
+
+    // 3. مهاربندها (در خانواده BRACING_GUSSET کاملاً تعاملی، ضخیم و رنگی؛ در سایر خانواده‌ها خط‌چین پس‌زمینه)
+    if ((_data.braces || []).length) {
+      for (const br of _data.braces) {
+        const [x1, y1] = _worldToScreen(br.x1, br.y1, w, h);
+        const [x2, y2] = _worldToScreen(br.x2, br.y2, w, h);
+        if (!isBraceCat) {
+          ctx.save();
+          ctx.strokeStyle = isLight ? 'rgba(148,163,184,0.55)' : 'rgba(148,163,184,0.30)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+        const isSelB = _selected.has(br.id);
+        const isHovB = _hoverObj && _hoverObj.kind === 'BRACE' && _hoverObj.obj.id === br.id;
+        if (isSelB) {
+          ctx.save();
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 10;
+          ctx.globalAlpha = 0.42;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        if (_heatmapMode) {
+          ctx.strokeStyle = !br.type_id
+            ? (isLight ? '#64748b' : '#94a3b8')
+            : (br.audit_ok === true ? '#16a34a' : (br.audit_ok === false ? '#dc2626' : '#f59e0b'));
+          ctx.lineWidth = br.type_id ? (isSelB || isHovB ? 5.8 : 4.6) : 3.2;
+        } else if (br.type_color) {
+          ctx.strokeStyle = br.type_color;
+          ctx.lineWidth = isSelB || isHovB ? 5.8 : 4.6;
+        } else if (isSelB) {
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 5.0;
+        } else if (isHovB) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 5.0;
+        } else {
+          ctx.strokeStyle = isLight ? '#0369a1' : '#38bdf8';
+          ctx.lineWidth = 3.4;
+        }
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        // نقاط پایانی مهاربند برای تمایز واضح از تیرها
+        ctx.fillStyle = ctx.strokeStyle;
+        for (const [px, py] of [[x1, y1], [x2, y2]]) {
+          ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+
+        if (br.type_id) {
+          const mx = 0.5 * (x1 + x2), my = 0.5 * (y1 + y2);
+          const tagTxt = br.audit_ok === true ? `${br.type_id} ✔` : (br.audit_ok === false ? `${br.type_id} ✖` : br.type_id);
+          const tagCol = _heatmapMode
+            ? (br.audit_ok === true ? '#16a34a' : (br.audit_ok === false ? '#dc2626' : '#d97706'))
+            : br.type_color;
+          _drawTag(ctx, mx, my - 8, tagTxt, tagCol, isLight);
+        }
       }
     }
 
@@ -909,6 +1006,9 @@ window.CustomTypesUI = (() => {
     for (const b of (_data.beams || [])) {
       if (b.type_id === typeId) b.audit_ok = okVal;
     }
+    for (const br of (_data.braces || [])) {
+      if (br.type_id === typeId) br.audit_ok = okVal;
+    }
     _renderTypesList();
     drawPlan();
     // همگام‌سازی برچسب بالای ادیتور فعال بدون بازنویسی جدول نتیجه
@@ -959,10 +1059,15 @@ window.CustomTypesUI = (() => {
           <td class="ltr">${row.checked_count ? `${row.ok_count}/${row.checked_count}` : row.member_count}</td>
           <td class="ltr"><strong>${row.checked_count ? Number(row.max_dcr || 0).toFixed(3) : '-'}</strong></td>
           <td><span class="pill ${stCls}">${row.status}</span></td>
+          <td class="ltr" style="font-size:10.5px;">${Number(row.unit_weight_kg || 0).toFixed(1)} / <b>${Number(row.total_weight_kg || 0).toFixed(0)}</b></td>
           <td style="font-size:10.5px;">${row.governing_check || '-'}</td>
-          <td><button class="btn btn-sm btn-outline" onclick="CustomTypesUI.jumpToType('${row.category}','${row.type_id}')">🎯 پرش</button></td>
+          <td style="white-space:nowrap;">
+            ${(row.status === 'NG' && row.mode !== 'AS_SPECIFIED') ? `<button class="btn btn-sm btn-warn" onclick="CustomTypesUI.autoFixType('${row.type_id}')" title="اصلاح حداقلی پارامتر بحرانی">⚡ اصلاح</button>` : ''}
+            <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.jumpToType('${row.category}','${row.type_id}')">🎯</button>
+          </td>
         </tr>`;
       }).join('');
+      const gKg = Number(r.grand_total_weight_kg || 0);
       panel.style.display = 'block';
       panel.innerHTML = `
         <div class="ct-batch-head">
@@ -973,14 +1078,18 @@ window.CustomTypesUI = (() => {
             ${r.ng_types > 0 ? `<span class="pill bad">نیاز به اصلاح: ${r.ng_types}</span>` : ''}
             ${r.error_types > 0 ? `<span class="pill bad">خطا: ${r.error_types}</span>` : ''}
             ${r.skipped_types > 0 ? `<span class="pill warn">بدون عضو: ${r.skipped_types}</span>` : ''}
+            <span class="pill info ltr">⚖️ وزن کل: ${gKg >= 1000 ? (gKg / 1000).toFixed(2) + ' تن' : gKg.toFixed(0) + ' kg'}</span>
             <span class="pill ${r.overall_max_dcr <= 1.001 ? 'ok' : 'bad'} ltr">Max D/C = ${Number(r.overall_max_dcr || 0).toFixed(3)}</span>
           </div>
-          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.closeBatchPanel()">✕ بستن</button>
+          <div style="display:flex;gap:5px;">
+            ${r.ng_types > 0 ? `<button class="btn btn-sm btn-warn" onclick="CustomTypesUI.autoFixAllNG('ALL')">⚡ Auto-Fix همه NGها</button>` : ''}
+            <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.closeBatchPanel()">✕ بستن</button>
+          </div>
         </div>
-        <div style="max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:6px;">
+        <div style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:6px;">
           <table style="width:100%;font-size:11px;border-collapse:collapse;">
-            <thead><tr><th>کد تیپ</th><th>خانواده</th><th>زیرتیپ</th><th>حالت</th><th>قبول/کل</th><th>D/C</th><th>وضعیت</th><th>کنترل حاکم</th><th></th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:10px;">هنوز تیپی تعریف نشده است.</td></tr>'}</tbody>
+            <thead><tr><th>کد تیپ</th><th>خانواده</th><th>زیرتیپ</th><th>حالت</th><th>قبول/کل</th><th>D/C</th><th>وضعیت</th><th>وزن واحد/کل (kg)</th><th>کنترل حاکم</th><th>عملیات</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:10px;">هنوز تیپی تعریف نشده است.</td></tr>'}</tbody>
           </table>
         </div>`;
     }
@@ -1089,8 +1198,9 @@ window.CustomTypesUI = (() => {
     const inp = $('ctSearchMemberInput');
     const q = (inp ? inp.value : '').trim().toUpperCase();
     if (!q) return;
-    const isColCat = _data.category_meta && _data.category_meta.entity_kind === 'COLUMN';
-    const list = isColCat ? (_data.columns || []) : (_data.beams || []);
+    const ekS = (_data.category_meta && _data.category_meta.entity_kind) || 'COLUMN';
+    const isColCat = (ekS === 'COLUMN');
+    const list = isColCat ? (_data.columns || []) : (ekS === 'BRACE' ? (_data.braces || []) : (_data.beams || []));
     const found = list.find((o) => String(o.label || '').toUpperCase() === q || String(o.id || '').toUpperCase() === q)
       || list.find((o) => String(o.label || '').toUpperCase().includes(q) || String(o.id || '').toUpperCase().includes(q));
     if (!found) {
@@ -1166,10 +1276,119 @@ window.CustomTypesUI = (() => {
     await reloadPlan(false);
   }
 
+  function _syncBeamAuxBar() {
+    const bar = $('ctBeamAuxBar');
+    if (!bar || !_data) return;
+    const ek = (_data.category_meta && _data.category_meta.entity_kind) || 'COLUMN';
+    const showAux = (ek === 'BEAM' || ek === 'BRACE');
+    bar.style.display = showAux ? 'flex' : 'none';
+    if (!showAux) return;
+    const t = (_data.types || []).find((x) => x.type_id === _activeTypeId);
+    const sp = (t && t.spec) ? t.spec : {};
+    if ($('ctAuxFlyBrace')) $('ctAuxFlyBrace').checked = (sp.enable_fly_brace !== false);
+    if ($('ctAuxWebStiff')) $('ctAuxWebStiff').checked = (sp.enable_web_stiffener !== false);
+  }
+
+  async function saveBeamAuxToggles() {
+    if (!_activeTypeId) {
+      _toast('ابتدا یک تیپ را انتخاب کنید.', 'warn');
+      return;
+    }
+    const fb = $('ctAuxFlyBrace') ? !!$('ctAuxFlyBrace').checked : true;
+    const ws = $('ctAuxWebStiff') ? !!$('ctAuxWebStiff').checked : true;
+    const r = await _call('ct_set_beam_aux_toggles', [_activeTypeId, fb, ws], '');
+    if (r) {
+      const t = (_data && _data.types || []).find((x) => x.type_id === _activeTypeId);
+      if (t) {
+        t.spec = { ...(t.spec || {}), enable_fly_brace: fb, enable_web_stiffener: ws };
+      }
+      _toast(`✔ تنظیمات تکمیلی تیپ «${_activeTypeId}» ثبت شد (Fly-Brace: ${fb ? 'فعال' : 'خاموش'} | سخت‌کننده جان: ${ws ? 'فعال' : 'خاموش'}).`);
+    }
+  }
+
+  async function exportCurrentCategoryDXF() {
+    if (!_data) { _toast('ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.', 'warn'); return; }
+    const catLbl = (_data.category_meta && _data.category_meta.title_fa) || _cat;
+    const r = await _call('ct_export_category_dxf_dialog', [_cat], `در حال اعمال و تولید مستقیم نقشه AutoCAD DXF خانواده ${catLbl}...`);
+    if (!r || r.cancelled) return;
+    _toast(`📐 نقشه DXF خانواده ${catLbl} ذخیره شد (${r.sheets || '-'} شیت): ${r.path}`);
+  }
+
   function openTeklaPanel() {
     const btn = document.querySelector('.nav-btn[data-page="tekla"]') || document.querySelector('.cad-tree-btn[data-page="tekla"]');
     if (btn) btn.click();
     else _toast('از نوار ابزار بالا منوی Tekla Structures را باز کنید.', 'info');
+  }
+
+  async function autoFixType(typeId) {
+    if (!_data || !typeId) return;
+    await _pushUndo();
+    const r = await _call('ct_autofix_type', [typeId], `⚡ در حال اصلاح حداقلی پارامتر بحرانی تیپ ${typeId}...`);
+    if (!r) return;
+    const wd = r.weight_delta || {};
+    const panel = $('ctBatchReportPanel');
+    if (panel) {
+      const chHtml = (r.changes || []).length
+        ? (r.changes || []).map((c) => `<span class="pill info" style="font-size:10.5px;">${c}</span>`).join(' ')
+        : '<span style="color:var(--muted);">تغییری اعمال نشد</span>';
+      panel.style.display = 'block';
+      panel.innerHTML = `
+        <div class="ct-batch-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:${r.fixed ? '#16a34a' : '#d97706'};font-size:12.5px;">⚡ نتیجه Auto-Fix تیپ <span class="ltr">${r.type_id}</span></strong>
+            <span class="pill ${r.fixed ? 'ok' : 'warn'} ltr">D/C: ${Number(r.before_dcr || 0).toFixed(3)} → ${Number(r.after_dcr || 0).toFixed(3)}</span>
+            <span class="pill info ltr">⚖️ Δوزن واحد: ${Number(wd.delta_unit_kg || 0) >= 0 ? '+' : ''}${wd.delta_unit_kg || 0} kg | Δکل: ${Number(wd.delta_total_kg || 0) >= 0 ? '+' : ''}${wd.delta_total_kg || 0} kg (${Number(wd.delta_pct || 0) >= 0 ? '+' : ''}${wd.delta_pct || 0}%)</span>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.closeBatchPanel()">✕ بستن</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 4px;font-size:11px;">
+          <strong>پارامترهای اصلاح‌شده (سایر ابعاد مصوب دست‌نخورده ماندند):</strong> ${chHtml}
+        </div>`;
+    }
+    _toast(r.message || `⚡ اصلاح تیپ «${typeId}» انجام شد.`, r.fixed ? 'ok' : 'warn');
+    await reloadPlan(false);
+  }
+
+  async function autoFixAllNG(catFilter = 'ALL') {
+    if (!_data) { _toast('ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.', 'warn'); return; }
+    await _pushUndo();
+    const r = await _call('ct_autofix_all_ng', [catFilter], '⚡ در حال اصلاح حداقلی تمام تیپ‌های NG و مقایسه اقتصادی وزن...');
+    if (!r) return;
+    const panel = $('ctBatchReportPanel');
+    if (panel) {
+      const rows = (r.items || []).map((it) => {
+        const wd = it.weight_delta || {};
+        const stCls = (it.status === 'FIXED' || it.status === 'ALREADY_OK') ? 'ok' : (it.status === 'IMPROVED' ? 'warn' : 'bad');
+        return `<tr>
+          <td><strong class="ltr">${it.type_id}</strong></td>
+          <td>${it.category_fa || it.category}</td>
+          <td class="ltr">${Number(it.before_dcr || 0).toFixed(3)} → <b>${Number(it.after_dcr || 0).toFixed(3)}</b></td>
+          <td class="ltr">${Number(wd.delta_total_kg || 0) >= 0 ? '+' : ''}${wd.delta_total_kg || 0} kg (${Number(wd.delta_pct || 0) >= 0 ? '+' : ''}${wd.delta_pct || 0}%)</td>
+          <td><span class="pill ${stCls}">${it.status}</span></td>
+          <td style="font-size:10.5px;">${(it.changes || []).join(' | ') || 'بدون تغییر'}</td>
+        </tr>`;
+      }).join('');
+      panel.style.display = 'block';
+      panel.innerHTML = `
+        <div class="ct-batch-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:#16a34a;font-size:12.5px;">⚡ گزارش اصلاح حداقلی NG و مقایسه اقتصادی وزن</strong>
+            <span class="pill ok">اصلاح و قبول: ${r.fixed_count}</span>
+            ${r.improved_count > 0 ? `<span class="pill warn">بهبودیافته: ${r.improved_count}</span>` : ''}
+            <span class="pill info">قبلاً OK: ${r.already_ok_count}</span>
+            <span class="pill info ltr">⚖️ وزن: ${r.total_weight_before_kg} → ${r.total_weight_after_kg} kg (${r.total_weight_delta_kg >= 0 ? '+' : ''}${r.total_weight_delta_kg} kg / ${r.total_weight_delta_pct >= 0 ? '+' : ''}${r.total_weight_delta_pct}%)</span>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="CustomTypesUI.closeBatchPanel()">✕ بستن</button>
+        </div>
+        <div style="max-height:220px;overflow:auto;border:1px solid var(--border);border-radius:6px;">
+          <table style="width:100%;font-size:11px;border-collapse:collapse;">
+            <thead><tr><th>کد تیپ</th><th>خانواده</th><th>تغییر D/C</th><th>Δ وزن کل</th><th>وضعیت</th><th>پارامترهای اصلاح‌شده</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:10px;">تیپ NG در حالت CHECK یافت نشد.</td></tr>'}</tbody>
+          </table>
+        </div>`;
+    }
+    _toast(`⚡ Auto-Fix کامل شد: ${r.fixed_count} تیپ قبول شد | Δوزن کل: ${r.total_weight_delta_kg >= 0 ? '+' : ''}${r.total_weight_delta_kg} kg`, r.fixed_count > 0 ? 'ok' : 'info');
+    await reloadPlan(false);
   }
 
   return {
@@ -1178,6 +1397,8 @@ window.CustomTypesUI = (() => {
     assignSelectedToActive, unassignSelected, clearSelection, applyFilterSelect,
     saveJsonDialog, loadJsonDialog, fitPlan, drawPlan, syncAuditStatus,
     checkAllTypes, applyAllCategoriesToProject, exportAuditWord, exportAuditExcel,
+    exportCurrentCategoryDXF, saveBeamAuxToggles,
+    autoFixType, autoFixAllNG,
     jumpToType, closeBatchPanel,
     toggleTypeFormPanel, editTypeMeta, duplicateType, undoLastAction,
     togglePaintMode, toggleHeatmapMode, searchAndFocusMember,

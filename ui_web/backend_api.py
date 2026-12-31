@@ -2131,7 +2131,7 @@ class SteelConnBridgeAPI:
             if not any([
                 self.typ_summary, self.simple_summary, self.simple_bolted_summary,
                 self.continuous_summary, self.pz_results, self.base_plate_summary,
-                self.column_splice_summary, self.gusset_results, self.beam_bracing_results,
+                self.column_splice_summary, self.gusset_results, self.bracing_summary, self.beam_bracing_results,
             ]):
                 return _err("ابتدا حداقل یکی از ماژول‌های طراحی (اتصالات، چشمه اتصال، کف‌ستون یا وصله ستون) را اجرا کنید.")
             sh_l, sh_w = [float(x) for x in sheet_size.lower().split("x")]
@@ -2560,6 +2560,7 @@ class SteelConnBridgeAPI:
                         pz_results=self.pz_results or None,
                         stiffener_results=self.stiffener_results or None,
                         gusset_results=self.gusset_results or None,
+                        bracing_summary=self.bracing_summary,
                         beam_bracing_results=self.beam_bracing_results or None,
                         stair_package=self.stair_package,
                         stair_packages=self._collect_all_ready_staircases(),
@@ -2625,6 +2626,7 @@ class SteelConnBridgeAPI:
                 pz_results=self.pz_results or None,
                 stiffener_results=self.stiffener_results or None,
                 gusset_results=self.gusset_results or None,
+                bracing_summary=self.bracing_summary,
                 beam_bracing_results=self.beam_bracing_results or None,
                 stair_package=self.stair_package,
                 stair_packages=self._collect_all_ready_staircases(),
@@ -3110,6 +3112,7 @@ class SteelConnBridgeAPI:
                 composite_floor_report=self.composite_floor_report,
                 base_plate_summary=self.base_plate_summary,
                 column_splice_summary=self.column_splice_summary,
+                bracing_summary=self.bracing_summary,
                 options=opts,
             )
             return _ok(res.to_dict())
@@ -3670,6 +3673,9 @@ class SteelConnBridgeAPI:
             elif ct.category == "CONTINUOUS_BEAM":
                 from design.custom_splice_pz_continuous import seed_continuous_spec_from_auto_designer
                 sp = seed_continuous_spec_from_auto_designer(self.snapshot, self.config.design, ct)
+            elif ct.category == "BRACING_GUSSET":
+                from design.custom_bracing import seed_bracing_spec_from_auto_designer
+                sp = seed_bracing_spec_from_auto_designer(self.snapshot, self.config.design, ct)
             else:
                 return _err(f"بارگذاری خودکار برای خانواده {ct.category} هنوز متصل نشده است.")
             ct.spec = dict(sp)
@@ -3929,6 +3935,7 @@ class SteelConnBridgeAPI:
                 "column_splice_summary": self.column_splice_summary,
                 "pz_results": self.pz_results,
                 "continuous_summary": self.continuous_summary,
+                "bracing_summary": self.bracing_summary,
             }
             updated, report = run_apply_all_custom_types(
                 self.snapshot, self.config.design, reg, existing_summaries=existing
@@ -3940,6 +3947,11 @@ class SteelConnBridgeAPI:
             self.column_splice_summary = updated.get("column_splice_summary")
             self.pz_results = updated.get("pz_results") or []
             self.continuous_summary = updated.get("continuous_summary")
+            if updated.get("bracing_summary") is not None:
+                self.bracing_summary = updated.get("bracing_summary")
+                self.gusset_results = updated.get("gusset_results") or [
+                    g.design_result for g in self.bracing_summary.types if g.design_result is not None
+                ]
             self._autosave_custom_types()
             self.log.info(
                 f"🚀 اعمال یکجای تیپ‌های دستی تکمیل شد: {report['applied_categories']} خانواده | "
@@ -4047,6 +4059,7 @@ class SteelConnBridgeAPI:
                 "column_splice_summary": self.column_splice_summary,
                 "pz_results": self.pz_results,
                 "continuous_summary": self.continuous_summary,
+                "bracing_summary": self.bracing_summary,
             }
             res = import_auto_design_to_custom_types(
                 self.snapshot, self.config.design, reg, str(category or "BASE_PLATE"),
@@ -4163,5 +4176,310 @@ class SteelConnBridgeAPI:
                 fpath = str(fpath) + ".dxf"
             out_p, n_sh = export_bracing_dxf(self.bracing_summary, fpath, project_name=self.config.project_name)
             return _ok({"path": str(Path(out_p).resolve()), "sheets": n_sh})
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # فاز ۸-۵: کنترل/اعمال تیپ دستی مهاربند + تولید مستقیم DXF همین خانواده + سوییچ Fly-Brace/Stiffener
+    # ==========================================================================
+    def ct_check_bracing_type(self, type_id: str, spec_override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ مهاربند «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            from design.custom_bracing import evaluate_custom_bracing_type
+            ev = evaluate_custom_bracing_type(self.snapshot, self.config.design, ct, spec_override=spec_override)
+            self._autosave_custom_types()
+            return _ok(ev)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_apply_bracing_to_project(self) -> Dict[str, Any]:
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            from design.custom_bracing import apply_custom_bracing_to_summary
+            summ, info = apply_custom_bracing_to_summary(
+                self.snapshot, self.config.design, reg, existing_summary=self.bracing_summary
+            )
+            self.bracing_summary = summ
+            self.gusset_results = [g.design_result for g in summ.types if g.design_result is not None]
+            self._autosave_custom_types()
+            self.log.info(
+                f"🚀 {len(info['applied_custom_types'])} تیپ دستی مهاربند ({info['custom_braces_count']} عضو) روی پروژه اعمال شد."
+            )
+            return _ok(info)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_set_beam_aux_toggles(
+        self,
+        type_id: str,
+        enable_fly_brace: bool = True,
+        enable_web_stiffener: bool = True,
+    ) -> Dict[str, Any]:
+        """ثبت سوییچ‌های تکمیلی مهار جانبی (Fly-Brace) و سخت‌کننده عرضی جان تیر روی تیپ دستی انتخاب‌شده."""
+        try:
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            sp = dict(ct.spec or {})
+            sp["enable_fly_brace"] = bool(enable_fly_brace)
+            sp["enable_web_stiffener"] = bool(enable_web_stiffener)
+            ct.spec = sp
+            self._autosave_custom_types()
+            return _ok({"type_id": tid, "enable_fly_brace": sp["enable_fly_brace"], "enable_web_stiffener": sp["enable_web_stiffener"]})
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_export_category_dxf_dialog(self, category: str = "BRACING_GUSSET") -> Dict[str, Any]:
+        """دکمه مستقیم «تولید DXF همین خانواده» از صفحه تیپ‌بندی تعاملی روی پلان (ابتدا اعمال می‌کند سپس DXF می‌گیرد)."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            cat = str(category or "BRACING_GUSSET").strip().upper()
+            reg = self._get_custom_types_registry()
+            has_ct = any(ct.category == cat and (ct.member_ids or []) for ct in reg.types.values())
+
+            if cat == "BASE_PLATE":
+                if has_ct:
+                    self.ct_apply_bp_to_project()
+                return self.export_base_plate_dxf_dialog()
+            if cat == "SIMPLE_WELDED":
+                if has_ct:
+                    self.ct_apply_simple_welded_to_project()
+                return self.export_simple_dxf_dialog()
+            if cat == "SIMPLE_BOLTED":
+                if has_ct:
+                    self.ct_apply_simple_bolted_to_project()
+                return self.export_simple_bolted_dxf_dialog()
+            if cat == "COLUMN_SPLICE":
+                if has_ct:
+                    self.ct_apply_col_splice_to_project()
+                return self.export_column_splice_dxf_dialog()
+            if cat == "CONTINUOUS_BEAM":
+                if has_ct:
+                    self.ct_apply_continuous_to_project()
+                return self.export_continuous_dxf_dialog()
+            if cat == "BRACING_GUSSET":
+                if has_ct:
+                    self.ct_apply_bracing_to_project()
+                return self.export_bracing_dxf_dialog()
+
+            # RIGID_MOMENT و PANEL_ZONE -> تولید فایل DXF اختصاصی S-05 یا S-06
+            from reports.dxf.cad_standards import A1SheetManager, create_standard_dxf_doc
+            from reports.dxf.sheet_connections import build_connection_detail_sheets, build_panel_zone_detail_sheet
+            if cat == "RIGID_MOMENT":
+                if has_ct:
+                    self.ct_apply_rigid_to_project()
+                if not self.typ_summary or not getattr(self.typ_summary, "types", None):
+                    return _err("هیچ تیپ اتصال صلبی برای تولید DXF آماده نیست.")
+                fpath = self._save_file_dialog(f"{self.config.project_name}_RigidConnections_S05.dxf", ("AutoCAD DXF (*.dxf)",))
+                if not fpath:
+                    return _ok({"cancelled": True})
+                if not str(fpath).lower().endswith(".dxf"):
+                    fpath = str(fpath) + ".dxf"
+                doc = create_standard_dxf_doc(units_mm=True)
+                mgr = A1SheetManager(doc, scale=10.0, project_name=self.config.project_name)
+                n_sh = build_connection_detail_sheets(mgr, self.typ_summary, snap=self.snapshot, sheet_code_prefix="S-05")
+                doc.saveas(fpath)
+                return _ok({"path": str(Path(fpath).resolve()), "sheets": n_sh})
+
+            if cat == "PANEL_ZONE":
+                if has_ct:
+                    self.ct_apply_pz_to_project()
+                if not self.pz_results:
+                    return _err("هیچ نتیجه چشمه اتصالی برای تولید DXF آماده نیست.")
+                fpath = self._save_file_dialog(f"{self.config.project_name}_PanelZone_S06.dxf", ("AutoCAD DXF (*.dxf)",))
+                if not fpath:
+                    return _ok({"cancelled": True})
+                if not str(fpath).lower().endswith(".dxf"):
+                    fpath = str(fpath) + ".dxf"
+                doc = create_standard_dxf_doc(units_mm=True)
+                mgr = A1SheetManager(doc, scale=10.0, project_name=self.config.project_name)
+                n_sh = build_panel_zone_detail_sheet(mgr, self.pz_results, sheet_code="S-06")
+                doc.saveas(fpath)
+                return _ok({"path": str(Path(fpath).resolve()), "sheets": n_sh})
+
+            return _err(f"خانواده «{cat}» پشتیبانی نمی‌شود.")
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # فاز ۹-۱: ⚡ Auto-Fix NG (اصلاح حداقلی پارامتر بحرانی) + برآورد وزن اقتصادی
+    # ==========================================================================
+    def ct_autofix_type(self, type_id: str) -> Dict[str, Any]:
+        """اصلاح حداقلی پارامتر بحرانی یک تیپ NG بدون دست‌کاری سایر ابعاد مصوب کاربر + گزارش Δوزن."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            tid = str(type_id or "").strip()
+            if tid not in reg.types:
+                return _err(f"تیپ «{tid}» یافت نشد.")
+            ct = reg.types[tid]
+            from design.custom_types_optimizer import autofix_custom_type_ng
+            conn_map = self.typ_summary.beam_results if (self.typ_summary is not None and hasattr(self.typ_summary, "beam_results")) else None
+            res = autofix_custom_type_ng(self.snapshot, self.config.design, ct, conn_results=conn_map)
+            self._autosave_custom_types()
+            self.log.info(f"⚡ Auto-Fix تیپ {tid}: {res.get('message', '')}")
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_autofix_all_ng(self, category_filter: str = "ALL") -> Dict[str, Any]:
+        """اصلاح حداقلی یکجای تمام تیپ‌های NG در خانواده فعال یا کل ۸ خانواده + مقایسه وزن کل."""
+        try:
+            if self.snapshot is None:
+                return _err("ابتدا در منوی ۱ مدل ETABS یا Snapshot را بارگذاری کنید.")
+            reg = self._get_custom_types_registry()
+            from design.custom_types_optimizer import autofix_all_ng_custom_types
+            conn_map = self.typ_summary.beam_results if (self.typ_summary is not None and hasattr(self.typ_summary, "beam_results")) else None
+            res = autofix_all_ng_custom_types(
+                self.snapshot, self.config.design, reg,
+                category_filter=str(category_filter or "ALL"),
+                conn_results=conn_map,
+            )
+            self._autosave_custom_types()
+            self.log.info(
+                f"⚡ Auto-Fix یکجا تکمیل شد: {res['fixed_count']} قبول | {res['improved_count']} بهبود | "
+                f"Δوزن کل: {res['total_weight_delta_kg']:+.1f} kg ({res['total_weight_delta_pct']:+.1f}%)"
+            )
+            return _ok(res)
+        except Exception as exc:
+            return _err(exc)
+
+    def ct_estimate_weights(self, category: str = "ALL") -> Dict[str, Any]:
+        """برآورد لحظه‌ای وزن واحد و وزن کل تمام تیپ‌های دستی (برای مقایسه اقتصادی)."""
+        try:
+            reg = self._get_custom_types_registry()
+            from design.custom_types_optimizer import estimate_custom_type_weight
+            cf = str(category or "ALL").strip().upper()
+            rows = []
+            tot_kg = 0.0
+            for ct in sorted(reg.types.values(), key=lambda x: (x.category, x.type_id)):
+                if cf not in ("", "ALL") and ct.category != cf:
+                    continue
+                w = estimate_custom_type_weight(ct, self.snapshot)
+                tot_kg += float(w.get("total_weight_kg", 0.0) or 0.0)
+                rows.append({"type_id": ct.type_id, "category": ct.category, "sub_type": ct.sub_type, **w})
+            return _ok({"total_weight_kg": round(tot_kg, 1), "rows": rows})
+        except Exception as exc:
+            return _err(exc)
+
+    # ==========================================================================
+    # فاز ۹-۲: کنترل مجدد لحظه‌ای ابعاد دستی از کشوی ویرایشگر ۳بعدی (three_viewers.js)
+    # ==========================================================================
+    def recheck_rigid_connection_manual(
+        self,
+        type_id: str,
+        overrides: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """کنترل مجدد یک تیپ اتصال صلب (WFP / BFP / RBS / TREE_SPLICE) تحت ابعاد ویرایش‌شده دستی در نمایشگر ۳بعدی."""
+        try:
+            if self.snapshot is None or self.typ_summary is None:
+                return _err("ابتدا طراحی و تیپ‌بندی اتصالات گیردار را اجرا کنید.")
+            tid = str(type_id or "").strip()
+            grp = next((g for g in (self.typ_summary.types or []) if g.type_id == tid), None)
+            if grp is None or grp.design_result is None:
+                return _err(f"تیپ اتصال صلب «{tid}» یافت نشد.")
+            bm = self.snapshot.beams.get(grp.governing_beam_name)
+            if bm is None:
+                # fallback to first member
+                bm = next((self.snapshot.beams[bn] for bn in (grp.member_beam_names or []) if bn in self.snapshot.beams), None)
+            if bm is None or bm.section is None:
+                return _err(f"تیر شاخص تیپ «{tid}» در مدل یافت نشد.")
+
+            from design.custom_rigid_moment import _check_single_rigid_beam, default_rigid_spec, normalize_rigid_spec
+
+            ov = dict(overrides or {})
+            r0 = grp.design_result
+            ct = str(r0.conn_type or "WFP").upper()
+            s = bm.section
+            sp = default_rigid_spec(ct, s.d * 1000.0, s.bf * 1000.0, s.tf * 1000.0, s.tw * 1000.0)
+            sp["ductility"] = str(r0.ductility or grp.ductility or ("IMF" if ct == "WFP" else "SMF")).upper()
+            sp["capacity_design"] = True
+
+            fl = r0.flange_connection or {}
+            wb = r0.web_connection or {}
+            gm = r0.geometry or {}
+
+            def _num(k: str, fallback: float) -> float:
+                v = ov.get(k, None)
+                if v is None or str(v).strip() in ("", "-"):
+                    return float(fallback)
+                try:
+                    return float(str(v).strip())
+                except Exception:
+                    return float(fallback)
+
+            def _str(k: str, fallback: str) -> str:
+                v = ov.get(k, None)
+                if v is None or str(v).strip() in ("", "-"):
+                    return str(fallback)
+                return str(v).strip()
+
+            if ct == "RBS":
+                sp["a_mm"] = _num("a_mm", gm.get("a_mm", sp["a_mm"]))
+                sp["b_mm"] = _num("b_mm", gm.get("b_mm", sp["b_mm"]))
+                sp["c_mm"] = _num("c_mm", gm.get("c_mm", sp["c_mm"]))
+                sp["web_t_mm"] = _num("web_t_mm", wb.get("plate_thickness_mm", sp["web_t_mm"]))
+                sp["web_bolt_type"] = _str("web_bolt", wb.get("bolt_type", sp["web_bolt_type"]))
+                sp["web_bolt_rows"] = max(2, int(round(_num("web_n", wb.get("bolt_count", sp["web_bolt_rows"])))))
+            elif ct == "BFP":
+                sp["t_plate_mm"] = _num("tp_mm", fl.get("plate_thickness_mm", sp["t_plate_mm"]))
+                sp["L_plate_mm"] = _num("lp_mm", fl.get("plate_length_mm", sp["L_plate_mm"]))
+                sp["bolt_type"] = _str("fl_bolt", fl.get("bolt_type", sp["bolt_type"]))
+                n_tot = max(4, int(round(_num("fl_n", fl.get("total_bolt_count", sp["bolt_rows"] * 2)))))
+                sp["bolt_rows"] = max(2, int(round(n_tot / 2.0)))
+                sp["web_t_mm"] = _num("web_t_mm", wb.get("plate_thickness_mm", sp["web_t_mm"]))
+            elif ct == "TREE_SPLICE":
+                sp["stub_length_mm"] = _num("stub_cm", fl.get("stub_length_cm", sp["stub_length_mm"] / 10.0)) * 10.0
+                sp["tp_top_mm"] = _num("tp_top_mm", fl.get("tp_top_mm", sp["tp_top_mm"]))
+                sp["tp_bottom_mm"] = _num("tp_bot_mm", fl.get("tp_bottom_mm", sp["tp_bottom_mm"]))
+                sp["bolt_type"] = _str("fl_bolt", fl.get("bolt_type", sp["bolt_type"]))
+                n_side = max(4, int(round(_num("fl_n", fl.get("n_bolts_per_side", sp["rows_per_side"] * 2)))))
+                sp["rows_per_side"] = max(2, int(round(n_side / 2.0)))
+                sp["web_splice_t_mm"] = _num("web_t_mm", wb.get("splice_plate_thickness_mm", sp["web_splice_t_mm"]))
+            else:  # WFP
+                pt = fl.get("plate_top") or {}
+                pb = fl.get("plate_bottom") or {}
+                sp["t_top_mm"] = _num("ta_mm", pt.get("t_mm", sp["t_top_mm"]))
+                sp["t_bot_mm"] = _num("tb_mm", pb.get("t_mm", sp["t_bot_mm"]))
+                l_f = _num("l_final_mm", pt.get("L_final_mm", sp["L_top_mm"]))
+                sp["L_top_mm"] = l_f
+                sp["L_bot_mm"] = l_f
+                sp["lw_top_mm"] = max(80.0, l_f - float(sp.get("lp_mm", 60.0)))
+                sp["lw_bot_mm"] = max(80.0, l_f - 20.0)
+                sp["aw_top_mm"] = _num("aw_top_mm", pt.get("weld_aw_mm", sp["aw_top_mm"]))
+                sp["aw_bot_mm"] = _num("aw_bot_mm", pb.get("weld_aw_mm", sp["aw_bot_mm"]))
+                ang_s = _str("web_ang", wb.get("selected_profile", ""))
+                import re as _re_ang
+                m_a = _re_ang.search(r"L(\d+)[xX×*](\d+)", ang_s)
+                if m_a:
+                    sp["web_leg_mm"] = float(m_a.group(1))
+                    sp["web_t_mm"] = float(m_a.group(2))
+
+            sp_norm = normalize_rigid_spec(sp, sub_type=ct, d_mm=s.d * 1000.0, bf_mm=s.bf * 1000.0, tf_mm=s.tf * 1000.0, tw_mm=s.tw * 1000.0)
+            res = _check_single_rigid_beam(bm, self.config.design, sp_norm, tid)
+            checks_out = [c.to_dict() for c in (res.checks or [])]
+            worst = max(res.checks, key=lambda c: (0 if c.is_ok else 100.0) + float(c.dcr)) if res.checks else None
+            return _ok({
+                "type_id": tid,
+                "conn_type": ct,
+                "max_dcr": round(float(res.max_dcr), 3),
+                "is_ok": bool(res.all_checks_ok),
+                "governing_check": worst.name if worst else "-",
+                "checks": checks_out,
+                "warnings": list(res.warnings or []),
+                "design": res.to_dict(),
+            })
         except Exception as exc:
             return _err(exc)

@@ -6,6 +6,7 @@ window.CustomRigidEditor = (() => {
   let _planData = null;
   let _spec = null;
   let _beamInfo = { d_mm: 360, bf_mm: 170, tf_mm: 12.7, tw_mm: 8.0, section: '' };
+  let _previewMode = '2d';
 
   function _toast(msg, kind = 'ok') {
     if (window.App && typeof window.App.toast === 'function') {
@@ -254,9 +255,17 @@ window.CustomRigidEditor = (() => {
           </div>
         </div>
 
-        <!-- پیش‌نمایش زنده اتصال صلب (نما + پلان بال بالا) -->
+        <!-- پیش‌نمایش زنده 2D + سوییچ 3D تعاملی اتصال صلب (فاز ۹-۲) -->
         <div class="ctbp-preview-wrap" style="margin-bottom:8px;">
-          <canvas id="ctrgCanvas" width="380" height="175" style="width:100%;height:170px;display:block;border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm ${_previewMode === '2d' ? 'btn-primary' : 'btn-outline'}" id="ctrgBtn2D" onclick="CustomRigidEditor.setPreviewMode('2d')">📐 2D شماتیک</button>
+              <button class="btn btn-sm ${_previewMode === '3d' ? 'btn-primary' : 'btn-outline'}" id="ctrgBtn3D" onclick="CustomRigidEditor.setPreviewMode('3d')">🧊 3D تعاملی</button>
+            </div>
+            <span style="font-size:10.5px;color:var(--muted);" class="ltr">${st} · ${_beamInfo.section || 'IPE360'}</span>
+          </div>
+          <canvas id="ctrgCanvas" width="380" height="175" style="width:100%;height:170px;display:${_previewMode === '2d' ? 'block' : 'none'};border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div id="ctrg3DHost" class="svg-box" style="display:${_previewMode === '3d' ? 'block' : 'none'};height:230px;min-height:215px;"></div>
         </div>
 
         ${bodyHtml}
@@ -294,7 +303,68 @@ window.CustomRigidEditor = (() => {
     drawPreview();
   }
 
+  function _render3D() {
+    if (!window.ThreeViewers || !$('ctrg3DHost') || !_spec || !_type) return;
+    const sp = _spec;
+    const ct = String(_type.sub_type || sp.sub_type || 'WFP').toUpperCase();
+    const fl = {};
+    const wb = {};
+    const gm = {};
+    if (ct === 'RBS') {
+      gm.a_mm = Number(sp.a_mm || 100); gm.b_mm = Number(sp.b_mm || 260); gm.c_mm = Number(sp.c_mm || 35);
+      wb.plate_height_mm = Number(sp.web_h_mm || 240); wb.plate_width_mm = Number(sp.web_b_mm || 115);
+      wb.plate_thickness_mm = Number(sp.web_t_mm || 10); wb.bolt_type = sp.web_bolt_type || 'M20';
+      wb.bolt_rows = Number(sp.web_bolt_rows || 3); wb.bolt_cols = Number(sp.web_bolt_cols || 1);
+      wb.bolt_count = wb.bolt_rows * wb.bolt_cols;
+    } else if (ct === 'BFP') {
+      fl.plate_thickness_mm = Number(sp.t_plate_mm || 20); fl.plate_length_mm = Number(sp.L_plate_mm || 360);
+      fl.b_top_beam_mm = Number(sp.b_top_beam_mm || _beamInfo.bf_mm); fl.bolt_type = sp.bolt_type || 'M24';
+      fl.bolt_rows = Number(sp.bolt_rows || 4); fl.total_bolt_count = fl.bolt_rows * 2;
+      fl.s_rows_mm = Number(sp.s_rows_mm || 75); fl.gage_cols_mm = Number(sp.gage_cols_mm || 95);
+      wb.plate_height_mm = Number(sp.web_h_mm || 240); wb.plate_width_mm = Number(sp.web_b_mm || 120);
+      wb.plate_thickness_mm = Number(sp.web_t_mm || 10); wb.bolt_type = sp.web_bolt_type || 'M20';
+      wb.bolt_rows = Number(sp.web_bolt_rows || 3); wb.bolt_cols = Number(sp.web_bolt_cols || 1);
+      wb.bolt_count = wb.bolt_rows * wb.bolt_cols;
+    } else if (ct === 'TREE_SPLICE') {
+      fl.stub_length_mm = Number(sp.stub_length_mm || 800); fl.stub_length_cm = fl.stub_length_mm / 10;
+      fl.tp_top_mm = Number(sp.tp_top_mm || 16); fl.tp_bottom_mm = Number(sp.tp_bottom_mm || 12);
+      fl.width_top_mm = Number(sp.width_top_mm || _beamInfo.bf_mm);
+      fl.width_bottom_each_mm = Number(sp.width_bottom_each_mm || 60);
+      const nr = Number(sp.rows_per_side || 4);
+      fl.n_bolts_per_side = nr * 2; fl.bolt_type = sp.bolt_type || 'M22';
+      fl.plate_total_length_mm = 2 * (2 * Number(sp.le_bolt_mm || 35) + Math.max(1, nr - 1) * Number(sp.s_bolt_mm || 65)) + 20;
+      wb.splice_plate_thickness_mm = Number(sp.web_splice_t_mm || 10);
+      wb.splice_plate_height_mm = Number(sp.web_splice_h_mm || 240);
+      wb.bolt_rows = Number(sp.web_bolt_rows || 3); wb.bolt_cols = Number(sp.web_bolt_cols || 2);
+    } else {
+      fl.plate_top = { t_mm: Number(sp.t_top_mm || 16), b1_mm: Number(sp.b1_mm || 130), b2_mm: Number(sp.b2_mm || 210), L_final_mm: Number(sp.L_top_mm || 320), weld_aw_mm: Number(sp.aw_top_mm || 10) };
+      fl.plate_bottom = { t_mm: Number(sp.t_bot_mm || 16), b3_mm: Number(sp.b3_mm || 210), L_final_mm: Number(sp.L_bot_mm || 320), weld_aw_mm: Number(sp.aw_bot_mm || 10) };
+      wb.selected_profile = `2L${Number(sp.web_leg_mm || 80)}x${Number(sp.web_t_mm || 8)}`;
+      wb.length_mm = Number(sp.web_L_mm || 220);
+    }
+    const grp = {
+      type_id: _type.type_id,
+      conn_type: ct,
+      beam_section: _beamInfo.section || 'IPE360',
+      beam_dims: { d_mm: _beamInfo.d_mm, bf_mm: _beamInfo.bf_mm, tf_mm: _beamInfo.tf_mm, tw_mm: _beamInfo.tw_mm },
+      col_dims: { family: 'BOX', d_mm: Math.max(360, _beamInfo.bf_mm * 1.6), bf_mm: Math.max(360, _beamInfo.bf_mm * 1.6), tf_mm: 20, tw_mm: 20 },
+      design: { conn_type: ct, ductility: sp.ductility || 'SMF', flange_connection: fl, web_connection: wb, geometry: gm },
+    };
+    ThreeViewers.showConnection('ctrg3DHost', grp);
+  }
+
+  function setPreviewMode(m) {
+    _previewMode = (m === '3d') ? '3d' : '2d';
+    if ($('ctrgCanvas')) $('ctrgCanvas').style.display = _previewMode === '2d' ? 'block' : 'none';
+    if ($('ctrg3DHost')) $('ctrg3DHost').style.display = _previewMode === '3d' ? 'block' : 'none';
+    if ($('ctrgBtn2D')) $('ctrgBtn2D').className = 'btn btn-sm ' + (_previewMode === '2d' ? 'btn-primary' : 'btn-outline');
+    if ($('ctrgBtn3D')) $('ctrgBtn3D').className = 'btn btn-sm ' + (_previewMode === '3d' ? 'btn-primary' : 'btn-outline');
+    if (_previewMode === '3d') setTimeout(_render3D, 15);
+    else drawPreview();
+  }
+
   function drawPreview() {
+    if (_previewMode === '3d') { _render3D(); return; }
     const cv = $('ctrgCanvas');
     if (!cv || !_spec) return;
     const dpr = window.devicePixelRatio || 1;
@@ -502,5 +572,5 @@ window.CustomRigidEditor = (() => {
     window.CustomTypesUI.registerSpecRenderer('RIGID_MOMENT', render);
   }
 
-  return { render, onFieldEdit, drawPreview, saveSpec, seedFromAutoDesign, runBatchCheck, applyAllToProject };
+  return { render, onFieldEdit, drawPreview, setPreviewMode, saveSpec, seedFromAutoDesign, runBatchCheck, applyAllToProject };
 })();

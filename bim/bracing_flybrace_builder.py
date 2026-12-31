@@ -388,13 +388,23 @@ def build_all_bracing_gussets(
     storey_z: Dict[str, float],
     storey_elems: Dict[str, List[int]],
     stats: Optional[BracingFlyBraceStats] = None,
+    bracing_summary: Optional[Any] = None,
 ) -> BracingFlyBraceStats:
-    """تولید ورق‌های گاست چندضلعی واقعی (گوشه و شورون دومهاربنده) برای کل مهاربندهای طبقات انتخاب‌شده."""
+    """تولید ورق‌های گاست چندضلعی واقعی (گوشه و شورون دومهاربنده) با ابعاد دقیق تیپ‌های لرزه‌ای برای کل مهاربندها."""
     st_out = stats if stats is not None else BracingFlyBraceStats()
     if not resolved_braces:
         return st_out
 
     gus_map = {getattr(g, "brace_name", ""): g for g in (gusset_results or ())}
+    if bracing_summary is not None and getattr(bracing_summary, "types", None):
+        for btg in bracing_summary.types:
+            bdr = getattr(btg, "design_result", None)
+            if bdr is None:
+                continue
+            for mr in (getattr(btg, "member_records", None) or []):
+                bn = str(mr.get("brace_name", "") or "")
+                if bn:
+                    gus_map[bn] = bdr
 
     # دسته‌بندی انتهاهای مهاربندها بر اساس مختصات گره (برای تشخیص خودکار گره‌های شورون دومهاربنده!)
     node_buckets: Dict[Tuple[str, int, int, int], List[Tuple[ResolvedBrace3D, int]]] = {}

@@ -6,6 +6,7 @@ window.CustomSimpleWeldedEditor = (() => {
   let _planData = null;
   let _spec = null;
   let _beamInfo = { d_mm: 240, bf_mm: 120, tf_mm: 9.8, tw_mm: 6.2, section: '' };
+  let _previewMode = '2d';
 
   function _toast(msg, kind = 'ok') {
     if (window.App && typeof window.App.toast === 'function') {
@@ -200,7 +201,15 @@ window.CustomSimpleWeldedEditor = (() => {
         </div>
 
         <div class="ctbp-preview-wrap" style="margin-bottom:8px;">
-          <canvas id="ctswCanvas" width="380" height="165" style="width:100%;height:160px;display:block;border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm ${_previewMode === '2d' ? 'btn-primary' : 'btn-outline'}" id="ctswBtn2D" onclick="CustomSimpleWeldedEditor.setPreviewMode('2d')">📐 2D شماتیک</button>
+              <button class="btn btn-sm ${_previewMode === '3d' ? 'btn-primary' : 'btn-outline'}" id="ctswBtn3D" onclick="CustomSimpleWeldedEditor.setPreviewMode('3d')">🧊 3D تعاملی</button>
+            </div>
+            <span style="font-size:10.5px;color:var(--muted);" class="ltr">${st} · ${_beamInfo.section || 'IPE240'}</span>
+          </div>
+          <canvas id="ctswCanvas" width="380" height="165" style="width:100%;height:160px;display:${_previewMode === '2d' ? 'block' : 'none'};border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div id="ctsw3DHost" class="svg-box" style="display:${_previewMode === '3d' ? 'block' : 'none'};height:230px;min-height:215px;"></div>
         </div>
 
         ${bodyHtml}
@@ -236,7 +245,36 @@ window.CustomSimpleWeldedEditor = (() => {
     drawPreview();
   }
 
+  function _render3D() {
+    if (!window.Simple3D || !$('ctsw3DHost') || !_spec || !_type) return;
+    const sp = _spec;
+    const ct = String(_type.sub_type || sp.sub_type || 'SIMPLE_2L').toUpperCase();
+    const grp = {
+      type_id: _type.type_id,
+      conn_type: ct,
+      beam_section: _beamInfo.section || 'IPE240',
+      support_kind: ct === 'SIMPLE_SKEW_TEE' ? 'BEAM_WEB' : 'COL_FLANGE',
+      support_section: 'BOX350x15',
+      is_coped_top: false,
+      skew_bucket_deg: Number(sp.skew_angle_deg || 30),
+      beam_dims: { d_mm: _beamInfo.d_mm, bf_mm: _beamInfo.bf_mm, tf_mm: _beamInfo.tf_mm, tw_mm: _beamInfo.tw_mm },
+      design_result: { conn_type: ct, geometry: { ...sp } },
+    };
+    Simple3D.show('ctsw3DHost', grp, '');
+  }
+
+  function setPreviewMode(m) {
+    _previewMode = (m === '3d') ? '3d' : '2d';
+    if ($('ctswCanvas')) $('ctswCanvas').style.display = _previewMode === '2d' ? 'block' : 'none';
+    if ($('ctsw3DHost')) $('ctsw3DHost').style.display = _previewMode === '3d' ? 'block' : 'none';
+    if ($('ctswBtn2D')) $('ctswBtn2D').className = 'btn btn-sm ' + (_previewMode === '2d' ? 'btn-primary' : 'btn-outline');
+    if ($('ctswBtn3D')) $('ctswBtn3D').className = 'btn btn-sm ' + (_previewMode === '3d' ? 'btn-primary' : 'btn-outline');
+    if (_previewMode === '3d') setTimeout(_render3D, 15);
+    else drawPreview();
+  }
+
   function drawPreview() {
+    if (_previewMode === '3d') { _render3D(); return; }
     const cv = $('ctswCanvas');
     if (!cv || !_spec) return;
     const dpr = window.devicePixelRatio || 1;
@@ -435,5 +473,5 @@ window.CustomSimpleWeldedEditor = (() => {
     window.CustomTypesUI.registerSpecRenderer('SIMPLE_WELDED', render);
   }
 
-  return { render, onFieldEdit, drawPreview, seedFromAutoDesign, saveSpec, runBatchCheck, applyAllToProject };
+  return { render, onFieldEdit, drawPreview, setPreviewMode, seedFromAutoDesign, saveSpec, runBatchCheck, applyAllToProject };
 })();

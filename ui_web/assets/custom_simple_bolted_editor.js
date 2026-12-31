@@ -6,6 +6,7 @@ window.CustomSimpleBoltedEditor = (() => {
   let _planData = null;
   let _spec = null;
   let _beamInfo = { d_mm: 240, bf_mm: 120, tf_mm: 9.8, tw_mm: 6.2, section: '' };
+  let _previewMode = '2d';
 
   function _toast(msg, kind = 'ok') {
     if (window.App && typeof window.App.toast === 'function') {
@@ -291,7 +292,15 @@ window.CustomSimpleBoltedEditor = (() => {
         </div>
 
         <div class="ctbp-preview-wrap" style="margin-bottom:8px;">
-          <canvas id="ctsbCanvas" width="380" height="165" style="width:100%;height:160px;display:block;border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-sm ${_previewMode === '2d' ? 'btn-primary' : 'btn-outline'}" id="ctsbBtn2D" onclick="CustomSimpleBoltedEditor.setPreviewMode('2d')">📐 2D شماتیک</button>
+              <button class="btn btn-sm ${_previewMode === '3d' ? 'btn-primary' : 'btn-outline'}" id="ctsbBtn3D" onclick="CustomSimpleBoltedEditor.setPreviewMode('3d')">🧊 3D تعاملی</button>
+            </div>
+            <span style="font-size:10.5px;color:var(--muted);" class="ltr">${st} · ${_beamInfo.section || 'IPE240'}</span>
+          </div>
+          <canvas id="ctsbCanvas" width="380" height="165" style="width:100%;height:160px;display:${_previewMode === '2d' ? 'block' : 'none'};border-radius:6px;border:1px solid var(--border);"></canvas>
+          <div id="ctsb3DHost" class="svg-box" style="display:${_previewMode === '3d' ? 'block' : 'none'};height:230px;min-height:215px;"></div>
         </div>
 
         ${bodyHtml}
@@ -329,7 +338,43 @@ window.CustomSimpleBoltedEditor = (() => {
     drawPreview();
   }
 
+  function _render3D() {
+    if (!window.SimpleBolted3D || !$('ctsb3DHost') || !_spec || !_type) return;
+    const sp = _spec;
+    const ct = String(_type.sub_type || sp.sub_type || 'BOLT_SHEAR_TAB').toUpperCase();
+    const dBolt = parseInt(String(sp.bolt_name || 'M20').replace(/\D/g, ''), 10) || 20;
+    const gMap = {
+      ...sp,
+      d_b_mm: dBolt,
+      n_bolts_per_col: Number(sp.n_rows || 3),
+      n_bolt_cols: Number(sp.n_cols || 1),
+      t_pl_mm: Number(sp.tp_mm || sp.t_mm || 10),
+    };
+    const grp = {
+      type_id: _type.type_id,
+      conn_type: ct,
+      beam_section: _beamInfo.section || 'IPE240',
+      support_kind: ct === 'BOLT_DBL_PLATE' ? 'BEAM_WEB' : 'COL_FLANGE',
+      support_section: 'BOX350x15',
+      is_coped_top: false,
+      beam_dims: { d_mm: _beamInfo.d_mm, bf_mm: _beamInfo.bf_mm, tf_mm: _beamInfo.tf_mm, tw_mm: _beamInfo.tw_mm },
+      design: { conn_type: ct, bolt_grade: sp.bolt_grade || '10.9', geometry: gMap },
+    };
+    SimpleBolted3D.show('ctsb3DHost', grp);
+  }
+
+  function setPreviewMode(m) {
+    _previewMode = (m === '3d') ? '3d' : '2d';
+    if ($('ctsbCanvas')) $('ctsbCanvas').style.display = _previewMode === '2d' ? 'block' : 'none';
+    if ($('ctsb3DHost')) $('ctsb3DHost').style.display = _previewMode === '3d' ? 'block' : 'none';
+    if ($('ctsbBtn2D')) $('ctsbBtn2D').className = 'btn btn-sm ' + (_previewMode === '2d' ? 'btn-primary' : 'btn-outline');
+    if ($('ctsbBtn3D')) $('ctsbBtn3D').className = 'btn btn-sm ' + (_previewMode === '3d' ? 'btn-primary' : 'btn-outline');
+    if (_previewMode === '3d') setTimeout(_render3D, 15);
+    else drawPreview();
+  }
+
   function drawPreview() {
+    if (_previewMode === '3d') { _render3D(); return; }
     const cv = $('ctsbCanvas');
     if (!cv || !_spec) return;
     const dpr = window.devicePixelRatio || 1;
@@ -542,5 +587,5 @@ window.CustomSimpleBoltedEditor = (() => {
     window.CustomTypesUI.registerSpecRenderer('SIMPLE_BOLTED', render);
   }
 
-  return { render, onFieldEdit, drawPreview, seedFromAutoDesign, saveSpec, runBatchCheck, applyAllToProject };
+  return { render, onFieldEdit, drawPreview, setPreviewMode, seedFromAutoDesign, saveSpec, runBatchCheck, applyAllToProject };
 })();
